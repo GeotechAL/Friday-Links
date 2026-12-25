@@ -1,0 +1,19 @@
+{
+  "name": "Friday Links",
+  "short_name": "Friday Links",
+  "description": "Carolinas Friday golf group app — tee times, live GPS caddy, scores, side games & Putting Poker.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#0F2D1F",
+  "background_color": "#0F2D1F",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

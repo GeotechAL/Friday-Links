@@ -240,8 +240,8 @@
       // Optional: Paste your Supabase Project URL & anon key below (or enter them
       // inside the app via the top-right Sync badge / Group Sync modal).
       // Leave blank for localStorage-only offline mode.
-      const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
+      const SUPABASE_URL = '';
+      const SUPABASE_ANON_KEY = '';
       const SUPABASE_GROUP_SLUG = 'friday-links-nc';
       const SUPABASE_CFG_KEY = 'friday_links_supabase_cfg_v1';
 
@@ -1021,7 +1021,10 @@
               </div>
               <div>
                 <label class="block text-xs font-semibold text-stone-600 mb-1">Supabase Anon (Public) Key</label>
-                <input name="anonKey" type="text" value="${escapeHtml(cfg.anonKey)}" placeholder="Paste your Supabase anon key" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-xs font-mono" />
+                <div class="flex items-center gap-1.5">
+                  <input id="supa-anon-input" name="anonKey" type="password" autocomplete="off" value="${escapeHtml(cfg.anonKey)}" placeholder="Paste your Supabase anon key" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-xs font-mono" />
+                  <button type="button" id="supa-toggle-key-btn" class="px-2.5 py-2 rounded-lg border border-cream-300 bg-white hover:bg-cream-100 text-[11px] font-semibold text-stone-600 whitespace-nowrap shrink-0">Show</button>
+                </div>
               </div>
               <div>
                 <label class="block text-xs font-semibold text-stone-600 mb-1">Group ID (shared by your crew)</label>
@@ -1043,6 +1046,15 @@
             </div>
           </div>
         `, (body) => {
+          const keyInp = body.querySelector('#supa-anon-input');
+          const toggleKeyBtn = body.querySelector('#supa-toggle-key-btn');
+          if (keyInp && toggleKeyBtn) {
+            toggleKeyBtn.addEventListener('click', () => {
+              const show = keyInp.type === 'password';
+              keyInp.type = show ? 'text' : 'password';
+              toggleKeyBtn.textContent = show ? 'Hide' : 'Show';
+            });
+          }
           body.querySelector('#supa-cfg-form').addEventListener('submit', (e) => {
             e.preventDefault();
             const fd = new FormData(e.target);
@@ -1600,7 +1612,7 @@
           { id: 'profile', label: 'Profile', icon: 'user-cog' }
         ];
         const mNav = document.getElementById('mobile-nav');
-        mNav.className = 'grid grid-cols-5 gap-1 px-1.5 py-1.5';
+        mNav.className = 'lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-cream-200 px-1.5 py-1.5 grid grid-cols-5 gap-1 shadow-[0_-4px_16px_rgba(20,61,43,0.06)]';
         mNav.innerHTML = MOBILE_TABS.map(item => {
           const active = state.activeTab === item.id;
           return `
@@ -1623,7 +1635,7 @@
         });
 
         const currentMeta = NAV_ITEMS.find(n => n.id === state.activeTab) || NAV_ITEMS[0];
-        document.getElementById('page-title').textContent = currentMeta.fullTitle;
+        document.getElementById('page-title').innerHTML = `<span class="sm:hidden">${escapeHtml(currentMeta.label === 'Outing' ? 'This Friday' : currentMeta.label)}</span><span class="hidden sm:inline">${escapeHtml(currentMeta.fullTitle)}</span>`;
         document.getElementById('page-subtitle').textContent = currentMeta.subtitle;
 
         const me = getCurrentPlayer();
@@ -1635,6 +1647,27 @@
         document.getElementById('header-avatar').style.backgroundColor = me.color;
         document.getElementById('header-avatar').textContent = me.initials;
         document.getElementById('header-player-label').textContent = me.nickname || me.name.split(' ')[0];
+
+        // Keep Group Sync config & API/Map Settings restricted to Captain/Admin only
+        const isCap = !!(me && (me.role === 'captain' || me.isAdmin));
+        const hSync = document.getElementById('header-sync-btn');
+        const hApi = document.getElementById('header-api-btn');
+        if (hApi) hApi.classList.toggle('hidden', !isCap);
+        if (hSync) {
+          hSync.disabled = !isCap;
+          hSync.classList.toggle('pointer-events-none', !isCap);
+          hSync.classList.toggle('border-cream-300', isCap);
+          hSync.classList.toggle('bg-white', isCap);
+          hSync.classList.toggle('shadow-sm', isCap);
+          hSync.classList.toggle('hover:border-gold-400', isCap);
+          hSync.classList.toggle('px-2.5', isCap);
+          hSync.classList.toggle('py-1.5', isCap);
+          hSync.classList.toggle('bg-transparent', !isCap);
+          hSync.classList.toggle('border-transparent', !isCap);
+          hSync.classList.toggle('px-1', !isCap);
+          hSync.classList.toggle('py-1', !isCap);
+          hSync.title = isCap ? 'Group Sync (Supabase)' : 'Live Group Sync Status';
+        }
       }
 
       // Player Switcher Modal
@@ -2565,8 +2598,8 @@
           date: defaultDate,
           courseId: refOut ? refOut.courseId : 'tobacco-road',
           tee: refOut ? refOut.tee : 'Disc',
-          teeWindow: '8:00 AM, 8:08 AM, 8:16 AM',
-          maxSpots: 12,
+          teeWindow: '8:00 AM',
+          maxSpots: 4,
           weather: 'TBD · Check forecast closer to Friday',
           notes: 'Arrive 25–30 minutes early for range warm-up and skins.'
         };
@@ -2614,7 +2647,7 @@
                 </div>
                 <div>
                   <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Foursomes</label>
-                  <input type="number" id="eo-foursomes" min="1" max="8" value="3" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs tabular-nums" />
+                  <input type="number" id="eo-foursomes" min="1" max="8" value="1" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs tabular-nums" />
                 </div>
                 <div>
                   <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Gap (min)</label>
@@ -2680,7 +2713,10 @@
 
           function syncSlots() {
             winInp.value = buildTeeSlotsString(startInp.value, foursInp.value, gapInp.value);
-            if (isNew) spotsInp.value = Math.min(4, Math.max(0, parseInt(spotsInp.value, 10) || 4));
+            if (isNew) {
+              const curSpots = parseInt(spotsInp.value, 10);
+              if (isNaN(curSpots) || curSpots < 0 || curSpots > 4) spotsInp.value = '4';
+            }
           }
           startInp.addEventListener('input', syncSlots);
           foursInp.addEventListener('input', syncSlots);
@@ -2753,7 +2789,7 @@
               </div>
               <div>
                 <label class="block text-xs font-semibold text-stone-600 mb-1">Date</label>
-                <input type="date" name="date" value="2026-12-24" required class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
+                <input type="date" name="date" value="${(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); })()}" required class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
               </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3176,7 +3212,7 @@
         if (!outing) {
           container.innerHTML = `<div class="card-club rounded-2xl p-8 text-center space-y-3">
             <h3 class="font-serif text-xl font-bold text-fairway-800">No Tee Times Scheduled Yet</h3>
-            <p class="text-sm text-stone-500 max-w-md mx-auto">Add a weekly tee time on the Outing tab and invite players so you can build balanced or skill-flighted foursomes.</p>
+            <p class="text-sm text-stone-500 max-w-md mx-auto">Add a weekly tee time on the This Friday tab and invite players so you can build balanced or skill-flighted foursomes.</p>
             <button id="pair-empty-goto-outing" class="px-4 py-2.5 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold">Go to This Friday</button>
           </div>`;
           container.querySelector('#pair-empty-goto-outing').addEventListener('click', () => { state.activeTab = 'outing'; saveState(); renderAll(); });
@@ -3621,7 +3657,12 @@
                   </div>
                   <div class="mt-3 font-serif text-xl font-bold truncate">${escapeHtml(mostImproved.player.name)}</div>
                   <div class="mt-1 text-xs text-gold-200 font-semibold tabular-nums">
-                    ${mostImproved.improvement >= 0 ? `−${mostImproved.improvement.toFixed(1)} index drop` : `+${Math.abs(mostImproved.improvement).toFixed(1)}`} (${mostImproved.player.startIndex.toFixed(1)} → ${mostImproved.currentIndex.toFixed(1)})
+                    ${(() => {
+                      const pRounds = state.rounds.filter(r => r.playerId === mostImproved.player.id).length;
+                      if (pRounds === 0) return `Log 2+ rounds (${mostImproved.currentIndex.toFixed(1)} index)`;
+                      if (Math.abs(mostImproved.improvement) < 0.05) return `No change yet (${mostImproved.currentIndex.toFixed(1)} index)`;
+                      return `${mostImproved.improvement > 0 ? `−${mostImproved.improvement.toFixed(1)} index drop` : `+${Math.abs(mostImproved.improvement).toFixed(1)}`} (${mostImproved.player.startIndex.toFixed(1)} → ${mostImproved.currentIndex.toFixed(1)})`;
+                    })()}
                   </div>
                 </div>
               ` : ''}
@@ -4234,6 +4275,238 @@
         });
       }
 
+      // ================= SWINGU-STYLE TRACK SHOT POP-UP & AUTO WEATHER =================
+      const SHOT_TRACK_KEY = 'friday_links_shot_track_v1';
+      let shotWatchId = null;
+      let autoWxLastKey = '';
+      let autoWxLastTs = 0;
+
+      function autoFetchCourseConditions(course, container) {
+        if (!course) return;
+        const now = Date.now();
+        const ball = state.caddy && state.caddy.gpsBall;
+        const lat = (ball && isFinite(ball.lat)) ? ball.lat : course.lat;
+        const lng = (ball && isFinite(ball.lng)) ? ball.lng : course.lng;
+        if (!isFinite(lat) || !isFinite(lng)) return;
+        const key = `${course.id}:${Math.round(lat * 100)}:${Math.round(lng * 100)}`;
+        if (key === autoWxLastKey && (now - autoWxLastTs) < 5 * 60 * 1000) return;
+        autoWxLastKey = key;
+        autoWxLastTs = now;
+        if (typeof fetchLiveWeatherForCoords !== 'function') return;
+        Promise.all([
+          fetchLiveWeatherForCoords(lat, lng, course.id),
+          (typeof fetchElevationDeltaFt === 'function')
+            ? fetchElevationDeltaFt(state.caddy.gpsBall, state.caddy.gpsPin)
+            : Promise.resolve({ ok: false })
+        ]).then(([wx, elev]) => {
+          let changed = false;
+          if (wx && wx.ok) {
+            state.caddy.liveWeather = wx;
+            state.caddy.useLiveWeather = true;
+            changed = true;
+          }
+          if (elev && elev.ok) {
+            state.caddy.liveElev = elev;
+            state.caddy.useLiveElev = true;
+            state.caddy.elevationFt = Math.max(-45, Math.min(45, elev.deltaFt));
+            changed = true;
+          }
+          if (changed) {
+            saveState();
+            if (state.activeTab === 'caddy' && container) {
+              renderCaddyTab(container);
+            }
+          }
+        }).catch(() => {});
+      }
+
+      function stopShotWatch() {
+        if (shotWatchId !== null && navigator.geolocation) {
+          try { navigator.geolocation.clearWatch(shotWatchId); } catch (_) {}
+        }
+        shotWatchId = null;
+      }
+
+      function openTrackShotModal(course, hole, defaultClub, container) {
+        const me = getCurrentPlayer();
+        const bag = normalizeBag(me.bag || DEFAULT_BAG);
+        let savedTrack = null;
+        try {
+          const raw = storageGet(SHOT_TRACK_KEY);
+          if (raw) savedTrack = JSON.parse(raw);
+        } catch (_) {}
+
+        const stateObj = {
+          club: (savedTrack && savedTrack.club) || defaultClub || (bag[0] && bag[0].club) || 'Driver',
+          startPos: (savedTrack && savedTrack.startPos) || null,
+          currentPos: null,
+          accuracyM: null,
+          distanceYds: 0,
+          holeNum: (savedTrack && savedTrack.holeNum) || (hole && hole.num) || 1,
+          error: ''
+        };
+
+        function persistTrack() {
+          if (stateObj.startPos) {
+            storageSet(SHOT_TRACK_KEY, JSON.stringify({
+              club: stateObj.club,
+              startPos: stateObj.startPos,
+              holeNum: stateObj.holeNum,
+              startedAt: Date.now()
+            }));
+          } else {
+            try { localStorage.removeItem(SHOT_TRACK_KEY); } catch (_) {}
+          }
+        }
+
+        function accuracyMeta(acc) {
+          if (acc == null || !isFinite(acc)) {
+            return { label: 'Acquiring GPS…', color: 'text-stone-300', badge: 'bg-stone-700 text-stone-200 border-stone-600' };
+          }
+          if (acc <= 5) {
+            return { label: `±${Math.round(acc)}m · Good GPS`, color: 'text-emerald-400', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50' };
+          }
+          if (acc <= 15) {
+            return { label: `±${Math.round(acc)}m · Fair GPS`, color: 'text-amber-400', badge: 'bg-amber-500/20 text-amber-300 border-amber-400/50' };
+          }
+          return { label: `±${Math.round(acc)}m · Poor GPS`, color: 'text-red-400', badge: 'bg-red-500/20 text-red-300 border-red-400/50' };
+        }
+
+        openModal(`Track Shot · Hole ${stateObj.holeNum}`, `
+          <div class="space-y-4">
+            <div class="rounded-2xl bg-fairway-900 text-white p-5 text-center border border-gold-400/40 shadow-inner">
+              <div class="text-[10px] font-bold uppercase tracking-widest text-gold-300">Live Shot Distance</div>
+              <div id="ts-distance" class="mt-1 text-6xl font-black tabular-nums leading-none tracking-tight text-stone-300">0</div>
+              <div class="text-xs font-bold uppercase tracking-widest text-fairway-200 mt-1">yards from shot spot</div>
+              <div class="mt-3 flex justify-center">
+                <span id="ts-gps-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border bg-stone-700 text-stone-200 border-stone-600">
+                  Acquiring GPS…
+                </span>
+              </div>
+              <div id="ts-status-msg" class="mt-2 text-[11px] text-fairway-200/90">
+                ${stateObj.startPos ? 'Resumed shot spot — walk toward your ball.' : 'Locking your starting spot at 0 yards…'}
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1.5">Club Selected</label>
+              <select id="ts-club-sel" class="w-full px-3 py-2.5 rounded-xl border border-cream-300 bg-white text-sm font-bold text-fairway-900">
+                ${bag.map(c => `<option value="${escapeHtml(c.club)}" ${c.club === stateObj.club ? 'selected' : ''}>${escapeHtml(c.club)} (${c.carry}y bag avg)</option>`).join('')}
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <button type="button" id="ts-cancel-btn" class="px-4 py-3 rounded-xl border border-cream-300 bg-white hover:bg-cream-100 text-xs font-bold text-stone-700 transition">
+                Cancel / Discard
+              </button>
+              <button type="button" id="ts-save-btn" class="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-md transition">
+                Save to ${escapeHtml(stateObj.club)}
+              </button>
+            </div>
+            <p class="text-[10px] text-stone-400 text-center leading-snug">
+              SwingU-style GPS confidence: <span class="text-red-500 font-bold">Red</span> &gt;15m poor · <span class="text-amber-500 font-bold">Yellow</span> 5–15m fair · <span class="text-emerald-600 font-bold">Green</span> ≤5m good.
+            </p>
+          </div>
+        `, (body) => {
+          const distEl = body.querySelector('#ts-distance');
+          const badgeEl = body.querySelector('#ts-gps-badge');
+          const statusEl = body.querySelector('#ts-status-msg');
+          const clubSel = body.querySelector('#ts-club-sel');
+          const saveBtn = body.querySelector('#ts-save-btn');
+          const cancelBtn = body.querySelector('#ts-cancel-btn');
+
+          function refreshUI() {
+            const meta = accuracyMeta(stateObj.accuracyM);
+            distEl.textContent = String(stateObj.distanceYds);
+            distEl.className = `mt-1 text-6xl font-black tabular-nums leading-none tracking-tight ${meta.color}`;
+            badgeEl.textContent = meta.label;
+            badgeEl.className = `inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border ${meta.badge}`;
+            saveBtn.textContent = `Save to ${stateObj.club}`;
+            if (stateObj.error) statusEl.textContent = stateObj.error;
+          }
+
+          clubSel.addEventListener('change', () => {
+            stateObj.club = clubSel.value;
+            persistTrack();
+            refreshUI();
+          });
+
+          function handlePos(pos) {
+            const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            stateObj.accuracyM = pos.coords.accuracy;
+            stateObj.currentPos = here;
+            stateObj.error = '';
+            if (!stateObj.startPos) {
+              stateObj.startPos = here;
+              stateObj.distanceYds = 0;
+              persistTrack();
+              statusEl.textContent = 'Starting spot locked (0 yds). Walk toward your ball!';
+            } else {
+              stateObj.distanceYds = Math.max(0, haversineYards(stateObj.startPos, here) || 0);
+              statusEl.textContent = 'Live GPS tracking active — tap Save when you reach your ball.';
+            }
+            refreshUI();
+          }
+
+          function handleErr(err) {
+            stateObj.error = err && err.code === 1
+              ? 'Location permission denied — allow GPS in browser settings.'
+              : 'Waiting for GPS signal… move into open sky if possible.';
+            refreshUI();
+          }
+
+          stopShotWatch();
+          if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(handlePos, handleErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+            shotWatchId = navigator.geolocation.watchPosition(handlePos, handleErr, { enableHighAccuracy: true, maximumAge: 1000, timeout: 12000 });
+          } else {
+            stateObj.error = 'GPS is not supported on this device/browser.';
+            refreshUI();
+          }
+
+          saveBtn.addEventListener('click', () => {
+            stopShotWatch();
+            const dist = Math.max(0, Math.round(stateObj.distanceYds || 0));
+            const hObj = ensureActiveHole(stateObj.holeNum, course);
+            if (!Array.isArray(hObj.shots)) hObj.shots = [];
+            hObj.shots.push({
+              club: stateObj.club,
+              distance: dist,
+              accuracyM: stateObj.accuracyM != null ? Math.round(stateObj.accuracyM) : null,
+              at: new Date().toISOString()
+            });
+            // Update rolling club average on player's bag if distance is meaningful (>10y)
+            const p = getCurrentPlayer();
+            if (p && dist >= 10) {
+              if (!Array.isArray(p.trackedShots)) p.trackedShots = [];
+              p.trackedShots.push({ club: stateObj.club, distance: dist, courseId: course.id, hole: stateObj.holeNum, date: new Date().toISOString().slice(0, 10) });
+              if (p.trackedShots.length > 200) p.trackedShots = p.trackedShots.slice(-200);
+              const clubSamples = p.trackedShots.filter(s => s.club === stateObj.club).map(s => s.distance);
+              if (clubSamples.length >= 2) {
+                const avg = Math.round(clubSamples.reduce((a, b) => a + b, 0) / clubSamples.length);
+                const bagEntry = (p.bag || []).find(b => b.club === stateObj.club);
+                if (bagEntry) bagEntry.carry = avg;
+              }
+            }
+            if (stateObj.currentPos) state.caddy.gpsBall = { lat: stateObj.currentPos.lat, lng: stateObj.currentPos.lng, isLive: true };
+            stateObj.startPos = null;
+            persistTrack();
+            saveState();
+            closeModal();
+            if (container) renderCaddyTab(container);
+            showToast(`Saved ${dist} yds to ${stateObj.club}!`);
+          });
+
+          cancelBtn.addEventListener('click', () => {
+            stopShotWatch();
+            stateObj.startPos = null;
+            persistTrack();
+            closeModal();
+            showToast('Shot tracking discarded.', 'gold');
+          });
+        });
+      }
+
       // ================= SWINGU-STYLE START ROUND WORKFLOW =================
       function isRoundActive() {
         return !!(state.activeRound && state.activeRound.started);
@@ -4343,6 +4616,15 @@
         });
       }
 
+      function getCourseNines(course) {
+        if (!course) return null;
+        if (Array.isArray(course.nines) && course.nines.length >= 3) return course.nines;
+        const id = String(course.id || '');
+        if (id.startsWith('mb-seatrail-')) return ['Byrd', 'Jones', 'Maples'];
+        if (id.startsWith('mb-legends-')) return ['Heathland', 'Moorland', 'Parkland'];
+        return null;
+      }
+
       function openStartRoundModal() {
         const me = getCurrentPlayer();
         const wizard = {
@@ -4355,10 +4637,14 @@
           courseId: state.caddy.courseId || (state.courses[0] && state.courses[0].id),
           tee: '',
           roundType: '18',
+          frontNine: '',
+          backNine: '',
           startingHole: 1,
           partners: [],
           trackScores: true,
-          sideGames: { poker: false, ctp: false, sixes: false }
+          sideGames: { poker: false, ctp: false, sixes: false },
+          buyIn: 0,
+          customBuyIn: ''
         };
         const initCourse = getCourse(wizard.courseId);
         wizard.tee = (initCourse.tees && initCourse.tees[0] && initCourse.tees[0].name) || 'Standard';
@@ -4427,9 +4713,9 @@
             body.innerHTML = `
               <div class="space-y-4">
                 <div class="flex items-center gap-2">
-                  ${stepPill(1, 'Detect Course')}
-                  ${stepPill(2, 'Round Setup')}
-                  ${stepPill(3, 'Tee Off')}
+                  ${stepPill(1, 'Course')}
+                  ${stepPill(2, 'Nines &amp; Tees')}
+                  ${stepPill(3, 'Games &amp; Tee Off')}
                 </div>
 
                 <!-- Auto-Detect GPS Status Banner -->
@@ -4516,137 +4802,261 @@
             return;
           }
 
-          const otherPlayers = state.players.filter(p => p.id !== me.id);
-          body.innerHTML = `
-            <div class="space-y-4">
-              <div class="flex items-center gap-2">
-                ${stepPill(1, 'Detect Course')}
-                ${stepPill(2, 'Round Setup')}
-                ${stepPill(3, 'Tee Off')}
-              </div>
+          const nines = getCourseNines(course);
+          if (nines && nines.length >= 3) {
+            if (!wizard.frontNine || !nines.includes(wizard.frontNine)) {
+              const nm = String(course.name || '');
+              wizard.frontNine = nines.find(n => nm.includes(n)) || nines[0];
+            }
+            if (wizard.backNine !== 'none' && (!wizard.backNine || !nines.includes(wizard.backNine) || wizard.backNine === wizard.frontNine)) {
+              wizard.backNine = nines.find(n => n !== wizard.frontNine) || 'none';
+            }
+            wizard.roundType = wizard.backNine === 'none' ? 'front9' : '18';
+          }
+          const routingLabel = (nines && nines.length >= 3)
+            ? (wizard.backNine === 'none' ? `${wizard.frontNine} (9H)` : `${wizard.frontNine} → ${wizard.backNine}`)
+            : (wizard.roundType === 'front9' ? 'Front 9' : wizard.roundType === 'back9' ? 'Back 9' : '18 Holes');
 
-              <!-- Selected Course Header -->
-              <div class="rounded-2xl bg-fairway-800 text-cream-50 p-3.5 flex items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <div class="text-[10px] uppercase tracking-wider text-gold-300 font-bold">Selected Course</div>
-                  <div class="font-serif text-lg font-bold text-white truncate">${escapeHtml(course.name)}</div>
-                  <div class="text-[11px] text-fairway-200 truncate">${escapeHtml(course.city)} · Par ${course.par}</div>
+          const stepPillsHtml = `
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${stepPill(1, 'Course')}
+              ${stepPill(2, 'Nines &amp; Tees')}
+              ${stepPill(3, 'Games &amp; Tee Off')}
+            </div>
+          `;
+
+          if (wizard.step === 2) {
+            body.innerHTML = `
+              <div class="space-y-4">
+                ${stepPillsHtml}
+
+                <!-- Confirmed Course Header -->
+                <div class="rounded-2xl bg-fairway-800 text-cream-50 p-3.5 flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="text-[10px] uppercase tracking-wider text-gold-300 font-bold">Confirmed Course</div>
+                    <div class="font-serif text-lg font-bold text-white truncate">${escapeHtml(course.name)}</div>
+                    <div class="text-[11px] text-fairway-200 truncate">${escapeHtml(course.city)} · Par ${course.par}</div>
+                  </div>
+                  <button type="button" id="sr-change-course" class="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold text-cream-50 shrink-0">Change</button>
                 </div>
-                <button type="button" id="sr-change-course" class="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold text-cream-50 shrink-0">Change</button>
-              </div>
 
-              <!-- Tee Box Selection -->
-              <div>
-                <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">Tee Box</div>
-                <div class="grid grid-cols-2 gap-2">
-                  ${course.tees.map(t => {
-                    const active = wizard.tee === t.name;
-                    return `
-                      <button type="button" data-sr-tee="${escapeHtml(t.name)}" class="p-2.5 rounded-xl border text-left transition ${active ? 'bg-fairway-700 text-white border-fairway-800 shadow-sm' : 'bg-white text-fairway-900 border-cream-300 hover:border-gold-400'}">
-                        <div class="text-xs font-bold truncate">${escapeHtml(t.name)}</div>
-                        <div class="text-[10px] tabular-nums ${active ? 'text-gold-200' : 'text-stone-500'}">${t.yards}y · ${t.rating}/${t.slope}</div>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              </div>
+                ${(nines && nines.length >= 3) ? `
+                  <!-- Multi-9 Routing Picker (3 Nines) -->
+                  <div class="rounded-2xl border border-gold-300/70 bg-gold-50/60 p-3.5 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-bold uppercase tracking-wider text-fairway-900">Select Your 9-Hole Routing</span>
+                      <span class="text-[11px] font-extrabold text-fairway-800 bg-white border border-gold-300 px-2.5 py-0.5 rounded-full">${escapeHtml(routingLabel)}</span>
+                    </div>
+                    <div>
+                      <div class="text-[11px] font-semibold text-stone-600 mb-1.5">Front 9</div>
+                      <div class="grid grid-cols-3 gap-1.5">
+                        ${nines.map(n => `
+                          <button type="button" data-sr-front="${escapeHtml(n)}" class="px-2.5 py-2.5 rounded-xl border text-xs font-bold transition ${wizard.frontNine === n ? 'bg-fairway-800 text-gold-200 border-fairway-900 shadow-sm' : 'bg-white text-stone-700 border-cream-300 hover:border-fairway-400'}">${escapeHtml(n)}</button>
+                        `).join('')}
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-[11px] font-semibold text-stone-600 mb-1.5">Back 9</div>
+                      <div class="grid grid-cols-3 gap-1.5">
+                        ${nines.filter(n => n !== wizard.frontNine).map(n => `
+                          <button type="button" data-sr-back="${escapeHtml(n)}" class="px-2.5 py-2.5 rounded-xl border text-xs font-bold transition ${wizard.backNine === n ? 'bg-fairway-800 text-gold-200 border-fairway-900 shadow-sm' : 'bg-white text-stone-700 border-cream-300 hover:border-fairway-400'}">${escapeHtml(n)}</button>
+                        `).join('')}
+                        <button type="button" data-sr-back="none" class="px-2 py-2.5 rounded-xl border text-[11px] font-bold transition ${wizard.backNine === 'none' ? 'bg-gold-400 text-fairway-900 border-gold-500 shadow-sm' : 'bg-white text-stone-600 border-cream-300 hover:border-gold-400'}">9 Holes Only</button>
+                      </div>
+                    </div>
+                  </div>
+                ` : `
+                  <!-- Standard 18-Hole Round Type & Starting Hole -->
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1.5">Round Type</label>
+                      <div class="grid grid-cols-3 gap-1.5">
+                        ${[
+                          { id: '18', label: '18 Holes' },
+                          { id: 'front9', label: 'Front 9' },
+                          { id: 'back9', label: 'Back 9' }
+                        ].map(rt => `
+                          <button type="button" data-sr-type="${rt.id}" class="px-2 py-2 rounded-xl border text-xs font-bold transition ${wizard.roundType === rt.id ? 'bg-fairway-800 text-white border-fairway-900' : 'bg-white text-stone-600 border-cream-300 hover:border-fairway-400'}">${rt.label}</button>
+                        `).join('')}
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1.5">Starting Hole</label>
+                      <div class="flex items-center gap-1.5">
+                        <button type="button" data-sr-starthole="1" class="px-2.5 py-2 rounded-xl border text-xs font-bold transition ${wizard.startingHole === 1 ? 'bg-fairway-800 text-white border-fairway-900' : 'bg-white text-stone-600 border-cream-300'}">H1</button>
+                        <button type="button" data-sr-starthole="10" class="px-2.5 py-2 rounded-xl border text-xs font-bold transition ${wizard.startingHole === 10 ? 'bg-fairway-800 text-white border-fairway-900' : 'bg-white text-stone-600 border-cream-300'}">H10</button>
+                        <select id="sr-start-hole-sel" class="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-fairway-900">
+                          ${Array.from({ length: 18 }, (_, i) => i + 1).map(n => `<option value="${n}" ${wizard.startingHole === n ? 'selected' : ''}>Hole ${n}</option>`).join('')}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                `}
 
-              <!-- Round Type & Starting Hole -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <!-- Tee Box Selection -->
                 <div>
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">Round Type</div>
-                  <div class="grid grid-cols-3 gap-1">
-                    ${[['18', '18 Holes'], ['front9', 'Front 9'], ['back9', 'Back 9']].map(([k, lbl]) => `
-                      <button type="button" data-sr-type="${k}" class="py-2 rounded-xl border text-[11px] font-bold transition ${wizard.roundType === k ? 'bg-fairway-800 text-gold-200 border-fairway-900' : 'bg-white text-stone-700 border-cream-300 hover:bg-cream-100'}">${lbl}</button>
+                  <label class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1.5">Tee Box</label>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    ${(course.tees || []).map(t => `
+                      <button type="button" data-sr-tee="${escapeHtml(t.name)}" class="text-left px-3 py-2.5 rounded-xl border transition ${wizard.tee === t.name ? 'border-fairway-700 bg-fairway-50 ring-2 ring-fairway-600/30' : 'border-cream-300 bg-white hover:border-gold-400'}">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-xs font-bold text-fairway-900">${escapeHtml(t.name)}</span>
+                          <span class="text-[11px] font-bold text-fairway-700 tabular-nums">${t.yards}y</span>
+                        </div>
+                        <div class="text-[10px] text-stone-500 tabular-nums">${t.rating != null ? `Rating ${t.rating}` : ''}${t.slope != null ? ` · Slope ${t.slope}` : ''}</div>
+                      </button>
                     `).join('')}
                   </div>
                 </div>
-                <div>
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">Starting Hole</div>
-                  <div class="flex items-center gap-1.5">
-                    <button type="button" data-sr-starthole="1" class="px-2.5 py-2 rounded-xl border text-[11px] font-bold shrink-0 ${wizard.startingHole === 1 ? 'bg-fairway-800 text-gold-200 border-fairway-900' : 'bg-white text-stone-700 border-cream-300'}">H1</button>
-                    <button type="button" data-sr-starthole="10" class="px-2.5 py-2 rounded-xl border text-[11px] font-bold shrink-0 ${wizard.startingHole === 10 ? 'bg-fairway-800 text-gold-200 border-fairway-900' : 'bg-white text-stone-700 border-cream-300'}">H10</button>
-                    <select id="sr-start-hole-sel" class="flex-1 px-2.5 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-fairway-900">
-                      ${Array.from({ length: 18 }, (_, i) => {
-                        const n = i + 1;
-                        return `<option value="${n}" ${wizard.startingHole === n ? 'selected' : ''}>Hole ${n}</option>`;
-                      }).join('')}
-                    </select>
-                  </div>
+
+                <div class="flex items-center justify-between pt-2 border-t border-cream-200">
+                  <button type="button" id="sr-back-2" class="px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold text-stone-600 hover:bg-cream-100">← Back</button>
+                  <button type="button" id="sr-to-step-3" class="px-5 py-2.5 rounded-xl bg-fairway-800 hover:bg-fairway-700 text-gold-200 text-xs font-extrabold shadow-md transition">
+                    Next: Side Games →
+                  </button>
                 </div>
               </div>
+            `;
 
-              <!-- Optional Playing Partners -->
+            body.querySelector('#sr-change-course').addEventListener('click', () => { wizard.step = 1; renderStep(body); });
+            body.querySelector('#sr-back-2').addEventListener('click', () => { wizard.step = 1; renderStep(body); });
+            body.querySelector('#sr-to-step-3').addEventListener('click', () => { wizard.step = 3; renderStep(body); });
+            body.querySelectorAll('[data-sr-front]').forEach(btn => {
+              btn.addEventListener('click', () => {
+                wizard.frontNine = btn.dataset.srFront;
+                if (wizard.backNine === wizard.frontNine) {
+                  wizard.backNine = (nines || []).find(n => n !== wizard.frontNine) || 'none';
+                }
+                renderStep(body);
+              });
+            });
+            body.querySelectorAll('[data-sr-back]').forEach(btn => {
+              btn.addEventListener('click', () => { wizard.backNine = btn.dataset.srBack; renderStep(body); });
+            });
+            body.querySelectorAll('[data-sr-tee]').forEach(btn => {
+              btn.addEventListener('click', () => { wizard.tee = btn.dataset.srTee; renderStep(body); });
+            });
+            body.querySelectorAll('[data-sr-type]').forEach(btn => {
+              btn.addEventListener('click', () => {
+                wizard.roundType = btn.dataset.srType;
+                if (wizard.roundType === 'back9' && wizard.startingHole < 10) wizard.startingHole = 10;
+                if (wizard.roundType === 'front9' && wizard.startingHole > 9) wizard.startingHole = 1;
+                renderStep(body);
+              });
+            });
+            body.querySelectorAll('[data-sr-starthole]').forEach(btn => {
+              btn.addEventListener('click', () => {
+                wizard.startingHole = parseInt(btn.dataset.srStartHole || btn.dataset.srStarthole, 10) || 1;
+                renderStep(body);
+              });
+            });
+            const shSel = body.querySelector('#sr-start-hole-sel');
+            if (shSel) shSel.addEventListener('change', (e) => {
+              wizard.startingHole = parseInt(e.target.value, 10) || 1;
+              renderStep(body);
+            });
+            return;
+          }
+
+          // Step 3 — Side Games, Money / Buy-In & Tee Off
+          const otherPlayers = state.players.filter(p => p.id !== me.id);
+          const anyGameOn = !!(wizard.sideGames.sixes || wizard.sideGames.poker || wizard.sideGames.ctp);
+          const activeStake = wizard.customBuyIn !== '' ? Math.max(0, parseFloat(wizard.customBuyIn) || 0) : Number(wizard.buyIn || 0);
+
+          body.innerHTML = `
+            <div class="space-y-4">
+              ${stepPillsHtml}
+
+              <!-- Opt-in Side Games -->
               <div>
-                <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">Playing Partners (Optional)</div>
-                ${otherPlayers.length === 0 ? `
-                  <div class="text-xs text-stone-400 bg-cream-100 border border-cream-200 rounded-xl px-3 py-2">Solo round — invite friends from the Outing tab to add partners here.</div>
-                ` : `
-                  <div class="flex flex-wrap gap-1.5">
-                    ${otherPlayers.map(p => {
-                      const picked = wizard.partners.includes(p.id);
-                      return `
-                        <button type="button" data-sr-partner="${p.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-semibold transition ${picked ? 'bg-fairway-700 text-white border-fairway-800' : 'bg-white text-stone-700 border-cream-300 hover:border-gold-400'}">
-                          <span class="w-4 h-4 rounded-full text-[8px] font-bold text-white flex items-center justify-center" style="background:${p.color}">${escapeHtml(p.initials)}</span>
-                          ${escapeHtml(p.nickname || p.name.split(' ')[0])}
-                        </button>
-                      `;
-                    }).join('')}
-                  </div>
-                `}
-              </div>
-
-              <!-- Tracking & Side Games -->
-              <div class="rounded-xl border border-cream-200 bg-cream-50 p-3 space-y-2">
-                <label class="flex items-center justify-between gap-2 text-xs font-bold text-fairway-900 cursor-pointer">
-                  <span>Track Scores, Putts &amp; FIR/GIR</span>
-                  <input type="checkbox" id="sr-track-scores" ${wizard.trackScores ? 'checked' : ''} class="rounded border-cream-300 text-fairway-700 w-4 h-4" />
-                </label>
-                <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-cream-200/80">
-                  <span class="text-[10px] font-bold uppercase tracking-wider text-stone-500">Side Games:</span>
-                  ${[['poker', '♠ Putting Poker'], ['ctp', 'CTP'], ['sixes', 'Sixes']].map(([k, lbl]) => `
-                    <button type="button" data-sr-side="${k}" class="px-2.5 py-1 rounded-full border text-[11px] font-bold transition ${wizard.sideGames[k] ? 'bg-gold-400 text-fairway-900 border-gold-500' : 'bg-white text-stone-600 border-cream-300'}">${lbl}</button>
+                <label class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1.5">Side Games (Optional)</label>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  ${[
+                    { k: 'sixes', label: '6s (Sixes)', desc: '6-6-6 rotating teams' },
+                    { k: 'poker', label: '♠ Putting Poker', desc: 'Cards for 1-putts' },
+                    { k: 'ctp', label: 'Closest to Pin', desc: 'Par-3 pot' }
+                  ].map(g => `
+                    <button type="button" data-sr-side="${g.k}" class="text-left p-3 rounded-xl border transition ${wizard.sideGames[g.k] ? 'bg-fairway-800 text-white border-fairway-900 shadow-sm' : 'bg-white text-stone-700 border-cream-300 hover:border-gold-400'}">
+                      <div class="flex items-center justify-between gap-1">
+                        <span class="text-xs font-extrabold">${g.label}</span>
+                        <span class="w-4 h-4 rounded-full border flex items-center justify-center text-[10px] ${wizard.sideGames[g.k] ? 'bg-gold-400 border-gold-400 text-fairway-900 font-black' : 'border-stone-300'}">${wizard.sideGames[g.k] ? '✓' : ''}</span>
+                      </div>
+                      <div class="text-[10px] mt-0.5 ${wizard.sideGames[g.k] ? 'text-fairway-200' : 'text-stone-400'}">${g.desc}</div>
+                    </button>
                   `).join('')}
                 </div>
               </div>
 
-              <!-- Summary + Step 3 Start Round CTA -->
+              ${anyGameOn ? `
+                <!-- Money / Buy-In Selector -->
+                <div class="rounded-2xl border border-gold-300/80 bg-gold-50/70 p-3.5 space-y-2.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-fairway-900">Buy-In / Stakes</span>
+                    <span class="text-xs font-extrabold text-fairway-900 tabular-nums">${activeStake > 0 ? `$${activeStake} / player` : '$0 / Fun'}</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    ${[0, 5, 10, 20, 50].map(amt => `
+                      <button type="button" data-sr-buyin="${amt}" class="px-3 py-1.5 rounded-lg border text-xs font-bold transition tabular-nums ${(wizard.customBuyIn === '' && Number(wizard.buyIn) === amt) ? 'bg-fairway-800 text-gold-200 border-fairway-900' : 'bg-white text-stone-700 border-cream-300 hover:border-gold-400'}">${amt === 0 ? '$0 / Fun' : `$${amt}`}</button>
+                    `).join('')}
+                    <input id="sr-custom-buyin" type="number" min="0" step="1" value="${escapeHtml(wizard.customBuyIn)}" placeholder="Custom $" class="w-24 px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-bold text-fairway-900 tabular-nums" />
+                  </div>
+                </div>
+              ` : ''}
+
+              <!-- Playing Partners (Optional) -->
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <label class="block text-xs font-bold uppercase tracking-wider text-stone-500">Playing Partners (Optional)</label>
+                  <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-fairway-800 cursor-pointer">
+                    <input type="checkbox" id="sr-track-scores" ${wizard.trackScores ? 'checked' : ''} class="rounded border-cream-300 text-fairway-700" />
+                    <span>Track Scores</span>
+                  </label>
+                </div>
+                ${otherPlayers.length ? `
+                  <div class="flex flex-wrap gap-1.5">
+                    ${otherPlayers.map(p => {
+                      const sel = wizard.partners.includes(p.id);
+                      return `<button type="button" data-sr-partner="${p.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-semibold transition ${sel ? 'bg-fairway-700 text-white border-fairway-800' : 'bg-white text-stone-700 border-cream-300 hover:border-fairway-400'}">${sel ? '✓ ' : ''}${escapeHtml(p.nickname || p.name.split(' ')[0])}</button>`;
+                    }).join('')}
+                  </div>
+                ` : `
+                  <div class="text-xs text-stone-400 bg-cream-100 border border-cream-200 rounded-xl px-3 py-2">Solo round — invite friends from the This Friday tab to add partners here.</div>
+                `}
+              </div>
+
+              <!-- Final Round Summary -->
               <div class="rounded-xl bg-fairway-50 border border-fairway-200 px-3.5 py-2.5 text-[11px] text-fairway-900 flex flex-wrap items-center justify-between gap-2">
-                <span><strong>${escapeHtml(course.name)}</strong> · ${escapeHtml(wizard.tee)} · ${wizard.roundType === 'front9' ? 'Front 9' : wizard.roundType === 'back9' ? 'Back 9' : '18H'} · Start H${wizard.startingHole}</span>
-                <span class="text-fairway-700 font-semibold">${wizard.partners.length ? `${wizard.partners.length + 1} players` : 'Solo'}</span>
+                <span><strong>${escapeHtml(course.name)}</strong> · ${escapeHtml(routingLabel)} · ${escapeHtml(wizard.tee)}</span>
+                <span class="text-fairway-700 font-bold">${anyGameOn ? (activeStake > 0 ? `$${activeStake} game` : 'Fun game') : 'Casual'}</span>
               </div>
 
               <div class="flex items-center justify-between pt-2 border-t border-cream-200">
-                <button type="button" id="sr-back-2" class="px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold text-stone-600 hover:bg-cream-100">← Back</button>
-                <button type="button" id="sr-launch-btn" class="px-5 py-2.5 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-extrabold shadow-md transition inline-flex items-center gap-1.5">
+                <button type="button" id="sr-back-3" class="px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold text-stone-600 hover:bg-cream-100">← Back</button>
+                <button type="button" id="sr-launch-btn" class="px-6 py-3 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-extrabold shadow-md transition inline-flex items-center gap-1.5">
                   ⛳ Start Round
                 </button>
               </div>
             </div>
           `;
 
-          body.querySelector('#sr-change-course').addEventListener('click', () => { wizard.step = 1; renderStep(body); });
-          body.querySelector('#sr-back-2').addEventListener('click', () => { wizard.step = 1; renderStep(body); });
-          body.querySelectorAll('[data-sr-tee]').forEach(btn => {
-            btn.addEventListener('click', () => { wizard.tee = btn.dataset.srTee; renderStep(body); });
-          });
-          body.querySelectorAll('[data-sr-type]').forEach(btn => {
+          body.querySelector('#sr-back-3').addEventListener('click', () => { wizard.step = 2; renderStep(body); });
+          body.querySelectorAll('[data-sr-side]').forEach(btn => {
             btn.addEventListener('click', () => {
-              wizard.roundType = btn.dataset.srType;
-              if (wizard.roundType === 'back9' && wizard.startingHole < 10) wizard.startingHole = 10;
-              if (wizard.roundType === 'front9' && wizard.startingHole > 9) wizard.startingHole = 1;
+              const k = btn.dataset.srSide;
+              wizard.sideGames[k] = !wizard.sideGames[k];
               renderStep(body);
             });
           });
-          body.querySelectorAll('[data-sr-starthole]').forEach(btn => {
+          body.querySelectorAll('[data-sr-buyin]').forEach(btn => {
             btn.addEventListener('click', () => {
-              wizard.startingHole = parseInt(btn.dataset.srStartHole || btn.dataset.srStarthole, 10) || 1;
+              wizard.buyIn = Number(btn.dataset.srBuyin) || 0;
+              wizard.customBuyIn = '';
               renderStep(body);
             });
           });
-          body.querySelector('#sr-start-hole-sel').addEventListener('change', (e) => {
-            wizard.startingHole = parseInt(e.target.value, 10) || 1;
-            renderStep(body);
+          const customInp = body.querySelector('#sr-custom-buyin');
+          if (customInp) customInp.addEventListener('input', (e) => {
+            wizard.customBuyIn = e.target.value;
           });
           body.querySelectorAll('[data-sr-partner]').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -4659,15 +5069,9 @@
           body.querySelector('#sr-track-scores').addEventListener('change', (e) => {
             wizard.trackScores = !!e.target.checked;
           });
-          body.querySelectorAll('[data-sr-side]').forEach(btn => {
-            btn.addEventListener('click', () => {
-              const k = btn.dataset.srSide;
-              wizard.sideGames[k] = !wizard.sideGames[k];
-              renderStep(body);
-            });
-          });
           body.querySelector('#sr-launch-btn').addEventListener('click', () => {
             const c = getCourse(wizard.courseId);
+            const finalStake = wizard.customBuyIn !== '' ? Math.max(0, parseFloat(wizard.customBuyIn) || 0) : Number(wizard.buyIn || 0);
             state.activeRound = {
               started: true,
               startedAt: new Date().toISOString(),
@@ -4677,11 +5081,22 @@
               startingHole: wizard.startingHole,
               currentHole: wizard.startingHole,
               roundType: wizard.roundType,
+              frontNine: (nines && nines.length >= 3) ? wizard.frontNine : null,
+              backNine: (nines && nines.length >= 3) ? wizard.backNine : null,
+              routingLabel: routingLabel,
               partners: [...wizard.partners],
               trackScores: wizard.trackScores,
               sideGames: { ...wizard.sideGames },
+              buyIn: anyGameOn ? finalStake : 0,
               holes: {}
             };
+            // Sync active poker/CTP buy-in cleanly when opted in
+            if (wizard.sideGames.poker && state.poker && finalStake > 0) {
+              state.poker.buyIn = finalStake;
+            }
+            if (wizard.sideGames.ctp && state.ctp && finalStake > 0) {
+              state.ctp.buyIn = finalStake;
+            }
             state.caddy.courseId = c.id;
             const cHoles = Array.isArray(c.caddyHoles) ? c.caddyHoles : [];
             const matchIdx = cHoles.findIndex(h => Number(h.num) === wizard.startingHole);
@@ -4696,7 +5111,22 @@
             saveState();
             closeModal();
             renderAll();
-            showToast(`Round started at ${c.name} — Hole ${wizard.startingHole}!`);
+            showToast(`Round started: ${c.name} (${routingLabel})!`);
+            // Auto-locate golfer on round start so map shows player proximity to green
+            if (navigator.geolocation) {
+              navigator.geolocation.getCurrentPosition((pos) => {
+                const here = { lat: pos.coords.latitude, lng: pos.coords.longitude, isLive: true };
+                const dToCourse = haversineYards(here, { lat: c.lat, lng: c.lng });
+                if (dToCourse !== null && dToCourse < 5000) {
+                  state.caddy.gpsBall = here;
+                  saveState();
+                  if (state.activeTab === 'caddy') {
+                    const mc = document.getElementById('app-main');
+                    if (mc) renderCaddyTab(mc);
+                  }
+                }
+              }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 });
+            }
           });
         }
 
@@ -4789,65 +5219,22 @@
         const arSummary = getActiveRoundSummary(course);
         const arTypeLabel = activeRoundMeta.roundType === 'front9' ? 'Front 9' : activeRoundMeta.roundType === 'back9' ? 'Back 9' : '18H';
 
-        container.innerHTML = `
-          <div class="space-y-3">
-            ${roundActive ? `
-              <!-- Live Active Round Status Strip -->
-              <div class="rounded-2xl px-4 py-2.5 bg-emerald-900 text-cream-50 border border-emerald-700/80 shadow-sm flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2 min-w-0">
-                  <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
-                  <div class="text-xs font-bold truncate">
-                    LIVE ROUND · ${escapeHtml(course.name)}
-                    <span class="font-normal text-emerald-200"> · ${escapeHtml(activeRoundMeta.tee || (course.tees[0] && course.tees[0].name) || '')} · ${arTypeLabel} · H${activeRoundMeta.currentHole || 1} (${arSummary.loggedCount} saved)</span>
-                  </div>
-                </div>
-                <button type="button" id="caddy-end-round-btn" class="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-bold text-gold-200 shrink-0 transition">
-                  End / Finish Round
-                </button>
-              </div>
-            ` : `
-              <!-- Pre-Round SwingU-Style Start Round Hero Banner -->
-              <div class="rounded-2xl p-4 bg-gradient-to-r from-fairway-900 via-fairway-800 to-fairway-700 text-cream-50 border border-gold-400/50 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <div class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gold-300">
-                    <i data-lucide="flag" class="w-3 h-3"></i> Pre-Round Setup
-                  </div>
-                  <div class="font-serif text-lg sm:text-xl font-bold text-white leading-tight mt-0.5">Ready to Tee Off?</div>
-                  <p class="text-xs text-fairway-100/90 mt-0.5">Auto-detect your course via GPS, choose tees &amp; starting hole, then unlock green yardages, obstacles &amp; quick scoring.</p>
-                </div>
-                <button type="button" id="caddy-start-round-banner-btn" class="touch-target px-5 py-3 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-sm font-extrabold shadow-lg inline-flex items-center justify-center gap-2 shrink-0 transition">
-                  ⛳ Start Round
-                </button>
-              </div>
-            `}
+        const qNum = Math.max(1, Math.min(18, (state.activeRound && state.activeRound.currentHole) || hole.num || 1));
+        const qh = state.activeRound && state.activeRound.holes && state.activeRound.holes[qNum];
+        const liveScoreBtnLabel = qh && qh.logged ? `H${qNum}: ${qh.score} ✓` : `Log H${qNum} Score`;
 
-            <!-- Tour-Style Sunlight-Readable Front / Center / Back Green Yardage HUD -->
-            <section class="hud-fcb relative rounded-2xl p-4 text-white border border-gold-400/40 overflow-hidden">
-              ${!roundActive ? `
-                <div class="absolute inset-0 z-10 bg-fairway-900/78 backdrop-blur-[3px] flex flex-col items-center justify-center p-4 text-center">
-                  <div class="w-10 h-10 rounded-full bg-gold-400/20 border border-gold-400/50 flex items-center justify-center text-gold-300 mb-2">
-                    <i data-lucide="lock" class="w-5 h-5"></i>
-                  </div>
-                  <div class="font-serif text-base sm:text-lg font-bold text-white">Start a Round to Unlock GPS &amp; Scoring</div>
-                  <p class="text-[11px] text-fairway-200 max-w-xs mt-1 mb-3">Front / Center / Back green distances, Plays-Like wind math &amp; club recs unlock when play begins.</p>
-                  <button type="button" id="caddy-start-round-overlay-btn" class="px-4 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-extrabold shadow-md transition">
-                    ⛳ Start Round
-                  </button>
-                </div>
-              ` : ''}
+        const liveHudCardHtml = `
+            <!-- #2 Distance to Green & Recommended Club (Bag + Weather + Altitude) -->
+            <section class="hud-fcb relative rounded-2xl p-4 text-white border border-gold-400/40 overflow-hidden shadow-md">
               <div class="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-white/10">
-                <div class="flex items-center gap-1.5 min-w-0">
-                  <button type="button" id="hud-prev-hole" class="touch-target px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold">◀</button>
-                  <div class="min-w-0 px-1">
-                    <div class="text-[11px] font-bold uppercase tracking-wider text-gold-300 truncate">${escapeHtml(course.name)}</div>
-                    <div class="text-sm font-bold leading-tight">Hole #${hole.num} · Par ${hole.par} · ${hole.yards}y</div>
-                  </div>
-                  <button type="button" id="hud-next-hole" class="touch-target px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold">▶</button>
+                <div class="min-w-0">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-gold-300 truncate">${escapeHtml(course.name)}${activeRoundMeta.routingLabel ? ` · ${escapeHtml(activeRoundMeta.routingLabel)}` : ''} · ${escapeHtml(activeRoundMeta.tee || (course.tees[0] && course.tees[0].name) || '')}</div>
+                  <div class="text-sm font-bold leading-tight">Hole #${hole.num} · Par ${hole.par} · ${hole.yards}y</div>
                 </div>
                 <div class="text-right shrink-0">
-                  <div class="text-[9px] uppercase tracking-wider text-gold-300 font-bold">Club Rec</div>
+                  <div class="text-[9px] uppercase tracking-wider text-gold-300 font-bold">Bag Rec</div>
                   <div class="font-serif text-xl sm:text-2xl font-bold text-white leading-none">${escapeHtml(rec.primary.club)}</div>
-                  <div class="text-[10px] text-fairway-200">${rec.primary.carry}y carry</div>
+                  <div class="text-[10px] text-fairway-200">${rec.primary.carry}y carry${rec.alt ? ` · alt ${escapeHtml(rec.alt.club)}` : ''}</div>
                 </div>
               </div>
 
@@ -4875,133 +5262,92 @@
                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Wind ${windAdj >= 0 ? `+${windAdj}` : windAdj}y</span>
                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Slope ${elevAdj >= 0 ? `+${elevAdj}` : elevAdj}y</span>
                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">${activeTempF}°F (${tempAdj >= 0 ? `+${tempAdj}` : tempAdj}y)</span>
+                ${caddy.liveElev && caddy.liveElev.ok && isFinite(caddy.liveElev.ballFt) ? `<span class="px-2 py-0.5 rounded-full bg-white/10 text-sky-200">Alt ${Math.round(caddy.liveElev.ballFt)} ft</span>` : ''}
                 ${usingLiveWx ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200">${degToCompass(liveWx.windDirDeg)} ${liveWx.windMph} mph</span>` : '<span class="px-2 py-0.5 rounded-full bg-amber-400/25 text-amber-200">Manual Wx</span>'}
                 ${crosswindTip ? `<span class="px-2 py-0.5 rounded-full bg-amber-400 text-fairway-900">${escapeHtml(windDecomp.crossAbs)} mph ${windDecomp.crossDir}</span>` : ''}
               </div>
-            </section>
 
-            <!-- Sticky Quick Action Bar + Anchored Log Hole Score Dropdown (Always Accessible During Play) -->
-            <div id="caddy-quick-bar-wrap" class="sticky top-16 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 py-2 bg-cream-100/95 backdrop-blur-md border-b border-cream-200/80 sm:border-0 sm:bg-transparent sm:backdrop-blur-none sm:py-0">
-              <div class="relative">
-                <div class="flex items-center gap-1.5 overflow-x-auto scroll-clean pb-0.5 sm:bg-cream-100/95 sm:backdrop-blur-md sm:p-1.5 sm:rounded-2xl sm:border sm:border-cream-200/90 sm:shadow-sm">
-                  <button type="button" id="hud-quick-gps" class="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-bold shrink-0 shadow-sm transition">
-                    <i data-lucide="locate-fixed" class="w-4 h-4"></i> Use My GPS
-                  </button>
-                  ${roundActive ? `
-                    <button type="button" id="hud-jump-tracker" aria-expanded="${caddyQuickScoreOpen ? 'true' : 'false'}" aria-controls="quick-score-dropdown" class="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl ${caddyQuickScoreOpen ? 'bg-fairway-800 text-gold-200 ring-2 ring-gold-400' : 'bg-gold-400 hover:bg-gold-500 text-fairway-900'} text-xs font-bold shrink-0 shadow-sm transition">
-                      <i data-lucide="pen-square" class="w-3.5 h-3.5"></i>
-                      <span id="hud-tracker-btn-label">${(() => {
-                        const qNum = Math.max(1, Math.min(18, (state.activeRound && state.activeRound.currentHole) || 1));
-                        const qh = state.activeRound && state.activeRound.holes && state.activeRound.holes[qNum];
-                        return qh && qh.logged ? `H${qNum}: ${qh.score} ✓` : `Log H${qNum} Score`;
-                      })()}</span>
-                      <i data-lucide="${caddyQuickScoreOpen ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
-                    </button>
-                  ` : `
-                    <button type="button" id="hud-start-round-btn" class="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-extrabold shrink-0 shadow-sm transition">
-                      ⛳ Start Round
-                    </button>
-                  `}
-                  <button type="button" id="hud-jump-gamelab" class="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">
-                    Game Lab
-                  </button>
-                  <button type="button" id="hud-jump-poker" class="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gold-300 bg-gold-50 hover:bg-gold-100 text-fairway-900 text-xs font-bold shrink-0 transition">
-                    ♠ Poker &amp; CTP
-                  </button>
-                  <button type="button" id="hud-jump-leaderboard" class="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">
-                    Leaderboard
-                  </button>
-                </div>
-
-                <!-- Anchored Quick Hole Score Dropdown -->
-                <div id="quick-score-dropdown" class="${(roundActive && caddyQuickScoreOpen) ? '' : 'hidden'} mt-2 sm:absolute sm:left-0 sm:top-full sm:w-full sm:max-w-md z-30 rounded-2xl border-2 border-gold-400/70 bg-white shadow-2xl overflow-hidden">
-                  ${renderQuickScoreDropdownHtml(course)}
-                </div>
-              </div>
-            </div>
-
-            <!-- Top Course / Satellite Provider Bar -->
-            <section class="card-club rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div class="flex flex-wrap items-center gap-2.5">
-                <div class="flex flex-wrap items-center gap-2">
-                  <select id="caddy-course-sel" class="px-3 py-2 rounded-xl border border-cream-300 bg-white text-sm font-semibold text-fairway-900 max-w-[260px]">
-                    ${getFilteredCourses(!!state.caddy.onlyTrailCourses).map(c => `<option value="${c.id}" ${c.id === course.id ? 'selected' : ''}>${escapeHtml(courseOptionLabel(c, ''))}</option>`).join('')}
-                  </select>
-                  <button type="button" id="caddy-trail-toggle" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${state.caddy.onlyTrailCourses ? 'bg-amber-500 text-white border-amber-500' : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'}">
-                    ${state.caddy.onlyTrailCourses ? 'MB Trail Only ✓' : 'All / MB Trail'}
-                  </button>
-                  ${trailBadgeHtml(course)}
-                  ${course.estimatedTees ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 border border-stone-200" title="Estimated ratings/slopes — click API & Tiles to refresh via GolfCourseAPI">Est. Tees</span>` : ''}
-                </div>
-                <div class="flex items-center gap-1 bg-cream-100 p-1 rounded-xl">
-                  ${holes.map((h, i) => `
-                    <button data-caddy-hole="${i}" class="px-2.5 py-1 rounded-lg text-xs font-bold transition ${
-                      i === hIdx ? 'bg-fairway-700 text-white shadow-sm' : 'text-stone-600 hover:text-fairway-800'
-                    }">#${h.num}</button>
-                  `).join('')}
-                </div>
-                <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full ${usingMapbox ? 'bg-gold-100 text-gold-600' : 'bg-fairway-50 text-fairway-700'} border border-cream-200">
-                  ${usingMapbox ? 'Mapbox Satellite' : 'Esri World Imagery (Live)'}
-                </span>
-              </div>
-              <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <button id="caddy-edit-bag-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gold-300 bg-gold-50 hover:bg-gold-100 text-fairway-900 text-xs font-semibold transition">
-                  <i data-lucide="briefcase" class="w-3.5 h-3.5 text-gold-600"></i> Edit Bag (${normalizeBag(me.bag).length})
+              <div class="mt-3 pt-2.5 border-t border-white/15 flex items-center gap-2">
+                <button type="button" id="caddy-track-shot-btn" class="flex-1 touch-target inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-extrabold shadow-sm transition">
+                  <i data-lucide="radar" class="w-4 h-4"></i> Track Shot (${escapeHtml(rec.primary.club)})
                 </button>
-                <button id="caddy-api-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-cream-300 bg-white hover:border-gold-400 text-fairway-800 text-xs font-semibold transition">
-                  <i data-lucide="key-round" class="w-3.5 h-3.5 text-gold-600"></i> API &amp; Tiles
-                </button>
-                <button id="add-course-btn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-fairway-600 text-fairway-800 hover:bg-fairway-50 text-xs font-semibold transition">
-                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Course
+                <button type="button" id="hud-quick-gps" class="touch-target inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold shrink-0 transition" title="Center on My GPS">
+                  <i data-lucide="locate-fixed" class="w-4 h-4"></i> GPS
                 </button>
               </div>
             </section>
+        `;
 
-            <!-- Live Open-Meteo Course Weather & Elevation Strip -->
-            <section class="card-club rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-fairway-50/80 via-white to-cream-50 border border-fairway-200/70">
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-                <div class="flex items-center gap-1.5">
-                  <span class="w-2 h-2 rounded-full ${usingLiveWx ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}"></span>
-                  <span class="font-bold text-fairway-900">${usingLiveWx ? escapeHtml(liveWx.condition) : 'Manual Weather Mode'}</span>
+        container.innerHTML = `
+          <div class="space-y-3">
+            ${roundActive ? `
+              <!-- Compact Sticky Live Round Bar + Anchored Quick Score Dropdown -->
+              <div id="caddy-quick-bar-wrap" class="sticky top-16 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 py-1.5 bg-emerald-950/95 backdrop-blur-md border-b border-emerald-800 sm:rounded-2xl sm:border sm:shadow-md">
+                <div class="relative flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1 min-w-0">
+                    <button type="button" id="hud-prev-hole" class="touch-target px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold shrink-0" aria-label="Previous hole">‹</button>
+                    <div class="px-1.5 text-center leading-tight shrink-0">
+                      <div class="text-xs font-extrabold text-white whitespace-nowrap">H${hole.num} · P${hole.par}</div>
+                      <div class="text-[9px] text-emerald-300 font-semibold whitespace-nowrap">${arSummary.loggedCount} saved</div>
+                    </div>
+                    <button type="button" id="hud-next-hole" class="touch-target px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold shrink-0" aria-label="Next hole">›</button>
+                  </div>
+
+                  <button type="button" id="hud-jump-tracker" aria-expanded="${caddyQuickScoreOpen ? 'true' : 'false'}" aria-controls="quick-score-dropdown" class="touch-target inline-flex items-center gap-1 px-3 py-1.5 rounded-xl ${caddyQuickScoreOpen ? 'bg-fairway-800 text-gold-200 ring-2 ring-gold-400' : 'bg-gold-400 hover:bg-gold-500 text-fairway-900'} text-xs font-extrabold shrink-0 shadow-sm transition whitespace-nowrap">
+                    <span id="hud-tracker-btn-label">${liveScoreBtnLabel}</span>
+                    <i data-lucide="${caddyQuickScoreOpen ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
+                  </button>
+
+                  <button type="button" id="caddy-end-round-btn" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-gold-200 shrink-0 transition whitespace-nowrap">
+                    End
+                  </button>
+
+                  <!-- Anchored Quick Hole Score Dropdown -->
+                  <div id="quick-score-dropdown" class="${caddyQuickScoreOpen ? '' : 'hidden'} fixed left-3 right-3 top-28 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 z-30 rounded-2xl border-2 border-gold-400/70 bg-white shadow-2xl overflow-hidden text-stone-800">
+                    ${renderQuickScoreDropdownHtml(course)}
+                  </div>
                 </div>
-                <span class="text-stone-600 tabular-nums">Temp: <strong class="text-fairway-900">${activeTempF}°F</strong></span>
-                <span class="text-stone-600 tabular-nums">
-                  Wind: <strong class="text-fairway-900">${usingLiveWx ? `${degToCompass(liveWx.windDirDeg)} ${liveWx.windMph} mph` : `${activeWindMph} mph (${caddy.windDir})`}</strong>
-                  ${usingLiveWx && liveWx.windGustMph > liveWx.windMph ? `<span class="text-stone-400"> (gust ${liveWx.windGustMph})</span>` : ''}
-                </span>
-                ${usingLiveWx ? `
-                  <span class="text-stone-600 tabular-nums">RH: <strong class="text-fairway-900">${liveWx.humidity}%</strong></span>
-                  <span class="text-stone-600 tabular-nums">Press: <strong class="text-fairway-900">${liveWx.pressureHpa} hPa</strong></span>
-                  <span class="text-[11px] font-semibold text-fairway-700 bg-fairway-100/70 px-2 py-0.5 rounded-full tabular-nums">
-                    Shot ${windDecomp.shotBearingDeg}° · ${windDecomp.isHeadwind ? `Head ${Math.abs(windDecomp.headwindMph)}` : windDecomp.isTailwind ? `Tail ${Math.abs(windDecomp.headwindMph)}` : 'Calm'} · Cross ${windDecomp.crossAbs} ${windDecomp.crossDir}
-                  </span>
-                ` : ''}
-                ${caddy.liveElev && caddy.liveElev.ok ? `
-                  <span class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full tabular-nums">
-                    Elev Δ: ${caddy.liveElev.deltaFt > 0 ? '+' : ''}${caddy.liveElev.deltaFt} ft ${caddy.liveElev.deltaFt > 2 ? 'uphill' : caddy.liveElev.deltaFt < -2 ? 'downhill' : 'flat'}
-                  </span>
-                ` : ''}
               </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <button type="button" id="caddy-toggle-live-wx" class="px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition ${caddy.useLiveWeather ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-cream-300 bg-white text-stone-600'}">
-                  ${caddy.useLiveWeather ? 'Live: ON' : 'Manual Override'}
+            ` : `
+              <!-- Pre-Round: ONE Single Start Round CTA (zero duplicates) -->
+              <section class="rounded-2xl p-5 bg-gradient-to-br from-fairway-900 via-fairway-800 to-fairway-700 text-cream-50 border border-gold-400/50 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <div class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gold-300">
+                    <i data-lucide="flag" class="w-3 h-3"></i> Pre-Round Setup
+                  </div>
+                  <h3 class="font-serif text-xl sm:text-2xl font-bold text-white leading-tight mt-0.5">Ready to Tee Off?</h3>
+                  <p class="text-xs text-fairway-100/90 mt-1 max-w-md">Auto-detect your course via GPS, confirm tees &amp; starting hole, then jump straight into your live map, green yardages, and club recommendations.</p>
+                </div>
+                <button type="button" id="caddy-start-round-banner-btn" class="touch-target px-6 py-3.5 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-sm font-extrabold shadow-lg inline-flex items-center justify-center gap-2 shrink-0 transition w-full sm:w-auto">
+                  ⛳ Start Round
                 </button>
-                <button type="button" id="caddy-refresh-wx-btn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-fairway-700 hover:bg-fairway-600 text-white text-[11px] font-bold transition">
-                  Refresh Live Weather
-                </button>
-                ${liveWx && liveWx.updatedAt ? `<span class="text-[10px] text-stone-400 hidden sm:inline">${escapeHtml(liveWx.updatedAt)}</span>` : ''}
+              </section>
+            `}
+
+            ${!roundActive ? `
+              <!-- Subtle Pre-Round Secondary Links (no duplicate Start Round, no clutter) -->
+              <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div class="flex items-center gap-1.5 overflow-x-auto scroll-clean">
+                  <button type="button" id="hud-jump-gamelab" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">Game Lab</button>
+                  <button type="button" id="hud-jump-poker" class="px-3 py-1.5 rounded-xl border border-gold-300 bg-gold-50 hover:bg-gold-100 text-fairway-900 text-xs font-bold shrink-0 transition">♠ Poker &amp; CTP</button>
+                  <button type="button" id="hud-jump-leaderboard" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">Leaderboard</button>
+                </div>
+                <div class="flex items-center gap-2 text-[11px] font-semibold">
+                  <button type="button" id="caddy-edit-bag-btn" class="text-fairway-700 hover:text-fairway-900 underline decoration-cream-300 underline-offset-2">Edit Bag (${normalizeBag(me.bag).length})</button>
+                  ${(me && (me.role === 'captain' || me.isAdmin)) ? `
+                    <span class="text-cream-400">·</span>
+                    <button type="button" id="caddy-api-btn" class="text-stone-500 hover:text-fairway-800 underline decoration-cream-300 underline-offset-2">API &amp; Tiles</button>
+                  ` : ''}
+                </div>
               </div>
-            </section>
+            ` : ''}
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <!-- Live Satellite Map Column -->
               <section class="lg:col-span-7 card-club rounded-2xl overflow-hidden flex flex-col">
                 <div class="px-4 py-3 bg-white border-b border-cream-200 flex flex-wrap items-center justify-between gap-2">
                   ${!roundActive ? `
-                    <div class="w-full flex items-center justify-between gap-2 px-3 py-1.5 mb-1 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-semibold">
-                      <span class="inline-flex items-center gap-1.5"><i data-lucide="lock" class="w-3.5 h-3.5"></i> Preview mode — start a round to unlock obstacle &amp; hazard pins</span>
-                      <button type="button" id="caddy-start-round-map-btn" class="px-2.5 py-1 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 font-bold shrink-0">Start Round</button>
-                    </div>
+                    <div class="w-full text-[11px] text-stone-500 font-medium px-1">Course map preview — tap <strong>Start Round</strong> above to track your live position &amp; hazards.</div>
                   ` : ''}
                   <div class="flex items-center gap-1.5 flex-wrap ${!roundActive ? 'opacity-50 pointer-events-none select-none' : ''}">
                     <span class="text-[11px] font-semibold uppercase tracking-wider text-stone-500 mr-1">Tap sets:</span>
@@ -5076,6 +5422,8 @@
 
               <!-- Smart Club Engine + Prototype Green-Break Grid Column -->
               <div class="lg:col-span-5 space-y-4">
+                ${roundActive ? liveHudCardHtml : ''}
+
                 <section class="card-club rounded-2xl p-5 space-y-4">
                   <div class="flex items-start justify-between gap-2">
                     <div>
@@ -5179,8 +5527,7 @@
               </div>
             </div>
 
-            <!-- Per-Hole Shot Tracker & Summary Panel (SwingU-Pro Style) -->
-            ${renderHoleTrackerPanelHtml(course, hole, ballToPin, ballToTarget)}
+            <!-- Shot tracker now opens as a focused SwingU-style pop-up via Track Shot -->
           </div>
         `;
 
@@ -5207,6 +5554,11 @@
           const centerLat = (caddy.gpsBall.lat + caddy.gpsPin.lat) / 2;
           const centerLng = (caddy.gpsBall.lng + caddy.gpsPin.lng) / 2;
           caddyMapInstance = L.map(mapEl, { zoomControl: true, attributionControl: true }).setView([centerLat, centerLng], 17);
+          try {
+            const fitPts = [[caddy.gpsBall.lat, caddy.gpsBall.lng], [caddy.gpsPin.lat, caddy.gpsPin.lng]];
+            if (caddy.gpsTarget) fitPts.push([caddy.gpsTarget.lat, caddy.gpsTarget.lng]);
+            caddyMapInstance.fitBounds(L.latLngBounds(fitPts), { paddingTopLeft: [36, 36], paddingBottomRight: [36, 96], maxZoom: 17 });
+          } catch (_) {}
 
           const esriLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
             maxZoom: 19,
@@ -5326,7 +5678,8 @@
             renderCaddyTab(container);
           });
         }
-        container.querySelector('#caddy-course-sel').addEventListener('change', (e) => {
+        const caddyCourseSel = container.querySelector('#caddy-course-sel');
+        if (caddyCourseSel) caddyCourseSel.addEventListener('change', (e) => {
           state.caddy.courseId = e.target.value;
           state.caddy.holeIndex = 0;
           state.caddy.gpsBall = null;
@@ -5357,6 +5710,9 @@
           state.caddy.gpsBall = null; state.caddy.gpsTarget = null; state.caddy.gpsPin = null; state.caddy.gpsFront = null; state.caddy.gpsBack = null;
           saveState(); renderCaddyTab(container);
         });
+        const trackShotBtn = container.querySelector('#caddy-track-shot-btn');
+        if (trackShotBtn) trackShotBtn.addEventListener('click', () => openTrackShotModal(course, hole, rec.primary.club, container));
+        if (roundActive) autoFetchCourseConditions(course, container);
         const hudGps = container.querySelector('#hud-quick-gps');
         if (hudGps) hudGps.addEventListener('click', () => {
           const origBtn = container.querySelector('#use-gps-btn');
@@ -5368,7 +5724,7 @@
           caddyQuickScoreOpen = !caddyQuickScoreOpen;
           renderCaddyTab(container);
         });
-        ['#caddy-start-round-banner-btn', '#caddy-start-round-overlay-btn', '#hud-start-round-btn', '#caddy-start-round-map-btn'].forEach(sel => {
+        ['#caddy-start-round-banner-btn'].forEach(sel => {
           const btn = container.querySelector(sel);
           if (btn) btn.addEventListener('click', openStartRoundModal);
         });
@@ -5398,7 +5754,7 @@
             renderCaddyTab(container);
           });
         });
-        container.querySelector('#reset-pins-btn').addEventListener('click', () => {
+        container.querySelector('#reset-pins-btn')?.addEventListener('click', () => {
           const d = getDefaultHolePins(course, hole.yards);
           state.caddy.gpsBall = d.ball;
           state.caddy.gpsTarget = d.target;
@@ -5406,7 +5762,7 @@
           saveState();
           renderCaddyTab(container);
         });
-        container.querySelector('#use-gps-btn').addEventListener('click', () => {
+        container.querySelector('#use-gps-btn')?.addEventListener('click', () => {
           if (!navigator.geolocation) {
             showToast('GPS is not supported in this browser — tap the map instead.', 'error');
             return;
@@ -5425,12 +5781,12 @@
             { enableHighAccuracy: true, timeout: 8000 }
           );
         });
-        container.querySelector('#toggle-slope-btn').addEventListener('click', () => {
+        container.querySelector('#toggle-slope-btn')?.addEventListener('click', () => {
           state.caddy.showSlopeGrid = !state.caddy.showSlopeGrid;
           saveState();
           renderCaddyTab(container);
         });
-        container.querySelector('#caddy-wind-range').addEventListener('input', (e) => {
+        container.querySelector('#caddy-wind-range')?.addEventListener('input', (e) => {
           state.caddy.windMph = parseInt(e.target.value, 10);
           saveState();
           renderCaddyTab(container);
@@ -5487,7 +5843,7 @@
             renderCaddyTab(container);
           });
         }
-        container.querySelector('#caddy-elev-range').addEventListener('input', (e) => {
+        container.querySelector('#caddy-elev-range')?.addEventListener('input', (e) => {
           caddy.useLiveElev = false;
           state.caddy.elevationFt = parseInt(e.target.value, 10);
           saveState();
@@ -5500,7 +5856,7 @@
             renderCaddyTab(container);
           });
         });
-        container.querySelector('#edit-bag-shortcut').addEventListener('click', () => {
+        container.querySelector('#edit-bag-shortcut')?.addEventListener('click', () => {
           state.activeTab = 'profile';
           saveState();
           renderAll();
@@ -5517,8 +5873,10 @@
             }, 60);
           });
         }
-        container.querySelector('#caddy-api-btn').addEventListener('click', openApiSettingsModal);
-        container.querySelector('#add-course-btn').addEventListener('click', openAddCourseModal);
+        const caddyApiBtn = container.querySelector('#caddy-api-btn');
+        if (caddyApiBtn) caddyApiBtn.addEventListener('click', openApiSettingsModal);
+        const addCourseBtn = container.querySelector('#add-course-btn');
+        if (addCourseBtn) addCourseBtn.addEventListener('click', openAddCourseModal);
       }
 
       function openAddCourseModal() {
@@ -5965,7 +6323,7 @@
                 <p class="text-xs text-stone-500">Log individual shots &amp; hole stats for <strong>${escapeHtml(course.name)}</strong> — feeds Game Lab Strokes Gained</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <button id="ht-prev-hole" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white hover:bg-cream-100 text-xs font-bold text-fairway-800">← Prev</button>
+                <button id="ht-prev-hole" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white hover:bg-cream-100 text-xs font-bold text-fairway-800 whitespace-nowrap shrink-0">← Prev</button>
                 <select id="ht-hole-select" class="px-3 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-bold text-fairway-900">
                   ${Array.from({ length: 18 }, (_, i) => {
                     const n = i + 1;
@@ -5974,7 +6332,7 @@
                     return `<option value="${n}" ${n === curNum ? 'selected' : ''}>Hole ${n} · Par ${hm.par} · ${hm.yards}y ${done ? '✓' : ''}</option>`;
                   }).join('')}
                 </select>
-                <button id="ht-next-hole" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white hover:bg-cream-100 text-xs font-bold text-fairway-800">Next →</button>
+                <button id="ht-next-hole" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white hover:bg-cream-100 text-xs font-bold text-fairway-800 whitespace-nowrap shrink-0">Next →</button>
               </div>
             </div>
 
@@ -6510,12 +6868,12 @@
                         <p class="text-[11px] font-semibold text-fairway-700">Goal: ${escapeHtml(d.goal)}</p>
                       </div>
                       <div class="pt-2.5 border-t border-cream-200 flex items-center justify-between gap-2">
-                        <label class="flex items-center gap-1.5 text-xs font-semibold text-stone-700 cursor-pointer">
+                        <label class="flex items-center gap-1.5 text-xs font-semibold text-stone-700 cursor-pointer whitespace-nowrap shrink-0">
                           <input type="checkbox" data-drill-check="${d.id}" ${done ? 'checked' : ''} class="rounded border-cream-300 text-fairway-700" />
                           <span>${done ? 'Completed' : 'Mark Done'}</span>
                         </label>
-                        <a href="${d.yt}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[10px] font-bold transition">
-                          <i data-lucide="play" class="w-3 h-3"></i> Watch on YouTube
+                        <a href="${d.yt}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[10px] font-bold transition whitespace-nowrap shrink-0">
+                          <i data-lucide="play" class="w-3 h-3 shrink-0"></i> YouTube
                         </a>
                       </div>
                     </div>
