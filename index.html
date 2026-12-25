@@ -240,8 +240,7 @@
 
   <!-- Toast Container -->
   <div id="toast-root" class="fixed top-20 right-4 z-[60] flex flex-col gap-2 pointer-events-none max-w-xs w-full"></div>
-const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
+
   <script>
     (function () {
       'use strict';
@@ -635,10 +634,17 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
                 if (!o.id) o.id = 'o-mig-' + i;
                 if (!o.rsvps || typeof o.rsvps !== 'object') o.rsvps = {};
                 if (!Array.isArray(o.pairings)) o.pairings = [];
-                if (o.maxSpots == null || isNaN(Number(o.maxSpots))) o.maxSpots = 4;
-                o.maxSpots = Math.max(0, Math.min(4, Number(o.maxSpots)));
+                const _parsedSlots = parseTeeTimeSlots(o.teeWindow || '');
+                const _autoCap = _parsedSlots.length >= 1 ? _parsedSlots.length * 4 : 4;
+                if (o.maxSpots == null || isNaN(Number(o.maxSpots))) {
+                  o.maxSpots = _autoCap;
+                } else {
+                  let _ms = Math.max(0, Math.min(40, Number(o.maxSpots)));
+                  if (_parsedSlots.length >= 2 && _ms <= 4) _ms = _autoCap;
+                  o.maxSpots = _ms;
+                }
                 if (o.guestSpots == null || isNaN(Number(o.guestSpots))) o.guestSpots = 0;
-                o.guestSpots = Math.max(0, Math.min(4, Number(o.guestSpots)));
+                o.guestSpots = Math.max(0, Math.min(20, Number(o.guestSpots)));
                 if (!Array.isArray(o.waitlist)) o.waitlist = [];
                 if (o.cost == null) o.cost = '';
               });
@@ -1422,14 +1428,59 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
         });
         return counts;
       }
+      function formatSlotFromTimeInput(hhmm) {
+        if (!hhmm || !/^\d{1,2}:\d{2}$/.test(String(hhmm).trim())) return '';
+        let [h, m] = String(hhmm).trim().split(':').map(Number);
+        const ampm = h >= 12 ? 'PM' : 'AM';
+        h = h % 12 || 12;
+        return `${h}:${String(m).padStart(2, '0')} ${ampm}`;
+      }
+      function parseTeeTimeSlots(raw) {
+        if (!raw) return [];
+        const s = String(raw).trim();
+        if (!s) return [];
+        // Split on comma, &, middot, pipe, slash, semicolon, or " and "
+        const parts = s.split(/\s*(?:,|&|·|\||\/|;|\band\b)\s*/i).map(p => p.trim()).filter(Boolean);
+        let lastAmpm = '';
+        const out = [];
+        for (const p of parts) {
+          // Match H:MM with optional AM/PM (ignore trailing notes like "(2 tee times)")
+          const m = p.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm|a|p)?/i);
+          if (!m) {
+            if (!out.includes(p)) out.push(p);
+            continue;
+          }
+          let h = parseInt(m[1], 10);
+          const min = m[2] != null ? m[2] : '00';
+          let ap = m[3] ? (m[3].toLowerCase().startsWith('p') ? 'PM' : 'AM') : '';
+          if (h >= 13 && h <= 23) {
+            ap = 'PM';
+            h -= 12;
+          } else if (h === 0) {
+            ap = 'AM';
+            h = 12;
+          } else if (!ap) {
+            ap = lastAmpm || (h >= 6 && h <= 11 ? 'AM' : 'PM');
+          }
+          lastAmpm = ap;
+          const formatted = `${h}:${min} ${ap}`;
+          if (!out.includes(formatted)) out.push(formatted);
+        }
+        return out;
+      }
       function getOutingSpotInfo(outing) {
         const counts = getOutingCounts(outing);
-        const maxSpots = Math.max(0, Math.min(4, Number(outing.maxSpots ?? 4)));
-        const guests = Math.max(0, Math.min(4, Number(outing.guestSpots ?? 0)));
+        const slots = parseTeeTimeSlots(outing && outing.teeWindow);
+        const autoCap = slots.length >= 1 ? slots.length * 4 : 4;
+        let maxSpots = outing && outing.maxSpots != null && !isNaN(Number(outing.maxSpots))
+          ? Math.max(0, Math.min(40, Number(outing.maxSpots)))
+          : autoCap;
+        if (slots.length >= 2 && maxSpots <= 4) maxSpots = autoCap;
+        const guests = Math.max(0, Math.min(20, Number((outing && outing.guestSpots) ?? 0)));
         const filled = counts.in + guests;
         const open = Math.max(0, maxSpots - filled);
         const isFull = open === 0;
-        return { maxSpots, guests, filled, open, isFull, counts };
+        return { maxSpots, guests, filled, open, isFull, counts, slots };
       }
       function getNextFridayIso(fromIso) {
         let d;
@@ -2333,9 +2384,14 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
                     <span>${isPastDate(outing.date) ? 'Past Friday Round' : 'Scheduled Tee Time'} · ${escapeHtml(formatDateShort(outing.date))}</span>
                   </div>
                   <h2 class="font-serif text-2xl sm:text-3xl font-bold leading-tight text-white">${escapeHtml(course.name)}</h2>
+                  ${(spotInfo.slots && spotInfo.slots.length) ? `
+                    <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span class="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-gold-300 mr-1"><i data-lucide="clock" class="w-3.5 h-3.5"></i>Tee Times:</span>
+                      ${spotInfo.slots.map(t => `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-white/15 border border-gold-300/45 text-white text-xs font-extrabold tabular-nums">${escapeHtml(t)}</span>`).join('')}
+                    </div>
+                  ` : ''}
                   <p class="text-xs sm:text-sm text-cream-100/90 flex flex-wrap items-center gap-x-4 gap-y-1.5">
                     <span class="inline-flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-gold-300"></i>${escapeHtml(course.city)}</span>
-                    <span class="inline-flex items-center gap-1.5"><i data-lucide="clock" class="w-3.5 h-3.5 text-gold-300"></i>${escapeHtml(outing.teeWindow)}</span>
                     <span class="inline-flex items-center gap-1.5"><i data-lucide="layers" class="w-3.5 h-3.5 text-gold-300"></i>${escapeHtml(tee.name)} Tees · Par ${course.par} · ${tee.rating}/${tee.slope}</span>
                     ${outing.cost ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="dollar-sign" class="w-3.5 h-3.5 text-gold-300"></i>${escapeHtml(outing.cost)}</span>` : ''}
                   </p>
@@ -2345,15 +2401,16 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
                   <p class="text-xs sm:text-sm text-cream-100/85 leading-relaxed pt-0.5">${escapeHtml(outing.notes)}</p>
                 </div>
 
-                <div class="flex flex-col gap-2.5 lg:min-w-[235px] shrink-0">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] uppercase tracking-wider text-gold-200 font-semibold">Your RSVP (${escapeHtml(me.nickname)})</span>
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${spotInfo.isFull ? 'bg-red-600 text-white' : 'bg-emerald-600/90 text-white'}">${spotInfo.isFull ? 'FULL · 0 LEFT' : `${spotsLeft} / ${spotInfo.maxSpots} OPEN`}</span>
+                <div class="flex flex-col gap-2.5 lg:min-w-[295px] shrink-0">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[11px] uppercase tracking-wider text-gold-200 font-bold">Your RSVP (${escapeHtml(me.nickname)})</span>
+                    <span class="text-[11px] font-extrabold px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 tabular-nums ${spotInfo.isFull ? 'bg-red-600 text-white' : 'bg-emerald-500 text-white'}">${spotInfo.isFull ? 'FULL · 0 spots left' : `${spotsLeft} of ${spotInfo.maxSpots} spots open`}</span>
                   </div>
+                  <div class="text-[11px] text-cream-100/85 font-semibold tabular-nums">${spotInfo.filled} in · ${counts.maybe} maybe · ${counts.out} out${spotInfo.guests > 0 ? ` (${spotInfo.guests} guest${spotInfo.guests === 1 ? '' : 's'})` : ''}</div>
                   <div class="grid grid-cols-3 gap-2">
-                    <button data-rsvp-me="in" class="py-2.5 rounded-xl text-xs font-bold border transition ${myRsvp === 'in' ? 'bg-gold-400 text-fairway-900 border-gold-300 shadow' : myWaitlisted ? 'bg-amber-400 text-fairway-900 border-amber-300 shadow' : 'bg-fairway-900/45 text-cream-100 border-fairway-600 hover:bg-fairway-700'}">${myRsvp === 'in' ? 'I\'m In' : myWaitlisted ? 'Waitlist' : spotInfo.isFull ? 'Waitlist' : 'I\'m In'}</button>
-                    <button data-rsvp-me="maybe" class="py-2.5 rounded-xl text-xs font-bold border transition ${myRsvp === 'maybe' ? 'bg-amber-300 text-fairway-900 border-amber-200 shadow' : 'bg-fairway-900/45 text-cream-100 border-fairway-600 hover:bg-fairway-700'}">Maybe</button>
-                    <button data-rsvp-me="out" class="py-2.5 rounded-xl text-xs font-bold border transition ${myRsvp === 'out' ? 'bg-stone-200 text-stone-800 border-white shadow' : 'bg-fairway-900/45 text-cream-100 border-fairway-600 hover:bg-fairway-700'}">Out</button>
+                    <button data-rsvp-me="in" class="min-h-[48px] px-3 py-2.5 rounded-xl text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'in' ? 'bg-gold-400 text-fairway-900 border-gold-200 shadow-md' : myWaitlisted ? 'bg-amber-400 text-fairway-900 border-amber-200 shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-gold-300'}">${myRsvp === 'in' ? '✓ I\'m In' : myWaitlisted ? 'Waitlist' : spotInfo.isFull ? 'Waitlist' : 'I\'m In'}</button>
+                    <button data-rsvp-me="maybe" class="min-h-[48px] px-3 py-2.5 rounded-xl text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'maybe' ? 'bg-amber-300 text-fairway-900 border-amber-100 shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-amber-300'}">${myRsvp === 'maybe' ? '✓ Maybe' : 'Maybe'}</button>
+                    <button data-rsvp-me="out" class="min-h-[48px] px-3 py-2.5 rounded-xl text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'out' ? 'bg-stone-100 text-stone-900 border-white shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-stone-300'}">${myRsvp === 'out' ? '✓ Out' : 'Out'}</button>
                   </div>
                   <div class="flex items-center justify-between gap-2 pt-1">
                     ${hasPerm(me, 'manageTeeTimes') ? `
@@ -2680,27 +2737,46 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
           date: defaultDate,
           courseId: refOut ? refOut.courseId : 'tobacco-road',
           tee: refOut ? refOut.tee : 'Disc',
-          teeWindow: '8:00 AM',
+          teeWindow: '10:00 AM',
           maxSpots: 4,
           weather: 'TBD · Check forecast closer to Friday',
           notes: 'Arrive 25–30 minutes early for range warm-up and skins.'
         };
         const selectedCourse = getCourse(o.courseId);
+        let slots = parseTeeTimeSlots(o.teeWindow || '10:00 AM');
+        if (!slots.length) slots = ['10:00 AM'];
+        const initSpots = (existing && existing.maxSpots != null && !(slots.length >= 2 && Number(existing.maxSpots) <= 4))
+          ? Math.max(0, Math.min(40, Number(existing.maxSpots)))
+          : slots.length * 4;
 
         openModal(isNew ? 'Add New Weekly Tee Time' : 'Edit Weekly Tee Time', `
-          <form id="edit-outing-form" class="space-y-3.5">
+          <form id="edit-outing-form" class="space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="block text-xs font-semibold text-stone-600 mb-1">Date *</label>
                 <input type="date" name="date" value="${escapeHtml(o.date)}" required class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
               </div>
               <div>
-                <label class="block text-xs font-semibold text-stone-600 mb-1">Total Spots (0–4 Cap)</label>
-                <select name="maxSpots" id="eo-spots" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm font-semibold">
-                  ${[0, 1, 2, 3, 4].map(n => `<option value="${n}" ${Number(o.maxSpots ?? 4) === n ? 'selected' : ''}>${n} ${n === 1 ? 'spot' : 'spots'}${n === 0 ? ' (Closed / Full)' : n === 4 ? ' (Full Foursome)' : ''}</option>`).join('')}
-                </select>
+                <label class="block text-xs font-semibold text-stone-600 mb-1">Total Spots (Auto: 4 per tee time)</label>
+                <input type="number" name="maxSpots" id="eo-spots" min="0" max="40" value="${initSpots}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm font-bold text-fairway-900 tabular-nums" />
               </div>
             </div>
+
+            <!-- Booked Tee Times Pills Editor -->
+            <div class="rounded-xl border border-fairway-200 bg-fairway-50/60 p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold uppercase tracking-wider text-fairway-900">Booked Tee Times</span>
+                <span id="eo-slots-count" class="text-[11px] font-bold text-fairway-700 tabular-nums"></span>
+              </div>
+              <div id="eo-slots-list" class="flex flex-wrap gap-2 min-h-[34px] items-center"></div>
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <input type="time" id="eo-add-time" value="10:10" class="px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm font-semibold text-fairway-900" />
+                <button type="button" id="eo-add-time-btn" class="px-3.5 py-2 rounded-lg bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-bold transition">+ Add Tee Time</button>
+              </div>
+              <div id="eo-slots-summary" class="text-[11px] font-semibold text-fairway-800"></div>
+              <input type="hidden" name="teeWindow" id="eo-window" value="${escapeHtml(slots.join(', '))}" />
+            </div>
+
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <div class="flex items-center justify-between gap-2 mb-1">
@@ -2719,35 +2795,10 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
               </div>
             </div>
 
-            <!-- Quick Tee-Time Slot Builder -->
-            <div class="rounded-xl border border-cream-200 bg-cream-50 p-3 space-y-2">
-              <div class="text-[11px] font-bold uppercase tracking-wider text-fairway-800">Quick Tee Slot Builder</div>
-              <div class="grid grid-cols-3 gap-2">
-                <div>
-                  <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">First Tee</label>
-                  <input type="time" id="eo-start-time" value="08:00" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Foursomes</label>
-                  <input type="number" id="eo-foursomes" min="1" max="8" value="1" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs tabular-nums" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Gap (min)</label>
-                  <input type="number" id="eo-gap" min="5" max="20" value="8" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs tabular-nums" />
-                </div>
-              </div>
-              <div>
-                <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Tee Time Slots / Window (editable)</label>
-                <input type="text" name="teeWindow" id="eo-window" value="${escapeHtml(o.teeWindow)}" required class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-xs font-semibold text-fairway-900" />
-              </div>
-            </div>
-
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs font-semibold text-stone-600 mb-1">Reserved / Guest Spots (0–4)</label>
-                <select name="guestSpots" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm">
-                  ${[0, 1, 2, 3, 4].map(n => `<option value="${n}" ${Number(o.guestSpots ?? 0) === n ? 'selected' : ''}>${n} ${n === 1 ? 'guest booked' : 'guests booked'}</option>`).join('')}
-                </select>
+                <label class="block text-xs font-semibold text-stone-600 mb-1">Reserved / Guest Spots</label>
+                <input type="number" name="guestSpots" min="0" max="20" value="${Number(o.guestSpots ?? 0)}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm tabular-nums" />
               </div>
               <div>
                 <label class="block text-xs font-semibold text-stone-600 mb-1">Green Fee / Cost</label>
@@ -2769,40 +2820,75 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
           </form>
         `, (body) => {
           body.querySelector('#eo-cancel').addEventListener('click', closeModal);
-        const eoTrailBtn = body.querySelector('#eo-trail-filter');
-        if (eoTrailBtn) {
-          eoTrailBtn.addEventListener('click', () => {
-            const next = eoTrailBtn.dataset.onlyTrail === '1' ? '0' : '1';
-            eoTrailBtn.dataset.onlyTrail = next;
-            eoTrailBtn.textContent = next === '1' ? 'Showing MB Trail ✓' : 'Trail Only';
-            eoTrailBtn.className = next === '1'
-              ? 'text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-500 bg-amber-500 text-white transition'
-              : 'text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 transition';
-            const sel = body.querySelector('#eo-course');
-            const cur = sel.value;
-            const list = getFilteredCourses(next === '1');
-            sel.innerHTML = list.map(c => `<option value="${c.id}" ${c.id === cur ? 'selected' : ''}>${escapeHtml(courseOptionLabel(c, '(' + c.state + ')'))}</option>`).join('');
-            sel.dispatchEvent(new Event('change'));
-          });
-        }
-        const courseSel = body.querySelector('#eo-course');
+          const eoTrailBtn = body.querySelector('#eo-trail-filter');
+          if (eoTrailBtn) {
+            eoTrailBtn.addEventListener('click', () => {
+              const next = eoTrailBtn.dataset.onlyTrail === '1' ? '0' : '1';
+              eoTrailBtn.dataset.onlyTrail = next;
+              eoTrailBtn.textContent = next === '1' ? 'Showing MB Trail ✓' : 'Trail Only';
+              eoTrailBtn.className = next === '1'
+                ? 'text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-500 bg-amber-500 text-white transition'
+                : 'text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 transition';
+              const sel = body.querySelector('#eo-course');
+              const cur = sel.value;
+              const list = getFilteredCourses(next === '1');
+              sel.innerHTML = list.map(c => `<option value="${c.id}" ${c.id === cur ? 'selected' : ''}>${escapeHtml(courseOptionLabel(c, '(' + c.state + ')'))}</option>`).join('');
+              sel.dispatchEvent(new Event('change'));
+            });
+          }
+
+          const courseSel = body.querySelector('#eo-course');
           const teeSel = body.querySelector('#eo-tee');
-          const startInp = body.querySelector('#eo-start-time');
-          const foursInp = body.querySelector('#eo-foursomes');
-          const gapInp = body.querySelector('#eo-gap');
+          const listEl = body.querySelector('#eo-slots-list');
+          const countEl = body.querySelector('#eo-slots-count');
+          const summaryEl = body.querySelector('#eo-slots-summary');
           const winInp = body.querySelector('#eo-window');
           const spotsInp = body.querySelector('#eo-spots');
+          const addTimeInp = body.querySelector('#eo-add-time');
+          const addTimeBtn = body.querySelector('#eo-add-time-btn');
 
-          function syncSlots() {
-            winInp.value = buildTeeSlotsString(startInp.value, foursInp.value, gapInp.value);
-            if (isNew) {
-              const curSpots = parseInt(spotsInp.value, 10);
-              if (isNaN(curSpots) || curSpots < 0 || curSpots > 4) spotsInp.value = '4';
-            }
+          function renderSlots(autoUpdateSpots) {
+            winInp.value = slots.join(', ');
+            const n = slots.length;
+            const autoSpots = n * 4;
+            if (autoUpdateSpots) spotsInp.value = String(autoSpots);
+            countEl.textContent = `${n} ${n === 1 ? 'tee time' : 'tee times'}`;
+            summaryEl.textContent = n > 0
+              ? `${n} ${n === 1 ? 'tee time' : 'tee times'} booked = ${autoSpots} total spots (4 per tee time)`
+              : 'Add at least one tee time above.';
+            listEl.innerHTML = slots.map((t, idx) => `
+              <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-fairway-800 text-white text-xs font-extrabold tabular-nums shadow-sm">
+                <span>${escapeHtml(t)}</span>
+                <button type="button" data-rm-slot="${idx}" class="w-4 h-4 rounded-full bg-white/20 hover:bg-red-500 text-white flex items-center justify-center text-[11px] leading-none" title="Remove tee time">×</button>
+              </span>
+            `).join('');
+            listEl.querySelectorAll('[data-rm-slot]').forEach(btn => {
+              btn.addEventListener('click', () => {
+                const idx = parseInt(btn.dataset.rmSlot, 10);
+                if (!isNaN(idx)) {
+                  slots.splice(idx, 1);
+                  renderSlots(true);
+                }
+              });
+            });
           }
-          startInp.addEventListener('input', syncSlots);
-          foursInp.addEventListener('input', syncSlots);
-          gapInp.addEventListener('input', syncSlots);
+
+          renderSlots(false);
+
+          addTimeBtn.addEventListener('click', () => {
+            const formatted = formatSlotFromTimeInput(addTimeInp.value);
+            if (!formatted) { showToast('Pick a valid tee time first.', 'gold'); return; }
+            if (!slots.includes(formatted)) {
+              slots.push(formatted);
+              renderSlots(true);
+              // Bump picker ahead 10 mins for easy back-to-back booking entry
+              const [hh, mm] = addTimeInp.value.split(':').map(Number);
+              const total = (hh * 60 + mm + 10) % 1440;
+              addTimeInp.value = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+            } else {
+              showToast(`${formatted} is already added.`, 'gold');
+            }
+          });
 
           courseSel.addEventListener('change', () => {
             const c = getCourse(courseSel.value);
@@ -2811,7 +2897,11 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
 
           body.querySelector('#edit-outing-form').addEventListener('submit', (e) => {
             e.preventDefault();
+            if (!slots.length) { showToast('Please add at least one tee time.', 'gold'); return; }
             const fd = new FormData(e.target);
+            const finalWindow = slots.join(', ');
+            const finalMaxSpots = Math.max(0, Math.min(40, parseInt(fd.get('maxSpots'), 10) || (slots.length * 4)));
+            const finalGuests = Math.max(0, Math.min(20, parseInt(fd.get('guestSpots'), 10) || 0));
             if (isNew) {
               const newId = 'o-' + Date.now();
               const me = getCurrentPlayer();
@@ -2820,9 +2910,9 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
                 date: String(fd.get('date')),
                 courseId: String(fd.get('courseId')),
                 tee: String(fd.get('tee')),
-                teeWindow: String(fd.get('teeWindow')).trim(),
-                maxSpots: Math.max(0, Math.min(4, parseInt(fd.get('maxSpots'), 10) || 0)),
-                guestSpots: Math.max(0, Math.min(4, parseInt(fd.get('guestSpots'), 10) || 0)),
+                teeWindow: finalWindow,
+                maxSpots: finalMaxSpots,
+                guestSpots: finalGuests,
                 cost: String(fd.get('cost') || '').trim(),
                 waitlist: [],
                 weather: String(fd.get('weather')).trim(),
@@ -2833,18 +2923,18 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
               state.outings.push(newOuting);
               state.selectedOutingId = newId;
               buildPairings(state.pairingsMode, newOuting);
-              showToast(`Added tee time for ${formatDateTiny(newOuting.date)}!`);
+              showToast(`Added ${slots.length} tee ${slots.length === 1 ? 'time' : 'times'} (${finalMaxSpots} spots)!`);
             } else {
               existing.date = String(fd.get('date'));
               existing.courseId = String(fd.get('courseId'));
               existing.tee = String(fd.get('tee'));
-              existing.teeWindow = String(fd.get('teeWindow')).trim();
-              existing.maxSpots = Math.max(0, Math.min(4, parseInt(fd.get('maxSpots'), 10) || 0));
-              existing.guestSpots = Math.max(0, Math.min(4, parseInt(fd.get('guestSpots'), 10) || 0));
+              existing.teeWindow = finalWindow;
+              existing.maxSpots = finalMaxSpots;
+              existing.guestSpots = finalGuests;
               existing.cost = String(fd.get('cost') || '').trim();
               existing.weather = String(fd.get('weather')).trim();
               existing.notes = String(fd.get('notes')).trim();
-              showToast('Tee time updated!');
+              showToast(`Updated: ${slots.length} tee ${slots.length === 1 ? 'time' : 'times'} (${finalMaxSpots} spots)!`);
             }
             saveState();
             closeModal();
@@ -7458,8 +7548,8 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
         const ov = poker.manualOverrides[playerId];
         if (ov && (ov.front != null || ov.back != null)) {
           return {
-            front: Math.max(0, Math.min(10, Number(ov.front) || 0)),
-            back: Math.max(0, Math.min(10, Number(ov.back) || 0)),
+            front: Math.max(0, Math.min(18, Number(ov.front) || 0)),
+            back: Math.max(0, Math.min(18, Number(ov.back) || 0)),
             source: 'manual'
           };
         }
@@ -8249,7 +8339,7 @@ const SUPABASE_ANON_KEY = 'paste-your-publishable-or-anon-key-here';
               const cur = getPlayerPokerCounts(pid, poker);
               poker.manualOverrides[pid] = { front: cur.front, back: cur.back };
             }
-            const val = Math.max(0, Math.min(10, parseInt(inp.value, 10) || 0));
+            const val = Math.max(0, Math.min(18, parseInt(inp.value, 10) || 0));
             if (inp.dataset.pokerF) poker.manualOverrides[pid].front = val;
             else poker.manualOverrides[pid].back = val;
             saveState();
