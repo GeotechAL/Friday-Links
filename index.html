@@ -3,6 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F2D1F" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Friday Links" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon.png" />
   <title>Friday Links — Carolinas Golf Group</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -188,6 +195,9 @@
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
+        <button id="pwa-install-btn" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold transition shadow-sm shrink-0">
+          Install App
+        </button>
         <button id="header-sync-btn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-cream-300 hover:border-gold-400 text-fairway-800 text-xs font-semibold transition shadow-sm" title="Group Sync (Supabase)">
           <span id="header-sync-dot" class="w-2 h-2 rounded-full bg-stone-400 shrink-0"></span>
           <span id="header-sync-label" class="hidden sm:inline">Local Only</span>
@@ -240,8 +250,8 @@
       // Optional: Paste your Supabase Project URL & anon key below (or enter them
       // inside the app via the top-right Sync badge / Group Sync modal).
       // Leave blank for localStorage-only offline mode.
-      const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
+      const SUPABASE_URL = '';
+      const SUPABASE_ANON_KEY = '';
       const SUPABASE_GROUP_SLUG = 'friday-links-nc';
       const SUPABASE_CFG_KEY = 'friday_links_supabase_cfg_v1';
 
@@ -509,7 +519,7 @@
           pairingsMode: 'balanced',
           includeMaybeInPairings: true,
           badges: [],
-          groupInviteCode: generateInviteCode('FL-NC'),
+          groupInviteCode: 'Par 4',
           invites: [],
           apiSettings: {
             tileProvider: 'esri',
@@ -619,7 +629,7 @@
               // Legacy rsvps migrated directly onto outings[] below
               if (!Array.isArray(parsed.outings)) parsed.outings = [];
               if (!Array.isArray(parsed.invites)) parsed.invites = [];
-              if (!parsed.groupInviteCode) parsed.groupInviteCode = generateInviteCode('FL-NC');
+              if (!parsed.groupInviteCode) parsed.groupInviteCode = 'Par 4';
               parsed.outings.forEach((o, i) => {
                 if (!o.id) o.id = 'o-mig-' + i;
                 if (!o.rsvps || typeof o.rsvps !== 'object') o.rsvps = {};
@@ -1231,7 +1241,7 @@
       function roleBadgeHtml(pOrKey, compact = false) {
         const meta = getRoleMeta(pOrKey);
         const text = compact ? meta.shortLabel : meta.label;
-        return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[9px] font-bold uppercase tracking-wide whitespace-nowrap ${meta.badgeClass}" title="Tier ${meta.tier}: ${escapeHtml(meta.subtitle)}">T${meta.tier} · ${escapeHtml(text)}</span>`;
+        return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[9px] font-bold uppercase tracking-wide whitespace-nowrap shrink-0 ${meta.badgeClass}" title="Tier ${meta.tier}: ${escapeHtml(meta.subtitle)}">T${meta.tier} · ${escapeHtml(text)}</span>`;
       }
       function permissionsMatrixHtml() {
         return `
@@ -1823,12 +1833,37 @@
           showToast('Only a Starter or Club Captain can generate invite codes.', 'gold');
           return;
         }
-        if (!state.groupInviteCode) state.groupInviteCode = generateInviteCode('FL-NC');
+        if (!state.groupInviteCode) state.groupInviteCode = 'Par 4';
         if (!Array.isArray(state.invites)) state.invites = [];
-        const groupMsg = `You're invited to Friday Links (Carolinas Golf Group)!\n\nOpen Friday Links, tap "Have an Invite Code?", and enter code: ${state.groupInviteCode}\n\nUse it to set your handicap, RSVP for Friday tee times (0–4 spots), and track scores.`;
+        const inviteCodeDisp = state.groupInviteCode || 'Par 4';
+        const groupMsg = `Welcome to Friday Links Golf! Tap here to join: https://geotechal.github.io/Friday-Links/ — Enter code: ${inviteCodeDisp}`;
 
         openModal('Invite Players & Codes', `
           <div class="space-y-4">
+            <!-- TeamReach-Style Add Player & Send Invite Text -->
+            <form id="sms-invite-form" class="rounded-2xl border-2 border-gold-400/70 bg-gold-50/60 p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-extrabold uppercase tracking-wider text-fairway-900">Add Player &amp; Send Invite Text</div>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-fairway-800 text-gold-200">Starter / Captain</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input name="name" required placeholder="Player name *" class="px-3 py-2 rounded-lg border border-cream-300 bg-white text-xs font-semibold" />
+                <input name="phone" type="tel" required placeholder="Mobile number *" class="px-3 py-2 rounded-lg border border-cream-300 bg-white text-xs font-mono" />
+                <input name="startIndex" type="number" step="0.1" min="0" max="54" placeholder="Handicap (opt.)" class="px-3 py-2 rounded-lg border border-cream-300 bg-white text-xs tabular-nums" />
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="submit" class="flex-1 min-w-[160px] py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-sm transition">
+                  Add &amp; Send Invite Text
+                </button>
+                <button type="button" id="sms-copy-invite-btn" class="py-2.5 px-3 rounded-xl border border-cream-300 bg-white hover:bg-cream-100 text-fairway-800 text-xs font-bold transition">
+                  Copy Invite Text
+                </button>
+              </div>
+              <div class="text-[10px] text-stone-600 leading-snug">
+                Message preview: <em>&ldquo;${escapeHtml(groupMsg)}&rdquo;</em>
+              </div>
+            </form>
+
             <!-- Group Invite Code Card -->
             <div class="rounded-2xl bg-fairway-800 text-cream-50 p-4 space-y-3 border border-fairway-900">
               <div class="flex items-center justify-between gap-2">
@@ -1895,7 +1930,51 @@
             </div>
           </div>
         `, (body) => {
-          body.querySelector('#copy-group-code-btn').addEventListener('click', () => copyText(state.groupInviteCode));
+          const smsCopyBtn = body.querySelector('#sms-copy-invite-btn');
+          if (smsCopyBtn) smsCopyBtn.addEventListener('click', () => copyText(groupMsg));
+          const smsForm = body.querySelector('#sms-invite-form');
+          if (smsForm) smsForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const pName = String(fd.get('name') || '').trim();
+            const rawPhone = String(fd.get('phone') || '').trim();
+            const digits = rawPhone.replace(/[^\d+]/g, '');
+            const idxRaw = String(fd.get('startIndex') || '').trim();
+            const startIdx = idxRaw !== '' ? Math.max(0, Math.min(54, parseFloat(idxRaw) || 18)) : 18;
+            if (!pName || !digits) {
+              showToast('Enter both player name and mobile number.', 'gold');
+              return;
+            }
+            const exists = state.players.some(p => p.name.toLowerCase() === pName.toLowerCase());
+            if (!exists) {
+              const parts = pName.split(/\s+/);
+              const initials = ((parts[0] || 'P')[0] + (parts[1] ? parts[1][0] : (parts[0] || 'X')[1] || '')).toUpperCase();
+              const palette = ['#1b5e3f', '#2563eb', '#b45309', '#7c3aed', '#0f766e', '#be123c'];
+              state.players.push({
+                id: 'p-' + Date.now(),
+                name: pName,
+                nickname: parts[0],
+                initials,
+                color: palette[state.players.length % palette.length],
+                phone: rawPhone,
+                role: 'member',
+                startIndex: startIdx,
+                homeClub: 'Friday Links',
+                bag: (typeof DEFAULT_BAG !== 'undefined' ? JSON.parse(JSON.stringify(DEFAULT_BAG)) : [])
+              });
+              saveState();
+              renderAll();
+              showToast(`Added ${pName} — opening SMS invite!`);
+            } else {
+              showToast(`${pName} is already on the roster — opening SMS invite!`);
+            }
+            const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+            const sep = isIOS ? '&' : '?';
+            const smsUrl = `sms:${digits}${sep}body=${encodeURIComponent(groupMsg)}`;
+            try { window.location.href = smsUrl; } catch (_) {}
+            copyText(groupMsg);
+          });
+          body.querySelector('#copy-group-code-btn')?.addEventListener('click', () => copyText(state.groupInviteCode));
           body.querySelector('#copy-group-msg-btn').addEventListener('click', () => copyText(groupMsg));
           body.querySelector('#regen-group-code-btn').addEventListener('click', () => {
             state.groupInviteCode = generateInviteCode('FL-NC');
@@ -1941,7 +2020,7 @@
       function openRedeemInviteModal() {
         openModal('Join with Invite Code', `
           <form id="redeem-verify-form" class="space-y-3.5">
-            <p class="text-xs text-stone-600">Enter the Group Invite Code (e.g. <code>FL-NC-XXXX</code>) or your Personal Invite Code (e.g. <code>GOLF-XXXX</code>) from Andrew.</p>
+            <p class="text-xs text-stone-600">Enter the Group Invite Code (<code>Par 4</code>) or your personal invite code from a Starter or Captain.</p>
             <div class="flex gap-2">
               <input id="redeem-code-input" required placeholder="Enter invite code..." class="flex-1 px-3 py-2.5 rounded-lg border border-cream-300 bg-white text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-fairway-500" />
               <button type="submit" class="px-4 py-2.5 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold shrink-0">Verify</button>
@@ -1955,7 +2034,8 @@
             const code = body.querySelector('#redeem-code-input').value.trim().toUpperCase();
             const fb = body.querySelector('#redeem-feedback');
             const step = body.querySelector('#redeem-profile-step');
-            const isGroupMatch = state.groupInviteCode && code === state.groupInviteCode.toUpperCase();
+            const normCode = (s) => String(s || '').replace(/\s+/g, '').toUpperCase();
+            const isGroupMatch = normCode(code) === 'PAR4' || (state.groupInviteCode && normCode(code) === normCode(state.groupInviteCode));
             const personalMatch = (state.invites || []).find(i => i.code.toUpperCase() === code && i.status === 'pending');
 
             if (!isGroupMatch && !personalMatch) {
@@ -2136,8 +2216,8 @@
                         <div class="flex items-center gap-3 min-w-0">
                           <span class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0" style="background:${p.color}">${escapeHtml(p.initials)}</span>
                           <div class="min-w-0">
-                            <div class="text-sm font-semibold text-fairway-900 truncate flex items-center gap-1.5">
-                              <span>${escapeHtml(p.name)}</span>
+                            <div class="text-sm font-semibold text-fairway-900 flex flex-wrap items-center gap-1.5 min-w-0">
+                              <span class="truncate max-w-full">${escapeHtml(p.name)}</span>
                               ${roleBadgeHtml(p, true)}
                             </div>
                             <div class="text-[11px] text-stone-500 truncate">${escapeHtml(p.email || p.homeClub)} · ${getPlayerIndex(p.id).toFixed(1)} idx</div>
@@ -2147,7 +2227,7 @@
                           <select data-role-select="${p.id}" class="text-[10px] font-bold px-2 py-1 rounded-lg border border-cream-300 bg-white text-fairway-900">
                             ${ROLE_ORDER.map(rk => `<option value="${rk}" ${getPlayerRole(p) === rk ? 'selected' : ''}>${ROLE_META[rk].shortLabel}</option>`).join('')}
                           </select>
-                        ` : (isProtectedCaptain(p) ? '<span class="text-[9px] font-bold text-gold-600 px-2 py-0.5 rounded bg-gold-50 border border-gold-200">Protected</span>' : '')}
+                        ` : (isProtectedCaptain(p) ? '<span class="text-[9px] font-bold text-gold-600 px-2 py-0.5 rounded bg-gold-50 border border-gold-200 whitespace-nowrap shrink-0">Protected</span>' : '')}
                       </div>
                     `).join('')}
                   </div>
@@ -2218,46 +2298,6 @@
 
         container.innerHTML = `
           <div class="space-y-5">
-            ${renderLiveOnCourseSectionHtml()}
-            ${renderTeeTimeFilterBarHtml(split, ttFilter, canBookTT)}
-
-            <!-- Filtered Weekly Tee Times Selector Strip -->
-            <section>
-              ${filteredOutings.length === 0 ? `
-                <div class="rounded-2xl border border-dashed border-cream-300 bg-cream-50/70 p-6 text-center space-y-2.5">
-                  <div class="text-sm font-semibold text-fairway-900">No ${ttFilter === 'all' ? '' : ttFilter + ' '}tee times found.</div>
-                  <p class="text-xs text-stone-500">${ttFilter === 'upcoming' ? 'Book the next Friday tee time or switch to Past / All to view prior outings.' : 'Switch to Upcoming / All to view scheduled Friday outings.'}</p>
-                  ${canBookTT ? `<button type="button" id="empty-filter-book-btn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold transition">+ Book Tee Time</button>` : ''}
-                </div>
-              ` : `
-                <div class="flex items-center gap-2 overflow-x-auto scroll-clean pb-1">
-                  ${filteredOutings.map(o => {
-                    const c = getCourse(o.courseId);
-                    const si = getOutingSpotInfo(o);
-                    const active = o.id === outing.id;
-                    const past = isPastDate(o.date);
-                    return `
-                      <button data-select-outing="${o.id}" class="px-3.5 py-2 rounded-xl border text-left shrink-0 transition ${
-                        active
-                          ? 'bg-fairway-800 text-cream-50 border-fairway-900 shadow-sm'
-                          : 'bg-white text-fairway-900 border-cream-300 hover:border-gold-400'
-                      }">
-                        <div class="flex items-center gap-1.5">
-                          <span class="text-xs font-bold whitespace-nowrap">${escapeHtml(formatDateTiny(o.date))} · ${escapeHtml(o.teeWindow)}</span>
-                          ${past
-                            ? `<span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${active ? 'bg-stone-600 text-stone-100' : 'bg-stone-200 text-stone-700'}">Past</span>`
-                            : si.isFull
-                              ? `<span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">Full</span>`
-                              : `<span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${active ? 'bg-emerald-500/30 text-emerald-100' : 'bg-emerald-100 text-emerald-800'}">Upcoming</span>`}
-                        </div>
-                        <div class="text-[11px] truncate max-w-[180px] ${active ? 'text-gold-200' : 'text-stone-500'}">${escapeHtml(c.name)} · ${si.filled}/${si.maxSpots} spots</div>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              `}
-            </section>
-
             <!-- Hero Announcement Card with Crisp Country-Club SVG Backdrop -->
             <section class="relative rounded-2xl overflow-hidden shadow-md border border-fairway-800/30 bg-fairway-800 text-cream-50">
               <svg viewBox="0 0 1200 320" preserveAspectRatio="xMidYMid slice" class="absolute inset-0 w-full h-full opacity-55 pointer-events-none" aria-hidden="true">
@@ -2449,6 +2489,47 @@
                 </form>
               </section>
             </div>
+
+            ${renderLiveOnCourseSectionHtml()}
+            ${renderTeeTimeFilterBarHtml(split, ttFilter, canBookTT)}
+
+            <!-- Filtered Weekly Tee Times Selector Strip -->
+            <section>
+              ${filteredOutings.length === 0 ? `
+                <div class="rounded-2xl border border-dashed border-cream-300 bg-cream-50/70 p-6 text-center space-y-2.5">
+                  <div class="text-sm font-semibold text-fairway-900">No ${ttFilter === 'all' ? '' : ttFilter + ' '}tee times found.</div>
+                  <p class="text-xs text-stone-500">${ttFilter === 'upcoming' ? 'Book the next Friday tee time or switch to Past / All to view prior outings.' : 'Switch to Upcoming / All to view scheduled Friday outings.'}</p>
+                  ${canBookTT ? `<button type="button" id="empty-filter-book-btn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold transition">+ Book Tee Time</button>` : ''}
+                </div>
+              ` : `
+                <div class="flex items-center gap-2 overflow-x-auto scroll-clean pb-1">
+                  ${filteredOutings.map(o => {
+                    const c = getCourse(o.courseId);
+                    const si = getOutingSpotInfo(o);
+                    const active = o.id === outing.id;
+                    const past = isPastDate(o.date);
+                    return `
+                      <button data-select-outing="${o.id}" class="px-3.5 py-2 rounded-xl border text-left shrink-0 transition ${
+                        active
+                          ? 'bg-fairway-800 text-cream-50 border-fairway-900 shadow-sm'
+                          : 'bg-white text-fairway-900 border-cream-300 hover:border-gold-400'
+                      }">
+                        <div class="flex items-center gap-1.5">
+                          <span class="text-xs font-bold whitespace-nowrap">${escapeHtml(formatDateTiny(o.date))} · ${escapeHtml(o.teeWindow)}</span>
+                          ${past
+                            ? `<span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${active ? 'bg-stone-600 text-stone-100' : 'bg-stone-200 text-stone-700'}">Past</span>`
+                            : si.isFull
+                              ? `<span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">Full</span>`
+                              : `<span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${active ? 'bg-emerald-500/30 text-emerald-100' : 'bg-emerald-100 text-emerald-800'}">Upcoming</span>`}
+                        </div>
+                        <div class="text-[11px] truncate max-w-[180px] ${active ? 'text-gold-200' : 'text-stone-500'}">${escapeHtml(c.name)} · ${si.filled}/${si.maxSpots} spots</div>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              `}
+            </section>
+
           </div>
         `;
 
@@ -4995,7 +5076,7 @@
                     <span class="text-xs font-extrabold text-fairway-900 tabular-nums">${activeStake > 0 ? `$${activeStake} / player` : '$0 / Fun'}</span>
                   </div>
                   <div class="flex flex-wrap items-center gap-1.5">
-                    ${[0, 5, 10, 20, 50].map(amt => `
+                    ${[0, 1, 5, 10, 20, 50].map(amt => `
                       <button type="button" data-sr-buyin="${amt}" class="px-3 py-1.5 rounded-lg border text-xs font-bold transition tabular-nums ${(wizard.customBuyIn === '' && Number(wizard.buyIn) === amt) ? 'bg-fairway-800 text-gold-200 border-fairway-900' : 'bg-white text-stone-700 border-cream-300 hover:border-gold-400'}">${amt === 0 ? '$0 / Fun' : `$${amt}`}</button>
                     `).join('')}
                     <input id="sr-custom-buyin" type="number" min="0" step="1" value="${escapeHtml(wizard.customBuyIn)}" placeholder="Custom $" class="w-24 px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-bold text-fairway-900 tabular-nums" />
@@ -5090,12 +5171,25 @@
               buyIn: anyGameOn ? finalStake : 0,
               holes: {}
             };
-            // Sync active poker/CTP buy-in cleanly when opted in
+            // Sync active side game buy-ins & Sixes foursome cleanly when opted in
             if (wizard.sideGames.poker && state.poker && finalStake > 0) {
               state.poker.buyIn = finalStake;
             }
             if (wizard.sideGames.ctp && state.ctp && finalStake > 0) {
               state.ctp.buyIn = finalStake;
+            }
+            if (wizard.sideGames.sixes) {
+              if (!state.sixes || typeof state.sixes !== 'object') {
+                state.sixes = { buyIn: 0, mode: 'bestball', scoreBasis: 'gross', players: [], results: {} };
+              }
+              state.sixes.buyIn = Math.max(0, finalStake);
+              const chosen = [me.id, ...(wizard.partners || []).filter(id => id !== me.id)];
+              for (const p of state.players) {
+                if (chosen.length >= 4) break;
+                if (!chosen.includes(p.id)) chosen.push(p.id);
+              }
+              state.sixes.players = chosen.slice(0, 4);
+              state.sixes.results = {};
             }
             state.caddy.courseId = c.id;
             const cHoles = Array.isArray(c.caddyHoles) ? c.caddyHoles : [];
@@ -7331,12 +7425,11 @@
           const putts = Number(h.putts);
           const score = Number(h.score);
           const par = Number(h.par) || 4;
-          if (putts === 0) cards += 2;
-          else if (putts === 1) cards += 1;
-          else if (rules.rulePreset === 'generous' && putts === 2 && score > 0 && score <= par) cards += 1;
-          else if (rules.threePuttPenalty && putts >= 3) cards -= 1;
+          if (putts === 0 || putts === 1) cards += 2;
+          else if (putts === 2) cards += 1;
+          // 3+ putts = 0 cards (no negative penalty)
         });
-        return Math.max(0, Math.min(10, cards));
+        return Math.max(0, Math.min(18, cards));
       }
 
       function getPokerWinners(entries) {
@@ -7613,41 +7706,72 @@
         return best1 < best2 ? 't1' : best2 < best1 ? 't2' : 'push';
       }
 
+      function computeSixesSettlements(activeIds, byPlayer) {
+        const debtors = [];
+        const creditors = [];
+        (activeIds || []).forEach(id => {
+          const net = Number(byPlayer && byPlayer[id] ? byPlayer[id].net : 0);
+          const cents = Math.round(net * 100);
+          if (cents < 0) debtors.push({ id, cents: -cents });
+          else if (cents > 0) creditors.push({ id, cents });
+        });
+        debtors.sort((a, b) => b.cents - a.cents);
+        creditors.sort((a, b) => b.cents - a.cents);
+        const transfers = [];
+        let i = 0, j = 0;
+        while (i < debtors.length && j < creditors.length) {
+          const amt = Math.min(debtors[i].cents, creditors[j].cents);
+          if (amt > 0) {
+            transfers.push({ fromId: debtors[i].id, toId: creditors[j].id, amount: +(amt / 100).toFixed(2) });
+            debtors[i].cents -= amt;
+            creditors[j].cents -= amt;
+          }
+          if (debtors[i].cents <= 0) i++;
+          if (creditors[j].cents <= 0) j++;
+        }
+        return transfers;
+      }
+
       function computeSixesStandings(playerIds, resultsMap, buyIn) {
         const segs = getSixesSegments(playerIds);
         const stats = {};
-        playerIds.slice(0, 4).forEach(id => {
-          stats[id] = { won: 0, halved: 0, lost: 0, segRecords: {} };
+        const activeIds = playerIds.slice(0, 4);
+        activeIds.forEach(id => {
+          stats[id] = { won: 0, halved: 0, lost: 0, points: 0, segRecords: {}, segPoints: { 1: 0, 2: 0, 3: 0 } };
         });
+        const segMeta = {};
         segs.forEach(sg => {
           let t1W = 0, t1H = 0, t1L = 0;
+          let scoredCount = 0;
           for (let h = sg.start; h <= sg.end; h++) {
             const res = resultsMap && resultsMap[h];
             if (!res) continue;
+            scoredCount++;
             if (res === 't1') {
               t1W++;
-              sg.team1.forEach(id => { if (stats[id]) stats[id].won++; });
+              sg.team1.forEach(id => { if (stats[id]) { stats[id].won++; stats[id].points += 1; stats[id].segPoints[sg.seg] = +(stats[id].segPoints[sg.seg] + 1).toFixed(1); } });
               sg.team2.forEach(id => { if (stats[id]) stats[id].lost++; });
             } else if (res === 't2') {
               t1L++;
-              sg.team2.forEach(id => { if (stats[id]) stats[id].won++; });
+              sg.team2.forEach(id => { if (stats[id]) { stats[id].won++; stats[id].points += 1; stats[id].segPoints[sg.seg] = +(stats[id].segPoints[sg.seg] + 1).toFixed(1); } });
               sg.team1.forEach(id => { if (stats[id]) stats[id].lost++; });
             } else if (res === 'push') {
               t1H++;
-              sg.team1.forEach(id => { if (stats[id]) stats[id].halved++; });
-              sg.team2.forEach(id => { if (stats[id]) stats[id].halved++; });
+              sg.team1.forEach(id => { if (stats[id]) { stats[id].halved++; stats[id].points += 0.5; stats[id].segPoints[sg.seg] = +(stats[id].segPoints[sg.seg] + 0.5).toFixed(1); } });
+              sg.team2.forEach(id => { if (stats[id]) { stats[id].halved++; stats[id].points += 0.5; stats[id].segPoints[sg.seg] = +(stats[id].segPoints[sg.seg] + 0.5).toFixed(1); } });
             }
           }
+          const diff = t1W - t1L;
+          segMeta[sg.seg] = { t1W, t1L, t1H, scoredCount, diff };
           sg.team1.forEach(id => { if (stats[id]) stats[id].segRecords[sg.seg] = `${t1W}-${t1L}-${t1H}`; });
           sg.team2.forEach(id => { if (stats[id]) stats[id].segRecords[sg.seg] = `${t1L}-${t1W}-${t1H}`; });
         });
-        const activeIds = playerIds.slice(0, 4);
         const hasAny = activeIds.some(id => stats[id] && (stats[id].won + stats[id].halved + stats[id].lost > 0));
         let winners = [];
-        let maxWon = 0;
+        let maxPts = 0;
         if (hasAny) {
-          maxWon = Math.max(...activeIds.map(id => stats[id].won));
-          winners = activeIds.filter(id => stats[id].won === maxWon);
+          maxPts = Math.max(...activeIds.map(id => stats[id].points));
+          winners = activeIds.filter(id => stats[id].points === maxPts);
         }
         const b = Math.max(0, Number(buyIn) || 0);
         const totalPot = +(b * activeIds.length).toFixed(2);
@@ -7657,13 +7781,69 @@
           const wonAmt = winners.includes(id) ? eachWin : 0;
           byPlayer[id] = { buyIn: b, won: wonAmt, net: +(wonAmt - b).toFixed(2) };
         });
-        return { segments: segs, stats, winners, maxWon, buyIn: b, totalPot, eachWin, byPlayer };
+        const settlements = totalPot > 0 && hasAny ? computeSixesSettlements(activeIds, byPlayer) : [];
+        return { segments: segs, segMeta, stats, winners, maxWon: maxPts, maxPts, buyIn: b, totalPot, eachWin, byPlayer, settlements, hasAny };
       }
 
       function renderSixesSectionHtml(canManage, sixesStandings) {
         const sx = state.sixes || { buyIn: 0, mode: 'bestball', scoreBasis: 'gross', players: [], results: {} };
         const activeIds = (sx.players || []).slice(0, 4);
         const pName = id => { const p = getPlayer(id); return p ? (p.nickname || p.name) : '—'; };
+        const me = getCurrentPlayer();
+        const myId = me ? me.id : '';
+
+        // Determine active hole & current 6-hole segment
+        const ar = state.activeRound || {};
+        const scoredHoles = Object.keys(sx.results || {}).map(Number).filter(h => h >= 1 && h <= 18 && sx.results[h]);
+        const curHole = (ar.started && Number(ar.currentHole) >= 1 && Number(ar.currentHole) <= 18)
+          ? Number(ar.currentHole)
+          : (scoredHoles.length ? Math.min(18, Math.max(...scoredHoles)) : 1);
+        const curSegNum = curHole <= 6 ? 1 : curHole <= 12 ? 2 : 3;
+        const curSeg = (sixesStandings.segments || []).find(s => s.seg === curSegNum) || null;
+        const curMeta = (sixesStandings.segMeta && sixesStandings.segMeta[curSegNum]) || { t1W: 0, t1L: 0, t1H: 0, scoredCount: 0, diff: 0 };
+
+        let myBannerHtml = '';
+        if (curSeg && activeIds.length === 4) {
+          const onT1 = curSeg.team1.includes(myId);
+          const onT2 = curSeg.team2.includes(myId);
+          const myTeam = onT1 ? curSeg.team1 : onT2 ? curSeg.team2 : curSeg.team1;
+          const oppTeam = onT1 ? curSeg.team2 : onT2 ? curSeg.team1 : curSeg.team2;
+          const myPartner = myTeam.find(id => id !== myId) || myTeam[1];
+          const myDiff = onT2 ? -curMeta.diff : curMeta.diff;
+          const myRec = onT2 ? `${curMeta.t1L}–${curMeta.t1W}–${curMeta.t1H}` : `${curMeta.t1W}–${curMeta.t1L}–${curMeta.t1H}`;
+          const statusTxt = curMeta.scoredCount === 0
+            ? 'Not started'
+            : myDiff > 0 ? `Up ${myDiff}` : myDiff < 0 ? `Down ${Math.abs(myDiff)}` : 'All Square';
+          const statusBadgeCls = myDiff > 0
+            ? 'bg-emerald-500 text-white'
+            : myDiff < 0 ? 'bg-red-500/90 text-white' : 'bg-amber-400 text-fairway-900';
+
+          myBannerHtml = `
+            <div class="rounded-2xl bg-gradient-to-br from-fairway-900 via-fairway-800 to-fairway-900 text-cream-50 p-4 border border-gold-400/40 shadow-sm space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="px-2 py-0.5 rounded-full bg-gold-400 text-fairway-900 text-[10px] font-black uppercase tracking-wider whitespace-nowrap shrink-0">LIVE · Seg ${curSeg.seg} (${curSeg.label})</span>
+                  <span class="text-[11px] text-fairway-200 font-semibold tabular-nums">Hole ${curHole}</span>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold ${statusBadgeCls} whitespace-nowrap shrink-0 tabular-nums">${statusTxt} (${myRec})</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <div class="rounded-xl bg-white/10 border border-white/15 px-3 py-2">
+                  <div class="text-[10px] uppercase tracking-wider text-gold-300 font-bold">${onT1 || onT2 ? 'Your Team This Segment' : 'Team 1'}</div>
+                  <div class="text-sm font-extrabold text-white mt-0.5">${onT1 || onT2 ? `You + ${escapeHtml(pName(myPartner))}` : `${escapeHtml(pName(myTeam[0]))} + ${escapeHtml(pName(myTeam[1]))}`}</div>
+                </div>
+                <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+                  <div class="text-[10px] uppercase tracking-wider text-fairway-300 font-bold">Playing Against</div>
+                  <div class="text-sm font-bold text-cream-100 mt-0.5">${escapeHtml(pName(oppTeam[0]))} + ${escapeHtml(pName(oppTeam[1]))}</div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        const settlements = sixesStandings.settlements || [];
+        const fmtMoney = amt => `$${Number(amt || 0).toFixed(2).replace(/\.00$/, '')}`;
+
         return `
           <section class="card-club rounded-2xl p-4 sm:p-5 space-y-4 border border-fairway-200/80">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-cream-200">
@@ -7672,13 +7852,15 @@
                   <h2 class="font-serif text-xl font-bold text-fairway-900">🔁 Sixes (6-6-6) Rotating Teams</h2>
                   <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gold-100 text-gold-600">${sixesStandings.totalPot > 0 ? `$${sixesStandings.totalPot.toFixed(2)} Pot` : 'Bragging Rights ($0)'}</span>
                 </div>
-                <p class="text-xs text-stone-500">Every pair teams up once for 6 holes: H1–6 (A+B vs C+D) · H7–12 (A+C vs B+D) · H13–18 (A+D vs B+C)</p>
+                <p class="text-xs text-stone-500">Auto-rotates partners every 6 holes: H1–6 (A+B vs C+D) · H7–12 (A+C vs B+D) · H13–18 (A+D vs B+C)</p>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
                 ${[0, 1, 2, 5, 10].map(v => `<button type="button" data-sixes-buyin="${v}" ${!canManage ? 'disabled' : ''} class="px-2 py-1 rounded-lg text-[11px] font-bold border ${Number(sx.buyIn) === v ? 'bg-fairway-800 text-white border-fairway-800' : 'bg-cream-50 text-stone-600 border-cream-300'}">$${v}</button>`).join('')}
                 <input id="sixes-buyin-input" type="number" min="0" step="0.5" value="${Number(sx.buyIn)}" ${!canManage ? 'disabled' : ''} class="w-16 px-2 py-1 rounded-lg border border-cream-300 bg-white text-xs font-bold tabular-nums" />
               </div>
             </div>
+
+            ${myBannerHtml}
 
             <!-- Controls Row -->
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -7694,7 +7876,7 @@
               </div>
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" id="sixes-load-foursome" class="px-3 py-1.5 rounded-lg border border-fairway-300 bg-white hover:bg-fairway-50 text-[11px] font-bold text-fairway-800">Load Roster 4</button>
-                <button type="button" id="sixes-shuffle-btn" class="px-3 py-1.5 rounded-lg border border-cream-300 bg-cream-50 hover:bg-cream-100 text-[11px] font-bold text-stone-700">Shuffle Order</button>
+                <button type="button" id="sixes-shuffle-btn" class="px-3 py-1.5 rounded-lg border border-cream-300 bg-cream-50 hover:bg-cream-100 text-[11px] font-bold text-stone-700">Shuffle / Reassign</button>
                 <button type="button" id="sixes-auto-calc" class="px-3 py-1.5 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-[11px] font-bold">Auto-Score from Holes</button>
               </div>
             </div>
@@ -7706,11 +7888,18 @@
             ` : `
               <!-- 3 Rotating Segments -->
               <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
-                ${sixesStandings.segments.map(sg => `
-                  <div class="rounded-xl border border-cream-200 bg-cream-50/50 p-3 space-y-2">
-                    <div class="flex items-center justify-between text-xs font-bold text-fairway-900 pb-1.5 border-b border-cream-200">
-                      <span>${sg.label}</span>
-                      <span class="text-[10px] text-stone-500">T1: ${escapeHtml(pName(sg.team1[0]))}+${escapeHtml(pName(sg.team1[1]))} vs T2: ${escapeHtml(pName(sg.team2[0]))}+${escapeHtml(pName(sg.team2[1]))}</span>
+                ${sixesStandings.segments.map(sg => {
+                  const isLive = sg.seg === curSegNum;
+                  const m = (sixesStandings.segMeta && sixesStandings.segMeta[sg.seg]) || { t1W: 0, t1L: 0, t1H: 0 };
+                  const segStatus = (m.t1W + m.t1L + m.t1H) === 0 ? 'Pending' : m.t1W > m.t1L ? `T1 +${m.t1W - m.t1L}` : m.t1L > m.t1W ? `T2 +${m.t1L - m.t1W}` : 'All Sq';
+                  return `
+                  <div class="rounded-xl border ${isLive ? 'border-gold-400 ring-2 ring-gold-300/50 bg-gold-50/30' : 'border-cream-200 bg-cream-50/50'} p-3 space-y-2">
+                    <div class="flex flex-col gap-1 pb-1.5 border-b border-cream-200">
+                      <div class="flex items-center justify-between text-xs font-bold text-fairway-900">
+                        <span class="flex items-center gap-1.5">Seg ${sg.seg}: ${sg.label} ${isLive ? '<span class="px-1.5 py-0.5 rounded bg-fairway-800 text-gold-300 text-[9px] font-black uppercase">Now</span>' : ''}</span>
+                        <span class="text-[10px] font-extrabold text-fairway-700 tabular-nums">${segStatus}</span>
+                      </div>
+                      <span class="text-[10px] text-stone-500 font-semibold">T1: ${escapeHtml(pName(sg.team1[0]))}+${escapeHtml(pName(sg.team1[1]))} vs T2: ${escapeHtml(pName(sg.team2[0]))}+${escapeHtml(pName(sg.team2[1]))}</span>
                     </div>
                     <div class="space-y-1">
                       ${Array.from({ length: sg.end - sg.start + 1 }, (_, i) => {
@@ -7730,40 +7919,64 @@
                       }).join('')}
                     </div>
                   </div>
-                `).join('')}
+                `; }).join('')}
               </div>
 
-              <!-- Standings Summary -->
+              <!-- Individual Standings Summary -->
               <div class="overflow-x-auto scroll-clean rounded-xl border border-cream-200">
                 <table class="w-full text-xs border-collapse">
                   <thead>
                     <tr class="bg-cream-100 text-[10px] uppercase tracking-wider text-stone-500 border-b border-cream-200">
                       <th class="px-3 py-2 text-left font-bold">Player</th>
-                      <th class="px-2 py-2 text-center font-bold">W–L–H</th>
-                      <th class="px-2 py-2 text-center font-bold">H1–6</th>
-                      <th class="px-2 py-2 text-center font-bold">H7–12</th>
-                      <th class="px-2 py-2 text-center font-bold">H13–18</th>
-                      <th class="px-3 py-2 text-right font-bold">Net</th>
+                      <th class="px-2 py-2 text-center font-bold">Pts</th>
+                      <th class="px-2 py-2 text-center font-bold">Seg 1</th>
+                      <th class="px-2 py-2 text-center font-bold">Seg 2</th>
+                      <th class="px-2 py-2 text-center font-bold">Seg 3</th>
+                      <th class="px-3 py-2 text-right font-bold">Net $</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-cream-100 bg-white tabular-nums">
-                    ${activeIds.map(id => {
+                    ${activeIds.slice().sort((a, b) => (sixesStandings.stats[b].points || 0) - (sixesStandings.stats[a].points || 0)).map(id => {
                       const st = sixesStandings.stats[id];
                       const isWin = sixesStandings.winners.includes(id);
                       const net = sixesStandings.byPlayer[id] ? sixesStandings.byPlayer[id].net : 0;
                       return `
                         <tr class="${isWin ? 'bg-gold-50/70' : ''}">
-                          <td class="px-3 py-2 font-bold text-fairway-900">${isWin ? '🏆 ' : ''}${escapeHtml(pName(id))}</td>
-                          <td class="px-2 py-2 text-center font-bold">${st.won}–${st.lost}–${st.halved}</td>
-                          <td class="px-2 py-2 text-center text-stone-500">${st.segRecords[1] || '0-0-0'}</td>
-                          <td class="px-2 py-2 text-center text-stone-500">${st.segRecords[2] || '0-0-0'}</td>
-                          <td class="px-2 py-2 text-center text-stone-500">${st.segRecords[3] || '0-0-0'}</td>
+                          <td class="px-3 py-2 font-bold text-fairway-900">${isWin ? '🏆 ' : ''}${escapeHtml(pName(id))}${id === myId ? ' <span class="text-[10px] text-fairway-600 font-semibold">(You)</span>' : ''}</td>
+                          <td class="px-2 py-2 text-center font-black text-fairway-900">${st.points} <span class="text-[10px] text-stone-400 font-normal">(${st.won}–${st.lost}–${st.halved})</span></td>
+                          <td class="px-2 py-2 text-center text-stone-600 font-semibold">${st.segPoints[1]} <span class="text-[10px] text-stone-400 font-normal">(${st.segRecords[1] || '0-0-0'})</span></td>
+                          <td class="px-2 py-2 text-center text-stone-600 font-semibold">${st.segPoints[2]} <span class="text-[10px] text-stone-400 font-normal">(${st.segRecords[2] || '0-0-0'})</span></td>
+                          <td class="px-2 py-2 text-center text-stone-600 font-semibold">${st.segPoints[3]} <span class="text-[10px] text-stone-400 font-normal">(${st.segRecords[3] || '0-0-0'})</span></td>
                           <td class="px-3 py-2 text-right font-bold ${net > 0 ? 'text-emerald-700' : net < 0 ? 'text-red-700' : 'text-stone-500'}">${sixesStandings.totalPot > 0 ? (net >= 0 ? '+$' + net.toFixed(2) : '-$' + Math.abs(net).toFixed(2)) : 'Bragging'}</td>
                         </tr>
                       `;
                     }).join('')}
                   </tbody>
                 </table>
+              </div>
+
+              <!-- Who Owes Whom Settlement -->
+              <div class="rounded-xl border ${settlements.length ? 'border-emerald-200 bg-emerald-50/70' : 'border-cream-200 bg-cream-50/60'} p-3.5 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold uppercase tracking-wider text-fairway-900">💸 Payout Settlement (Who Owes Whom)</span>
+                  <span class="text-[10px] font-bold text-stone-500">${sixesStandings.totalPot > 0 ? `${fmtMoney(sixesStandings.buyIn)} / player` : '$0 / Fun'}</span>
+                </div>
+                ${sixesStandings.totalPot <= 0 ? `
+                  <p class="text-xs text-stone-500">Playing for bragging rights ($0 buy-in). Set a buy-in above or in Start Round Step 3 to calculate payouts.</p>
+                ` : !sixesStandings.hasAny ? `
+                  <p class="text-xs text-stone-500">Score at least one hole above (or tap <strong>Auto-Score from Holes</strong>) to calculate who owes whom.</p>
+                ` : settlements.length === 0 ? `
+                  <p class="text-xs font-semibold text-fairway-800">All square — everyone tied, so no money changes hands.</p>
+                ` : `
+                  <ul class="space-y-1">
+                    ${settlements.map(t => `
+                      <li class="flex items-center justify-between text-xs bg-white rounded-lg border border-emerald-200/80 px-3 py-1.5">
+                        <span class="text-fairway-900"><strong>${escapeHtml(pName(t.fromId))}</strong> owes <strong>${escapeHtml(pName(t.toId))}</strong></span>
+                        <span class="font-extrabold text-emerald-700 tabular-nums">${fmtMoney(t.amount)}</span>
+                      </li>
+                    `).join('')}
+                  </ul>
+                `}
               </div>
             `}
           </section>
@@ -7823,48 +8036,71 @@
                   <button type="button" id="poker-deal-front" ${poker.locked ? 'disabled' : ''} class="touch-target px-3.5 py-2 rounded-xl bg-fairway-700 hover:bg-fairway-600 disabled:opacity-50 text-white text-xs font-bold transition">Deal Front 9</button>
                   <button type="button" id="poker-deal-back" ${poker.locked ? 'disabled' : ''} class="touch-target px-3.5 py-2 rounded-xl bg-fairway-700 hover:bg-fairway-600 disabled:opacity-50 text-white text-xs font-bold transition">Deal Back 9</button>
                   <button type="button" id="poker-deal-both" ${poker.locked ? 'disabled' : ''} class="touch-target px-3.5 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 disabled:opacity-50 text-fairway-900 text-xs font-bold transition">Deal Both</button>
+                  <button type="button" id="poker-reveal-btn" class="touch-target px-3.5 py-2 rounded-xl ${poker.revealed ? 'bg-emerald-600 text-white' : 'bg-fairway-900 hover:bg-fairway-800 text-gold-200 border border-gold-400/50'} text-xs font-extrabold transition">${poker.revealed ? '✓ Revealed (Hide)' : 'Final Call / Reveal'}</button>
                   ${canManage ? `<button type="button" id="poker-lock-btn" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-semibold text-stone-700">${poker.locked ? 'Unlock' : 'Lock'}</button>` : ''}
                 </div>
               </div>
 
-              <!-- House Rules Bar -->
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-cream-200">
-                <div class="col-span-2 sm:col-span-2 grid grid-cols-2 gap-2">
-                  <div>
-                    <label class="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">Front 9 Buy-In ($)</label>
-                    <div class="flex items-center gap-1">
-                      <input id="poker-buyin-front" type="number" min="0" step="0.5" value="${buyInFront}" ${!canManage ? 'disabled' : ''} class="w-16 px-2 py-1 rounded-lg border border-cream-300 bg-white text-xs font-bold tabular-nums" />
-                      <div class="flex flex-wrap gap-0.5">
-                        ${[0, 1, 5, 10, 20].map(v => `<button type="button" data-buyin-f="${v}" ${!canManage ? 'disabled' : ''} class="px-1.5 py-1 rounded text-[10px] font-bold border ${buyInFront === v ? 'bg-fairway-800 text-white border-fairway-800' : 'bg-cream-50 text-stone-600 border-cream-300'}">$${v}</button>`).join('')}
-                      </div>
+              <!-- Read-Only Active Round Games & Stakes Summary -->
+              ${(() => {
+                const ar = state.activeRound || {};
+                const sg = ar.sideGames || {};
+                const activeNames = [
+                  sg.sixes ? '6s (Sixes)' : null,
+                  sg.poker ? '♠ Putting Poker' : null,
+                  sg.ctp ? 'Closest to Pin' : null
+                ].filter(Boolean);
+                const stakeTxt = Number(ar.buyIn || 0) > 0 ? `$${Number(ar.buyIn)} Buy-In` : (activeNames.length ? '$0 / Fun' : '');
+                return `
+                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-fairway-50 border border-fairway-200/80 px-3.5 py-2 text-xs">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-bold uppercase tracking-wider text-[10px] text-fairway-700">Active Round:</span>
+                      ${activeNames.length
+                        ? activeNames.map(n => `<span class="px-2 py-0.5 rounded-full bg-white border border-fairway-300 text-fairway-900 font-bold text-[11px]">${n}</span>`).join('')
+                        : `<span class="text-stone-500">Pick games &amp; stakes in <strong>Start Round</strong></span>`}
                     </div>
+                    ${stakeTxt ? `<span class="font-extrabold text-fairway-900 bg-gold-100 border border-gold-300 px-2.5 py-0.5 rounded-full text-[11px]">${stakeTxt}</span>` : ''}
                   </div>
-                  <div>
-                    <label class="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">Back 9 Buy-In ($)</label>
-                    <div class="flex items-center gap-1">
-                      <input id="poker-buyin-back" type="number" min="0" step="0.5" value="${buyInBack}" ${!canManage ? 'disabled' : ''} class="w-16 px-2 py-1 rounded-lg border border-cream-300 bg-white text-xs font-bold tabular-nums" />
-                      <div class="flex flex-wrap gap-0.5">
-                        ${[0, 1, 5, 10, 20].map(v => `<button type="button" data-buyin-b="${v}" ${!canManage ? 'disabled' : ''} class="px-1.5 py-1 rounded text-[10px] font-bold border ${buyInBack === v ? 'bg-fairway-800 text-white border-fairway-800' : 'bg-cream-50 text-stone-600 border-cream-300'}">$${v}</button>`).join('')}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <label class="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">Card Rule Preset</label>
-                  <select id="poker-preset" ${!canManage ? 'disabled' : ''} class="w-full px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-semibold">
-                    <option value="classic" ${poker.rulePreset === 'classic' ? 'selected' : ''}>Classic (0=2, 1=1)</option>
-                    <option value="generous" ${poker.rulePreset === 'generous' ? 'selected' : ''}>Generous (+2-putt Par)</option>
-                  </select>
-                </div>
-                <label class="flex items-center gap-2 text-xs font-semibold text-stone-700 pt-4 cursor-pointer">
-                  <input type="checkbox" id="poker-3putt" ${poker.threePuttPenalty ? 'checked' : ''} ${!canManage ? 'disabled' : ''} class="rounded border-cream-300 text-fairway-700" />
-                  <span>3-putt = -1 card</span>
-                </label>
-                <label class="flex items-center gap-2 text-xs font-semibold text-stone-700 pt-4 cursor-pointer">
-                  <input type="checkbox" id="poker-splitdeck" ${poker.splitDeck ? 'checked' : ''} ${!canManage ? 'disabled' : ''} class="rounded border-cream-300 text-fairway-700" />
-                  <span>1 Deck / 9 Holes</span>
-                </label>
-              </div>
+                `;
+              })()}
+            </section>
+
+            <!-- Informational Game Rules Portal -->
+            <section class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <details class="card-club rounded-2xl p-3.5 group" open>
+                <summary class="flex items-center justify-between cursor-pointer list-none text-xs font-extrabold text-fairway-900">
+                  <span>♠ Putting Poker Rules</span>
+                  <span class="text-[10px] text-gold-600 font-bold group-open:hidden">View</span>
+                </summary>
+                <ul class="mt-2 space-y-1 text-[11px] text-stone-600 leading-snug list-disc pl-4">
+                  <li><strong>2 cards</strong> for a 1-putt (or 0-putt / chip-in).</li>
+                  <li><strong>1 card</strong> for a 2-putt · <strong>0 cards</strong> for 3+ putts.</li>
+                  <li>Cards sync live across opted-in phones.</li>
+                  <li>Tap up to <strong>2 cards</strong> to trade in once before tapping <strong>Final Call / Reveal</strong> for the best 5-card hand.</li>
+                </ul>
+              </details>
+              <details class="card-club rounded-2xl p-3.5 group">
+                <summary class="flex items-center justify-between cursor-pointer list-none text-xs font-extrabold text-fairway-900">
+                  <span>🔄 Sixes (6-6-6) Rules</span>
+                  <span class="text-[10px] text-gold-600 font-bold group-open:hidden">View</span>
+                </summary>
+                <ul class="mt-2 space-y-1 text-[11px] text-stone-600 leading-snug list-disc pl-4">
+                  <li>Three 6-hole matches: Holes <strong>1–6</strong>, <strong>7–12</strong>, and <strong>13–18</strong>.</li>
+                  <li>Rotate partners each segment so everyone pairs once.</li>
+                  <li>Lowest combined team score (or net) wins the segment pot.</li>
+                </ul>
+              </details>
+              <details class="card-club rounded-2xl p-3.5 group">
+                <summary class="flex items-center justify-between cursor-pointer list-none text-xs font-extrabold text-fairway-900">
+                  <span>🎯 Closest to the Pin Rules</span>
+                  <span class="text-[10px] text-gold-600 font-bold group-open:hidden">View</span>
+                </summary>
+                <ul class="mt-2 space-y-1 text-[11px] text-stone-600 leading-snug list-disc pl-4">
+                  <li>Applies on designated Par-3 hole(s).</li>
+                  <li>Tee shot must come to rest <strong>on the putting surface</strong> to qualify.</li>
+                  <li>Closest measured distance to the cup takes the pot.</li>
+                </ul>
+              </details>
             </section>
 
             <!-- Winners & Payout Summary -->
@@ -7919,22 +8155,49 @@
                       </div>
                     </div>
 
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div class="rounded-xl p-3 border ${isFW ? 'bg-gold-50/70 border-gold-400' : 'bg-cream-50/60 border-cream-200'} space-y-1.5">
-                        <div class="flex items-center justify-between text-[11px] font-bold">
-                          <span class="text-fairway-800">Front 9 (${row.fCards.length} dealt)</span>
-                          <span class="${isFW ? 'text-gold-600' : 'text-stone-500'}">${escapeHtml(row.fHand.name)}${isFW ? ' ★' : ''}</span>
+                    ${(() => {
+                      const tSel = (window._pokerTradeSel = window._pokerTradeSel || { front: {}, back: {} });
+                      const fTraded = !!(poker.tradedFront && poker.tradedFront[row.playerId]);
+                      const bTraded = !!(poker.tradedBack && poker.tradedBack[row.playerId]);
+                      const fSel = Array.isArray(tSel.front[row.playerId]) ? tSel.front[row.playerId] : [];
+                      const bSel = Array.isArray(tSel.back[row.playerId]) ? tSel.back[row.playerId] : [];
+                      const showRank = !!poker.revealed;
+                      const renderSelectable = (cards, nineKey, traded, selArr, winFlag, winIds) => {
+                        if (!cards.length) return '<span class="text-xs text-stone-400 italic">No cards dealt</span>';
+                        return cards.map(c => {
+                          const isSel = selArr.includes(c.id);
+                          const isWin = showRank && winFlag && winIds.includes(c.id);
+                          const wrapCls = isSel
+                            ? 'ring-2 ring-amber-400 -translate-y-1 shadow-md rounded-lg cursor-pointer transition'
+                            : (!traded && !poker.revealed && !poker.locked ? 'cursor-pointer hover:-translate-y-0.5 transition' : '');
+                          return `<button type="button" data-trade-card="${escapeHtml(c.id)}" data-trade-nine="${nineKey}" data-trade-pid="${escapeHtml(row.playerId)}" ${traded || poker.revealed || poker.locked ? 'disabled' : ''} class="${wrapCls} bg-transparent border-0 p-0">${renderCardHtml(c, isWin)}</button>`;
+                        }).join('');
+                      };
+                      return `
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div class="rounded-xl p-3 border ${showRank && isFW ? 'bg-gold-50/70 border-gold-400' : 'bg-cream-50/60 border-cream-200'} space-y-2">
+                            <div class="flex items-center justify-between text-[11px] font-bold">
+                              <span class="text-fairway-800">Front 9 (${row.fCards.length} dealt)</span>
+                              <span class="${showRank && isFW ? 'text-gold-600' : 'text-stone-500'}">${showRank ? `${escapeHtml(row.fHand.name)}${isFW ? ' ★' : ''}` : (fTraded ? 'Traded · Ready' : 'Tap up to 2 to trade')}</span>
+                            </div>
+                            <div class="flex flex-wrap gap-1.5">${renderSelectable(row.fCards, 'front', fTraded, fSel, isFW, row.fHand.winIds)}</div>
+                            ${(row.fCards.length && !fTraded && !poker.revealed && !poker.locked && fSel.length > 0) ? `
+                              <button type="button" data-trade-exec="front" data-trade-pid="${escapeHtml(row.playerId)}" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-extrabold transition">Trade In ${fSel.length} Card${fSel.length > 1 ? 's' : ''}</button>
+                            ` : ''}
+                          </div>
+                          <div class="rounded-xl p-3 border ${showRank && isBW ? 'bg-gold-50/70 border-gold-400' : 'bg-cream-50/60 border-cream-200'} space-y-2">
+                            <div class="flex items-center justify-between text-[11px] font-bold">
+                              <span class="text-fairway-800">Back 9 (${row.bCards.length} dealt)</span>
+                              <span class="${showRank && isBW ? 'text-gold-600' : 'text-stone-500'}">${showRank ? `${escapeHtml(row.bHand.name)}${isBW ? ' ★' : ''}` : (bTraded ? 'Traded · Ready' : 'Tap up to 2 to trade')}</span>
+                            </div>
+                            <div class="flex flex-wrap gap-1.5">${renderSelectable(row.bCards, 'back', bTraded, bSel, isBW, row.bHand.winIds)}</div>
+                            ${(row.bCards.length && !bTraded && !poker.revealed && !poker.locked && bSel.length > 0) ? `
+                              <button type="button" data-trade-exec="back" data-trade-pid="${escapeHtml(row.playerId)}" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-extrabold transition">Trade In ${bSel.length} Card${bSel.length > 1 ? 's' : ''}</button>
+                            ` : ''}
+                          </div>
                         </div>
-                        <div class="flex flex-wrap gap-1.5">${row.fCards.length ? row.fCards.map(c => renderCardHtml(c, isFW && row.fHand.winIds.includes(c.id))).join('') : '<span class="text-xs text-stone-400 italic">No cards dealt</span>'}</div>
-                      </div>
-                      <div class="rounded-xl p-3 border ${isBW ? 'bg-gold-50/70 border-gold-400' : 'bg-cream-50/60 border-cream-200'} space-y-1.5">
-                        <div class="flex items-center justify-between text-[11px] font-bold">
-                          <span class="text-fairway-800">Back 9 (${row.bCards.length} dealt)</span>
-                          <span class="${isBW ? 'text-gold-600' : 'text-stone-500'}">${escapeHtml(row.bHand.name)}${isBW ? ' ★' : ''}</span>
-                        </div>
-                        <div class="flex flex-wrap gap-1.5">${row.bCards.length ? row.bCards.map(c => renderCardHtml(c, isBW && row.bHand.winIds.includes(c.id))).join('') : '<span class="text-xs text-stone-400 italic">No cards dealt</span>'}</div>
-                      </div>
-                    </div>
+                      `;
+                    })()}
                   </div>
                 `;
               }).join('')}
@@ -7999,20 +8262,29 @@
             if (deck.length < n) deck = createPokerDeck();
             return deck.splice(0, n);
           };
+          poker.revealed = false;
+          if (!poker.tradedFront) poker.tradedFront = {};
+          if (!poker.tradedBack) poker.tradedBack = {};
           if (which === 'front' || which === 'both') {
             poker.dealtFront = {};
+            poker.tradedFront = {};
             state.players.forEach(p => {
               const cnt = getPlayerPokerCounts(p.id, poker).front;
               poker.dealtFront[p.id] = draw(cnt);
             });
+            poker.deckFront = deck.slice();
+            if (window._pokerTradeSel) window._pokerTradeSel.front = {};
           }
           if (which === 'both' && poker.splitDeck) deck = createPokerDeck();
           if (which === 'back' || which === 'both') {
             poker.dealtBack = {};
+            poker.tradedBack = {};
             state.players.forEach(p => {
               const cnt = getPlayerPokerCounts(p.id, poker).back;
               poker.dealtBack[p.id] = draw(cnt);
             });
+            poker.deckBack = deck.slice();
+            if (window._pokerTradeSel) window._pokerTradeSel.back = {};
           }
           saveState();
           renderPuttingPokerTab(container);
@@ -8025,6 +8297,57 @@
         if (db) db.addEventListener('click', () => dealNine('back'));
         const da = container.querySelector('#poker-deal-both');
         if (da) da.addEventListener('click', () => dealNine('both'));
+        const rv = container.querySelector('#poker-reveal-btn');
+        if (rv) rv.addEventListener('click', () => {
+          poker.revealed = !poker.revealed;
+          saveState();
+          renderPuttingPokerTab(container);
+          showToast(poker.revealed ? 'Final Call! All hands revealed.' : 'Hands hidden for trading.');
+        });
+        container.querySelectorAll('[data-trade-card]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const nine = btn.dataset.tradeNine;
+            const pid = btn.dataset.tradePid;
+            const cid = btn.dataset.tradeCard;
+            const tSel = (window._pokerTradeSel = window._pokerTradeSel || { front: {}, back: {} });
+            if (!Array.isArray(tSel[nine][pid])) tSel[nine][pid] = [];
+            const arr = tSel[nine][pid];
+            const idx = arr.indexOf(cid);
+            if (idx >= 0) {
+              arr.splice(idx, 1);
+            } else if (arr.length < 2) {
+              arr.push(cid);
+            } else {
+              showToast('You can trade in up to 2 cards per nine.', 'gold');
+            }
+            renderPuttingPokerTab(container);
+          });
+        });
+        container.querySelectorAll('[data-trade-exec]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const nine = btn.dataset.tradeExec;
+            const pid = btn.dataset.tradePid;
+            const tSel = (window._pokerTradeSel = window._pokerTradeSel || { front: {}, back: {} });
+            const selIds = Array.isArray(tSel[nine][pid]) ? tSel[nine][pid] : [];
+            if (!selIds.length) return;
+            const dealtKey = nine === 'front' ? 'dealtFront' : 'dealtBack';
+            const deckKey = nine === 'front' ? 'deckFront' : 'deckBack';
+            const tradedKey = nine === 'front' ? 'tradedFront' : 'tradedBack';
+            if (!poker[dealtKey] || !Array.isArray(poker[dealtKey][pid])) return;
+            let remDeck = Array.isArray(poker[deckKey]) && poker[deckKey].length >= selIds.length
+              ? poker[deckKey].slice()
+              : createPokerDeck();
+            const replacements = remDeck.splice(0, selIds.length);
+            poker[deckKey] = remDeck;
+            poker[dealtKey][pid] = poker[dealtKey][pid].filter(c => !selIds.includes(c.id)).concat(replacements);
+            if (!poker[tradedKey]) poker[tradedKey] = {};
+            poker[tradedKey][pid] = true;
+            tSel[nine][pid] = [];
+            saveState();
+            renderPuttingPokerTab(container);
+            showToast(`Traded ${selIds.length} card${selIds.length > 1 ? 's' : ''} — synced live!`);
+          });
+        });
         const lk = container.querySelector('#poker-lock-btn');
         if (lk) lk.addEventListener('click', () => { poker.locked = !poker.locked; saveState(); renderPuttingPokerTab(container); });
 
@@ -8276,6 +8599,30 @@
           if (erb) erb.addEventListener('click', () => { state = createSeedState(); saveState(); renderAll(); });
         }
       }
+    })();
+  </script>
+  <script>
+    (function () {
+      let deferredPrompt = null;
+      const btn = document.getElementById('pwa-install-btn');
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        if (btn) btn.classList.remove('hidden');
+      });
+      if (btn) {
+        btn.addEventListener('click', async () => {
+          if (!deferredPrompt) return;
+          deferredPrompt.prompt();
+          try { await deferredPrompt.userChoice; } catch (_) {}
+          deferredPrompt = null;
+          btn.classList.add('hidden');
+        });
+      }
+      window.addEventListener('appinstalled', () => {
+        deferredPrompt = null;
+        if (btn) btn.classList.add('hidden');
+      });
     })();
   </script>
 </body>
