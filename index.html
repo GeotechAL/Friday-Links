@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0F2D1F" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Friday Links" />
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon.png" />
@@ -135,6 +135,11 @@
       from { opacity: 0; transform: rotateY(70deg) scale(0.92); }
       to { opacity: 1; transform: rotateY(0deg) scale(1); }
     }
+    @media (max-width: 767px) {
+      input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+      select, textarea { font-size: 16px !important; }
+    }
+    html, body { overflow-x: clip; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col lg:flex-row">
@@ -179,9 +184,9 @@
   </aside>
 
   <!-- Main Content Shell -->
-  <div class="flex-1 flex flex-col min-w-0 pb-20 lg:pb-8">
+  <div class="flex-1 flex flex-col min-w-0 pb-24 lg:pb-8">
     <!-- Top Header Bar -->
-    <header class="sticky top-0 z-30 bg-cream-50/95 backdrop-blur-md border-b border-cream-200 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+    <header class="sticky top-0 z-30 bg-cream-50/95 backdrop-blur-md border-b border-cream-200 px-4 sm:px-6 lg:px-8 min-h-16 flex items-center justify-between gap-3" style="padding-top: env(safe-area-inset-top, 0px);">
       <div class="flex items-center gap-3 min-w-0">
         <div class="lg:hidden w-8 h-8 rounded-full bg-fairway-700 text-gold-300 flex items-center justify-center shrink-0">
           <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -223,11 +228,11 @@
   </div>
 
   <!-- Mobile Bottom Navigation -->
-  <nav id="mobile-nav" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-cream-200 px-1 py-1.5 grid grid-cols-7 gap-0.5 shadow-[0_-4px_16px_rgba(20,61,43,0.06)]"></nav>
+  <nav id="mobile-nav" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-cream-200 px-1 pt-1.5 grid grid-cols-7 gap-0.5 shadow-[0_-4px_16px_rgba(20,61,43,0.06)]" style="padding-bottom: calc(0.375rem + env(safe-area-inset-bottom, 0px));"></nav>
 
   <!-- Modal Backdrop -->
   <div id="modal-root" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-fairway-900/60 backdrop-blur-[2px]">
-    <div id="modal-panel" class="bg-cream-50 border border-cream-300 rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div id="modal-panel" class="bg-cream-50 border border-cream-300 rounded-2xl shadow-2xl w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden" style="max-height: min(90dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem));">
       <div class="px-5 py-4 bg-white border-b border-cream-200 flex items-center justify-between gap-3 shrink-0">
         <h3 id="modal-title" class="font-serif text-lg font-bold text-fairway-800"></h3>
         <button id="modal-close-btn" class="w-8 h-8 rounded-full hover:bg-cream-100 flex items-center justify-center text-stone-500 transition" aria-label="Close modal">
@@ -265,13 +270,10 @@
       // Optional: Paste your Supabase Project URL & anon key below (or enter them
       // inside the app via the top-right Sync badge / Group Sync modal).
       // Leave blank for localStorage-only offline mode.
-      const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
+      const SUPABASE_URL = '';
+      const SUPABASE_ANON_KEY = '';
       const SUPABASE_GROUP_SLUG = 'friday-links-nc';
       const SUPABASE_CFG_KEY = 'friday_links_supabase_cfg_v1';
-
-      const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
 
       // Security note for public GitHub Pages hosting:
       // 1) Restrict this Mapbox public token to your https://<username>.github.io/* URL
@@ -647,7 +649,7 @@
               // Legacy rsvps migrated directly onto outings[] below
               if (!Array.isArray(parsed.outings)) parsed.outings = [];
               if (!Array.isArray(parsed.invites)) parsed.invites = [];
-              if (!parsed.groupInviteCode) parsed.groupInviteCode = 'Par 4';
+              if (!parsed.groupInviteCode || /^FL-NC-/i.test(String(parsed.groupInviteCode).trim())) parsed.groupInviteCode = 'Par 4';
               parsed.outings.forEach((o, i) => {
                 if (!o.id) o.id = 'o-mig-' + i;
                 if (!o.rsvps || typeof o.rsvps !== 'object') o.rsvps = {};
@@ -853,6 +855,9 @@
           SHARED_STATE_KEYS.forEach(k => {
             if (snap[k] !== undefined) state[k] = snap[k];
           });
+          if (!state.groupInviteCode || /^FL-NC-/i.test(String(state.groupInviteCode).trim())) {
+            state.groupInviteCode = 'Par 4';
+          }
           if (!Array.isArray(state.players) || state.players.length === 0) {
             state.players = createSeedState().players;
           }
@@ -1912,9 +1917,9 @@
           showToast('Only a Starter or Club Captain can generate invite codes.', 'gold');
           return;
         }
-        if (!state.groupInviteCode) state.groupInviteCode = 'Par 4';
+        if (!state.groupInviteCode || /^FL-NC-/i.test(String(state.groupInviteCode).trim())) state.groupInviteCode = 'Par 4';
         if (!Array.isArray(state.invites)) state.invites = [];
-        const inviteCodeDisp = state.groupInviteCode || 'Par 4';
+        const inviteCodeDisp = /^FL-NC-/i.test(String(state.groupInviteCode).trim()) ? 'Par 4' : (state.groupInviteCode || 'Par 4');
         const groupMsg = `Welcome to Friday Links Golf! Tap here to join: https://geotechal.github.io/Friday-Links/ — Enter code: ${inviteCodeDisp}`;
 
         openModal('Invite Players & Codes', `
@@ -2435,9 +2440,9 @@
                   </div>
                   <div class="text-[11px] text-cream-100/85 font-semibold tabular-nums">${spotInfo.filled} in · ${counts.maybe} maybe · ${counts.out} out${spotInfo.guests > 0 ? ` (${spotInfo.guests} guest${spotInfo.guests === 1 ? '' : 's'})` : ''}</div>
                   <div class="grid grid-cols-3 gap-2">
-                    <button data-rsvp-me="in" class="min-h-[48px] px-3 py-2.5 rounded-xl text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'in' ? 'bg-gold-400 text-fairway-900 border-gold-200 shadow-md' : myWaitlisted ? 'bg-amber-400 text-fairway-900 border-amber-200 shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-gold-300'}">${myRsvp === 'in' ? '✓ I\'m In' : myWaitlisted ? 'Waitlist' : spotInfo.isFull ? 'Waitlist' : 'I\'m In'}</button>
-                    <button data-rsvp-me="maybe" class="min-h-[48px] px-3 py-2.5 rounded-xl text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'maybe' ? 'bg-amber-300 text-fairway-900 border-amber-100 shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-amber-300'}">${myRsvp === 'maybe' ? '✓ Maybe' : 'Maybe'}</button>
-                    <button data-rsvp-me="out" class="min-h-[48px] px-3 py-2.5 rounded-xl text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'out' ? 'bg-stone-100 text-stone-900 border-white shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-stone-300'}">${myRsvp === 'out' ? '✓ Out' : 'Out'}</button>
+                    <button data-rsvp-me="in" class="min-h-[48px] px-2 sm:px-3 py-2.5 rounded-xl text-[13px] sm:text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'in' ? 'bg-gold-400 text-fairway-900 border-gold-200 shadow-md' : myWaitlisted ? 'bg-amber-400 text-fairway-900 border-amber-200 shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-gold-300'}">${myRsvp === 'in' ? '✓ I\'m In' : myWaitlisted ? 'Waitlist' : spotInfo.isFull ? 'Waitlist' : 'I\'m In'}</button>
+                    <button data-rsvp-me="maybe" class="min-h-[48px] px-2 sm:px-3 py-2.5 rounded-xl text-[13px] sm:text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'maybe' ? 'bg-amber-300 text-fairway-900 border-amber-100 shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-amber-300'}">${myRsvp === 'maybe' ? '✓ Maybe' : 'Maybe'}</button>
+                    <button data-rsvp-me="out" class="min-h-[48px] px-2 sm:px-3 py-2.5 rounded-xl text-[13px] sm:text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'out' ? 'bg-stone-100 text-stone-900 border-white shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-stone-300'}">${myRsvp === 'out' ? '✓ Out' : 'Out'}</button>
                   </div>
                   <div class="flex items-center justify-between gap-2 pt-1">
                     ${hasPerm(me, 'manageTeeTimes') ? `
@@ -2519,9 +2524,16 @@
                             <div class="text-[11px] text-stone-500 tabular-nums">${idx} idx · Course Hcp ${ch}</div>
                           </div>
                         </div>
-                        <button ${canEdit ? `data-cycle-rsvp="${p.id}"` : 'disabled'} class="px-2.5 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wide shrink-0 transition ${badgeCls} ${canEdit ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}">
-                          ${badgeLabel}
-                        </button>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <button ${canEdit ? `data-cycle-rsvp="${p.id}"` : 'disabled'} class="px-2.5 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wide shrink-0 transition ${badgeCls} ${canEdit ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}">
+                            ${badgeLabel}
+                          </button>
+                          ${getPlayerRole(me) === 'captain' ? `
+                            <button type="button" data-edit-member="${p.id}" class="p-1.5 rounded-lg border border-cream-300 bg-white hover:bg-fairway-50 hover:border-fairway-400 text-stone-600 hover:text-fairway-800 transition shrink-0" title="Edit member & permissions">
+                              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                            </button>
+                          ` : ''}
+                        </div>
                       </div>
                     `;
                   }).join('')}
@@ -2691,6 +2703,9 @@
         });
 
         container.querySelector('#add-player-inline-btn').addEventListener('click', () => { if (hasPerm(me, 'createInvites')) openInviteModal(); else openRedeemInviteModal(); });
+        container.querySelectorAll('[data-edit-member]').forEach(btn => {
+          btn.addEventListener('click', () => openEditMemberModal(btn.dataset.editMember));
+        });
 
         container.querySelector('#chat-form').addEventListener('submit', (e) => {
           e.preventDefault();
@@ -2750,6 +2765,172 @@
             closeModal();
             renderAll();
             showToast('Tee time deleted', 'gold');
+          });
+        });
+      }
+
+      function openEditMemberModal(playerId) {
+        const me = getCurrentPlayer();
+        if (getPlayerRole(me) !== 'captain') {
+          showToast('Only a T4 · Captain can edit members or permissions.', 'gold');
+          return;
+        }
+        const target = getPlayer(playerId);
+        if (!target) return;
+
+        const curRole = getPlayerRole(target);
+        const captainCount = (state.players || []).filter(p => getPlayerRole(p) === 'captain').length;
+        const isLastCaptain = (curRole === 'captain' && captainCount <= 1);
+        const isSelf = (target.id === me.id);
+
+        const tierDescriptions = {
+          guest: 'T1 · Guest — Can view schedule, RSVP for themselves, and log their own rounds.',
+          member: 'T2 · Member — Full player access: RSVP, log scores, join side games, and chat.',
+          starter: 'T3 · Starter — Can manage tee times, RSVPs, pairings, and send Par 4 SMS invites.',
+          captain: 'T4 · Captain — Full admin access: edit/remove members, change roles, and sync settings.'
+        };
+
+        openModal('Edit Member', `
+          <form id="edit-member-form" class="space-y-3.5">
+            <div class="flex items-center gap-3 pb-2.5 border-b border-cream-200">
+              <span class="w-11 h-11 rounded-full flex items-center justify-center text-sm font-bold text-white shrink-0" style="background:${target.color || '#1c523b'}">${escapeHtml(target.initials || '?')}</span>
+              <div class="min-w-0">
+                <div class="text-sm font-bold text-fairway-900 truncate">${escapeHtml(target.name)}${isSelf ? ' <span class="text-xs text-gold-600">(You)</span>' : ''}</div>
+                <div class="text-[11px] text-stone-500">${escapeHtml(getRoleMeta(target).label)}</div>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-stone-600 mb-1">Full Name *</label>
+              <input name="name" type="text" required value="${escapeHtml(target.name)}" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm font-semibold" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-stone-600 mb-1">Nickname / Short Name</label>
+                <input name="nickname" type="text" value="${escapeHtml(target.nickname || '')}" placeholder="e.g. Drewski" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-stone-600 mb-1">Handicap Index</label>
+                <input name="startIndex" type="number" step="0.1" min="0" max="54" value="${target.startIndex != null && !isNaN(Number(target.startIndex)) ? Number(target.startIndex) : 18.0}" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm tabular-nums" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-stone-600 mb-1">Mobile Phone</label>
+              <input name="phone" type="tel" value="${escapeHtml(target.phone || '')}" placeholder="(910) 555-0123" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
+            </div>
+
+            <div class="rounded-xl border border-fairway-200 bg-fairway-50/60 p-3 space-y-1.5">
+              <label class="block text-xs font-bold uppercase tracking-wider text-fairway-900">Role / Permission Tier</label>
+              <select name="role" id="em-role-sel" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm font-bold text-fairway-900" ${isLastCaptain ? 'disabled' : ''}>
+                <option value="guest" ${curRole === 'guest' ? 'selected' : ''}>T1 · Guest</option>
+                <option value="member" ${curRole === 'member' ? 'selected' : ''}>T2 · Member</option>
+                <option value="starter" ${curRole === 'starter' ? 'selected' : ''}>T3 · Starter</option>
+                <option value="captain" ${curRole === 'captain' ? 'selected' : ''}>T4 · Captain</option>
+              </select>
+              <p id="em-role-help" class="text-[11px] text-fairway-800">${tierDescriptions[curRole] || tierDescriptions.member}</p>
+              ${isLastCaptain ? `<p class="text-[11px] font-semibold text-amber-800">Promote another player to T4 · Captain before demoting the last Captain.</p>` : ''}
+            </div>
+
+            <!-- Danger Zone: Remove Member -->
+            <div class="rounded-xl border border-red-200 bg-red-50/60 p-3 space-y-2">
+              ${isSelf || isLastCaptain ? `
+                <p class="text-[11px] text-stone-600 font-semibold">${isSelf ? 'You cannot remove your own account while signed in.' : 'Cannot remove the last remaining T4 · Captain.'}</p>
+              ` : `
+                <div id="em-rm-wrap" class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold text-red-800">Remove from group roster?</span>
+                  <button type="button" id="em-rm-ask-btn" class="px-3 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-red-100 text-red-700 text-xs font-bold transition">Remove Member</button>
+                </div>
+                <div id="em-rm-confirm" class="hidden flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs font-bold text-red-800">Are you sure? This removes ${escapeHtml(target.nickname || target.name)}.</span>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" id="em-rm-cancel" class="px-3 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-semibold text-stone-600">Cancel</button>
+                    <button type="button" id="em-rm-yes" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold">Yes, Remove</button>
+                  </div>
+                </div>
+              `}
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-cream-200">
+              <button type="button" id="em-cancel" class="px-4 py-2 rounded-lg border border-cream-300 text-xs font-semibold text-stone-600">Cancel</button>
+              <button type="submit" class="px-4 py-2 rounded-lg bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-bold">Save Changes</button>
+            </div>
+          </form>
+        `, (body) => {
+          body.querySelector('#em-cancel').addEventListener('click', closeModal);
+          const roleSel = body.querySelector('#em-role-sel');
+          const roleHelp = body.querySelector('#em-role-help');
+          if (roleSel && roleHelp) {
+            roleSel.addEventListener('change', () => {
+              roleHelp.textContent = tierDescriptions[roleSel.value] || tierDescriptions.member;
+            });
+          }
+
+          const rmAsk = body.querySelector('#em-rm-ask-btn');
+          const rmWrap = body.querySelector('#em-rm-wrap');
+          const rmConfirm = body.querySelector('#em-rm-confirm');
+          const rmCancel = body.querySelector('#em-rm-cancel');
+          const rmYes = body.querySelector('#em-rm-yes');
+          if (rmAsk && rmWrap && rmConfirm) {
+            rmAsk.addEventListener('click', () => { rmWrap.classList.add('hidden'); rmConfirm.classList.remove('hidden'); });
+          }
+          if (rmCancel && rmWrap && rmConfirm) {
+            rmCancel.addEventListener('click', () => { rmConfirm.classList.add('hidden'); rmWrap.classList.remove('hidden'); });
+          }
+          if (rmYes) {
+            rmYes.addEventListener('click', async () => {
+              const curCaptains = (state.players || []).filter(p => getPlayerRole(p) === 'captain').length;
+              if (target.id === getCurrentPlayer().id) { showToast('Cannot remove yourself while signed in.', 'gold'); return; }
+              if (getPlayerRole(target) === 'captain' && curCaptains <= 1) { showToast('Cannot remove the last Captain.', 'gold'); return; }
+              const removedName = target.nickname || target.name;
+              state.players = state.players.filter(p => p.id !== target.id);
+              (state.outings || []).forEach(o => {
+                if (o.rsvps && o.rsvps[target.id] !== undefined) delete o.rsvps[target.id];
+                if (Array.isArray(o.waitlist)) o.waitlist = o.waitlist.filter(id => id !== target.id);
+                if (Array.isArray(o.pairings)) {
+                  o.pairings.forEach(g => {
+                    if (Array.isArray(g.playerIds)) g.playerIds = g.playerIds.filter(id => id !== target.id);
+                  });
+                }
+              });
+              saveState();
+              closeModal();
+              renderAll();
+              showToast(`Removed ${removedName} from the roster.`);
+              if (typeof pushGroupStateNow === 'function') {
+                try { await pushGroupStateNow(false); } catch (_) {}
+              }
+            });
+          }
+
+          body.querySelector('#edit-member-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const newName = String(fd.get('name') || '').trim();
+            if (!newName) { showToast('Full Name is required.', 'gold'); return; }
+            const newNick = String(fd.get('nickname') || '').trim() || newName.split(/\s+/)[0];
+            const newPhone = String(fd.get('phone') || '').trim();
+            const idxRaw = String(fd.get('startIndex') || '').trim();
+            const newIdx = idxRaw !== '' && !isNaN(Number(idxRaw)) ? Math.max(0, Math.min(54, Number(idxRaw))) : Number(target.startIndex || 18.0);
+            const newRole = isLastCaptain ? 'captain' : String(fd.get('role') || curRole);
+            if (curRole === 'captain' && newRole !== 'captain' && captainCount <= 1) {
+              showToast('Cannot demote the last remaining T4 · Captain.', 'gold');
+              return;
+            }
+            target.name = newName;
+            target.nickname = newNick;
+            target.initials = newName.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || target.initials || 'FL';
+            target.phone = newPhone;
+            target.startIndex = newIdx;
+            target.role = newRole;
+            saveState();
+            closeModal();
+            renderAll();
+            showToast(`Updated ${newNick} (${getRoleMeta(target).shortLabel})!`);
+            if (typeof pushGroupStateNow === 'function') {
+              try { await pushGroupStateNow(false); } catch (_) {}
+            }
           });
         });
       }
@@ -5494,7 +5675,7 @@
           <div class="space-y-3">
             ${roundActive ? `
               <!-- Compact Sticky Live Round Bar + Anchored Quick Score Dropdown -->
-              <div id="caddy-quick-bar-wrap" class="sticky top-16 z-20 -mx-4 px-4 sm:mx-0 sm:px-0 py-1.5 bg-emerald-950/95 backdrop-blur-md border-b border-emerald-800 sm:rounded-2xl sm:border sm:shadow-md">
+              <div id="caddy-quick-bar-wrap" style="top: calc(4rem + env(safe-area-inset-top, 0px));" class="sticky z-20 -mx-4 px-4 sm:mx-0 sm:px-0 py-1.5 bg-emerald-950/95 backdrop-blur-md border-b border-emerald-800 sm:rounded-2xl sm:border sm:shadow-md">
                 <div class="relative flex items-center justify-between gap-2">
                   <div class="flex items-center gap-1 min-w-0">
                     <button type="button" id="hud-prev-hole" class="touch-target px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold shrink-0" aria-label="Previous hole">‹</button>
@@ -5555,13 +5736,11 @@
             ` : ''}
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <!-- Live Satellite Map Column -->
+              ${roundActive ? `
+              <!-- Live Satellite Map Column (shown only after round starts) -->
               <section class="lg:col-span-7 card-club rounded-2xl overflow-hidden flex flex-col">
                 <div class="px-4 py-3 bg-white border-b border-cream-200 flex flex-wrap items-center justify-between gap-2">
-                  ${!roundActive ? `
-                    <div class="w-full text-[11px] text-stone-500 font-medium px-1">Course map preview — tap <strong>Start Round</strong> above to track your live position &amp; hazards.</div>
-                  ` : ''}
-                  <div class="flex items-center gap-1.5 flex-wrap ${!roundActive ? 'opacity-50 pointer-events-none select-none' : ''}">
+                  <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="text-[11px] font-semibold uppercase tracking-wider text-stone-500 mr-1">Tap sets:</span>
                     ${[
                       { id: 'ball', label: 'Ball', dot: 'bg-sky-500' },
@@ -5631,9 +5810,10 @@
                   </div>
                 ` : ''}
               </section>
+              ` : ''}
 
               <!-- Smart Club Engine + Prototype Green-Break Grid Column -->
-              <div class="lg:col-span-5 space-y-4">
+              <div class="${roundActive ? 'lg:col-span-5' : 'lg:col-span-12'} space-y-4">
                 ${roundActive ? liveHudCardHtml : ''}
 
                 <section class="card-club rounded-2xl p-5 space-y-4">
@@ -5709,12 +5889,21 @@
                   ${crosswindTip ? `<div class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-semibold text-amber-900">${escapeHtml(crosswindTip)}</div>` : ''}
                 </section>
 
-                <!-- Hole Strategy + Simulated Green-Break Grid Prototype -->
+                ${roundActive ? `
+                <!-- Hole Strategy + Simulated Green-Break Grid Prototype (shown only after round starts) -->
                 <section class="card-club rounded-2xl p-5 space-y-3">
                   <div class="flex items-center justify-between gap-2">
                     <div>
-                      <h4 class="text-xs font-bold uppercase tracking-wider text-gold-600">Hole ${hole.num} Note · Par ${hole.par}</h4>
-                      <p class="text-xs text-stone-600 mt-0.5 leading-relaxed">${escapeHtml(hole.note)}</p>
+                      <h4 class="text-xs font-bold uppercase tracking-wider text-gold-600">${escapeHtml(course.name)} · Hole ${hole.num} Tip · Par ${hole.par}</h4>
+                      <p class="text-xs text-stone-600 mt-0.5 leading-relaxed">${escapeHtml((() => {
+                        const rawNote = String(hole.note || '').trim();
+                        if (rawNote) return rawNote;
+                        const hzNames = (holeHazards || []).slice(0, 2).map(h => h.meta && h.meta.label).filter(Boolean);
+                        const hzTxt = hzNames.length ? ` Mind the ${hzNames.join(' & ').toLowerCase()} in play.` : '';
+                        if (Number(hole.par) === 3) return `Par 3 (${ballToPin} yds) — favor the center of the green and trust your plays-like club.${hzTxt}`;
+                        if (Number(hole.par) === 5) return `Par 5 (${ballToPin} yds) — find the fairway off the tee to set up a clean layup or go for it in two.${hzTxt}`;
+                        return `Par 4 (${ballToPin} yds) — pick a confident tee target to leave your favorite approach yardage.${hzTxt}`;
+                      })())}</p>
                     </div>
                   </div>
 
@@ -5731,11 +5920,12 @@
                     ${caddy.showSlopeGrid ? `
                       <div class="p-3 rounded-xl bg-fairway-800 space-y-2">
                         <div class="grid grid-cols-5 gap-1">${gridCells.join('')}</div>
-                        <p class="text-[10px] text-gold-200/90 leading-snug">Simulated contour preview (${escapeHtml(hole.greenSlope.replace(/-/g, ' '))}). Real surveyed green heatmaps require a licensed StrackaLine or Golf Intelligence API.</p>
+                        <p class="text-[10px] text-gold-200/90 leading-snug">Simulated contour preview (${escapeHtml((hole.greenSlope || 'gentle-back-to-front').replace(/-/g, ' '))}). Real surveyed green heatmaps require a licensed StrackaLine or Golf Intelligence API.</p>
                       </div>
                     ` : `<p class="text-[11px] text-stone-400">Toggle on to preview a simulated green-slope grid. Surveyed green contours require a licensed StrackaLine / Golf Intelligence API.</p>`}
                   </div>
                 </section>
+                ` : ''}
               </div>
             </div>
 
@@ -5761,7 +5951,7 @@
           </div>`;
           const retryBtn = mapEl.querySelector('#retry-leaflet-btn');
           if (retryBtn) retryBtn.addEventListener('click', () => renderCaddyTab(container));
-        } else if (mapEl && window.L) {
+        } else if (roundActive && mapEl && window.L) {
           try {
           const centerLat = (caddy.gpsBall.lat + caddy.gpsPin.lat) / 2;
           const centerLng = (caddy.gpsBall.lng + caddy.gpsPin.lng) / 2;
@@ -8741,7 +8931,7 @@
                   <button type="submit" class="w-full min-h-[50px] rounded-xl bg-fairway-800 hover:bg-fairway-700 text-gold-200 text-sm font-extrabold shadow-md transition">Continue</button>
                 </form>
                 <div class="text-center">
-                  <button type="button" id="wel-skip-code-btn" class="text-xs font-semibold text-stone-500 hover:text-fairway-800 underline">Already know your name? Skip code</button>
+                  <button type="button" id="wel-skip-code-btn" class="text-xs font-semibold text-stone-500 hover:text-fairway-800 underline">Already a member? Skip code.</button>
                 </div>
               </div>
             `;
