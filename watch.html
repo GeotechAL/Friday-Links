@@ -13,241 +13,318 @@
   <style>
     :root {
       --bg: #000000;
-      --surface: #141416;
-      --surface-2: #1f1f23;
-      --border: #2c2c31;
+      --surface: #121215;
+      --surface-2: #1c1c21;
+      --border: #2a2a30;
       --text: #ffffff;
       --muted: #a1a1aa;
-      --emerald: #10b981;
-      --emerald-dim: rgba(16, 185, 129, 0.16);
+      --emerald: #34d399;
+      --emerald-solid: #10b981;
+      --emerald-dim: rgba(16, 185, 129, 0.18);
       --gold: #fbbf24;
-      --gold-dim: rgba(251, 191, 36, 0.16);
+      --gold-dim: rgba(251, 191, 36, 0.18);
       --red: #f87171;
-      --sky: #38bdf8;
     }
 
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
 
     html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
+      max-width: 100%;
       background: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
-      min-height: 100dvh;
-      overflow-x: hidden;
-      overscroll-behavior: none;
+      overflow-x: clip;
+      overscroll-behavior-y: contain;
+      -webkit-text-size-adjust: 100%;
     }
 
     body {
+      min-height: 100dvh;
       display: flex;
-      justify-content: center;
-      align-items: stretch;
+      flex-direction: column;
+      align-items: center;
       padding:
-        max(10px, env(safe-area-inset-top))
-        max(12px, env(safe-area-inset-right))
-        max(12px, env(safe-area-inset-bottom))
-        max(12px, env(safe-area-inset-left));
+        max(2px, env(safe-area-inset-top))
+        max(4px, env(safe-area-inset-right))
+        max(8px, env(safe-area-inset-bottom))
+        max(4px, env(safe-area-inset-left));
     }
 
-    /* Round-watch & compact-phone friendly shell */
+    /* Edge-to-edge on watch; centered narrow column on phone/desktop */
     .watch-shell {
       width: 100%;
-      max-width: 390px;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    /* FIRST SCREEN: pure giant yardages filling the entire watch face */
+    .hero-screen {
+      width: 100%;
+      min-height: calc(100dvh - 8px);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 8px;
-      min-height: calc(100dvh - 24px);
+      gap: 4px;
+      padding-bottom: 4px;
     }
 
-    @media (max-width: 280px) {
-      body { padding: 14px 16px; }
-      .watch-shell { gap: 6px; }
-    }
-
-    /* Top bar */
+    /* Ultra-slim top strip (fits cleanly inside 162px width) */
     .top-bar {
+      width: 100%;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
+      gap: 4px;
+      min-width: 0;
     }
 
-    .icon-btn {
-      min-width: 48px;
-      min-height: 48px;
+    .nav-btn {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+      flex-shrink: 0;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 700;
       line-height: 1;
+      padding: 0;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       touch-action: manipulation;
     }
-    .icon-btn:active { background: var(--surface-2); transform: scale(0.95); }
-    .icon-btn.sm { min-width: 42px; min-height: 42px; font-size: 16px; }
+    .nav-btn:active { background: var(--surface-2); transform: scale(0.94); }
 
     .hole-title {
       flex: 1;
       min-width: 0;
       text-align: center;
       display: flex;
-      flex-direction: column;
       align-items: center;
-      gap: 2px;
+      justify-content: center;
+      gap: 5px;
+      overflow: hidden;
     }
     .hole-badge {
-      font-size: 17px;
-      font-weight: 800;
+      font-size: clamp(14px, 8.2vw, 19px);
+      font-weight: 900;
       letter-spacing: -0.02em;
       white-space: nowrap;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+      line-height: 1.05;
+      color: var(--gold);
     }
     .sync-dot {
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 999px;
       background: #71717a;
       display: inline-block;
       flex-shrink: 0;
     }
-    .sync-dot.live { background: var(--emerald); box-shadow: 0 0 8px rgba(16,185,129,0.7); }
+    .sync-dot.live { background: var(--emerald-solid); box-shadow: 0 0 6px rgba(16, 185, 129, 0.8); }
     .sync-dot.syncing { background: var(--gold); }
     .sync-dot.offline, .sync-dot.error { background: var(--red); }
 
-    .sub-line {
-      font-size: 11px;
-      color: var(--muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 100%;
-    }
-
-    /* Hero Yardage */
-    .yardage-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 22px;
-      padding: 12px 12px 10px;
-      text-align: center;
+    /* Dominant Center Yardage — OLED true black, edge-to-edge */
+    .yardage-hero {
+      flex: 1;
+      width: 100%;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 4px;
+      justify-content: center;
+      text-align: center;
+      min-width: 0;
+      padding: 0;
     }
+
     .yardage-label {
-      font-size: 10px;
+      font-size: clamp(9px, 5vw, 12px);
       font-weight: 800;
       letter-spacing: 0.14em;
       text-transform: uppercase;
-      color: var(--gold);
-    }
-    .yardage-center {
-      font-size: clamp(56px, 22vw, 76px);
-      font-weight: 900;
-      line-height: 0.95;
-      letter-spacing: -0.04em;
-      font-variant-numeric: tabular-nums;
-      color: var(--text);
-    }
-    .yardage-unit {
-      font-size: 12px;
-      font-weight: 700;
       color: var(--muted);
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+      line-height: 1.1;
+      margin-bottom: 1px;
     }
+
+    .yardage-center {
+      width: 100%;
+      font-size: clamp(64px, 38vw, 128px);
+      font-weight: 900;
+      line-height: 0.88;
+      letter-spacing: -0.055em;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+      white-space: nowrap;
+    }
+
     .fb-row {
       width: 100%;
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      gap: 4px;
       margin-top: 6px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
+      padding-top: 6px;
+      border-top: 1px solid #222228;
     }
+
     .fb-cell {
       display: flex;
-      flex-direction: column;
-      align-items: center;
-      line-height: 1.05;
+      align-items: baseline;
+      justify-content: center;
+      gap: 4px;
+      min-width: 0;
+      line-height: 1;
     }
+
     .fb-tag {
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.1em;
+      font-size: clamp(11px, 6vw, 16px);
+      font-weight: 900;
       text-transform: uppercase;
       color: var(--muted);
     }
+    .fb-tag.front-tag { color: var(--emerald); }
+    .fb-tag.back-tag { color: var(--gold); }
+
     .fb-val {
-      font-size: 24px;
-      font-weight: 800;
+      font-size: clamp(28px, 16.5vw, 48px);
+      font-weight: 900;
+      letter-spacing: -0.04em;
       font-variant-numeric: tabular-nums;
-      margin-top: 2px;
+      line-height: 0.95;
     }
     .fb-val.front { color: var(--emerald); }
     .fb-val.back { color: var(--gold); }
 
-    .gps-chip {
-      font-size: 10px;
+    .gps-line {
+      margin-top: 4px;
+      font-size: clamp(9px, 4.8vw, 12px);
       font-weight: 700;
       color: var(--muted);
-      margin-top: 2px;
-      min-height: 14px;
+      line-height: 1.1;
+      text-align: center;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-    .gps-chip.ok { color: var(--emerald); }
-    .gps-chip.warn { color: var(--gold); }
+    .gps-line.ok { color: var(--emerald); }
+    .gps-line.warn { color: var(--gold); }
 
-    /* Score Stepper */
-    .score-card {
+    /* Quick bottom action strip on first screen */
+    .hero-actions {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+
+    .hero-btn {
+      width: 100%;
+      min-height: 40px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: clamp(12px, 6.2vw, 15px);
+      font-weight: 800;
+      padding: 4px 2px;
+      cursor: pointer;
+      touch-action: manipulation;
+      white-space: nowrap;
+    }
+    .hero-btn.primary {
+      background: var(--emerald-solid);
+      border-color: var(--emerald-solid);
+      color: #021a10;
+    }
+    .hero-btn:active { transform: scale(0.96); filter: brightness(0.92); }
+
+    /* BELOW THE FOLD: Score entry & secondary controls */
+    .section-block {
+      width: 100%;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 22px;
-      padding: 10px 12px;
+      border-radius: 16px;
+      padding: 8px 6px;
       display: flex;
       flex-direction: column;
       gap: 8px;
+      min-width: 0;
     }
-    .stepper {
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
+
+    .section-head {
+      display: flex;
       align-items: center;
-      gap: 8px;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 2px;
     }
+    .section-head .course-mini {
+      color: var(--gold);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 65%;
+    }
+
+    /* Score Stepper (zero overflow even at 160px) */
+    .stepper {
+      width: 100%;
+      display: grid;
+      grid-template-columns: minmax(44px, 1fr) auto minmax(44px, 1fr);
+      align-items: center;
+      gap: 6px;
+    }
+
     .step-btn {
-      min-height: 54px;
-      border-radius: 16px;
+      width: 100%;
+      min-height: 50px;
+      border-radius: 14px;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
-      font-size: 30px;
+      font-size: 28px;
       font-weight: 700;
       line-height: 1;
+      padding: 0;
       cursor: pointer;
       touch-action: manipulation;
     }
-    .step-btn:active { background: #2c2c33; transform: scale(0.96); }
+    .step-btn:active { background: #2c2c34; transform: scale(0.95); }
+
     .score-display {
-      min-width: 74px;
+      min-width: 52px;
       text-align: center;
     }
     .score-num {
-      font-size: 46px;
+      font-size: clamp(38px, 20vw, 52px);
       font-weight: 900;
-      line-height: 1;
+      line-height: 0.95;
       font-variant-numeric: tabular-nums;
     }
     .score-rel {
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 800;
       letter-spacing: 0.06em;
       text-transform: uppercase;
@@ -257,12 +334,11 @@
     .rel-par { color: var(--emerald); }
     .rel-over { color: var(--red); }
 
-    /* Putts toggle */
-    .putts-row {
-      display: grid;
-      grid-template-columns: auto 1fr 1fr 1fr;
-      align-items: center;
-      gap: 6px;
+    /* Putts toggle — clean full-width 3-column grid */
+    .putts-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
     .putts-label {
       font-size: 10px;
@@ -270,7 +346,13 @@
       letter-spacing: 0.1em;
       text-transform: uppercase;
       color: var(--muted);
-      padding-right: 4px;
+      text-align: center;
+    }
+    .putts-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
     }
     .putt-btn {
       min-height: 44px;
@@ -280,6 +362,7 @@
       color: var(--muted);
       font-size: 15px;
       font-weight: 800;
+      padding: 0;
       cursor: pointer;
       touch-action: manipulation;
     }
@@ -289,65 +372,98 @@
       color: var(--gold);
     }
 
-    /* Primary Save & Next button */
+    /* Full-width action buttons */
     .save-btn {
       width: 100%;
-      min-height: 54px;
+      min-height: 52px;
       border: none;
-      border-radius: 18px;
-      background: var(--emerald);
-      color: #03150e;
-      font-size: 16px;
+      border-radius: 14px;
+      background: var(--emerald-solid);
+      color: #021a10;
+      font-size: clamp(14px, 7vw, 17px);
       font-weight: 900;
-      letter-spacing: 0.02em;
+      letter-spacing: 0.01em;
+      padding: 6px;
       cursor: pointer;
       touch-action: manipulation;
     }
-    .save-btn:active { filter: brightness(0.92); transform: scale(0.98); }
+    .save-btn:active { filter: brightness(0.92); transform: scale(0.97); }
 
-    /* Bottom status pill */
-    .footer-pill {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 12px;
-      border-radius: 14px;
-      background: var(--surface);
+    .secondary-btn {
+      width: 100%;
+      min-height: 44px;
+      border-radius: 12px;
       border: 1px solid var(--border);
-      font-size: 12px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+      padding: 6px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .secondary-btn:active { background: #2c2c34; }
+
+    .summary-strip {
+      width: 100%;
+      text-align: center;
+      font-size: 13px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
+      padding: 2px 0;
     }
-    .footer-pill strong { color: var(--text); }
-    .footer-link {
-      background: none;
-      border: none;
-      color: var(--gold);
-      font-size: 11px;
+    .summary-strip strong { color: var(--text); }
+
+    .stack-btns {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* Hole picker inline on very narrow screens + drawer */
+    .hole-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+    @media (min-width: 280px) {
+      .hole-grid { grid-template-columns: repeat(6, 1fr); }
+    }
+    .hole-chip {
+      min-height: 40px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 13px;
       font-weight: 800;
+      padding: 0;
       cursor: pointer;
-      padding: 4px 6px;
-      min-height: 32px;
+      font-variant-numeric: tabular-nums;
     }
+    .hole-chip.done { border-color: var(--emerald-solid); background: var(--emerald-dim); color: var(--emerald); }
+    .hole-chip.current { border-color: var(--gold); background: var(--gold-dim); color: var(--gold); }
 
     /* Toast */
     .toast {
       position: fixed;
-      top: max(12px, env(safe-area-inset-top));
+      top: max(6px, env(safe-area-inset-top));
       left: 50%;
       transform: translateX(-50%);
-      background: var(--emerald);
-      color: #03150e;
+      max-width: calc(100vw - 12px);
+      background: var(--emerald-solid);
+      color: #021a10;
       font-size: 12px;
       font-weight: 900;
-      padding: 8px 14px;
+      padding: 7px 12px;
       border-radius: 999px;
       z-index: 60;
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.18s ease;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .toast.show { opacity: 1; }
     .toast.warn { background: var(--gold); }
@@ -359,20 +475,22 @@
       background: #000000;
       z-index: 50;
       overflow-y: auto;
+      overflow-x: clip;
       padding:
-        max(14px, env(safe-area-inset-top))
-        max(14px, env(safe-area-inset-right))
-        max(20px, env(safe-area-inset-bottom))
-        max(14px, env(safe-area-inset-left));
+        max(8px, env(safe-area-inset-top))
+        max(6px, env(safe-area-inset-right))
+        max(18px, env(safe-area-inset-bottom))
+        max(6px, env(safe-area-inset-left));
       display: none;
     }
     .drawer.open { display: block; }
     .drawer-inner {
-      max-width: 390px;
+      width: 100%;
+      max-width: 420px;
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
     }
     .drawer-head {
       display: flex;
@@ -383,39 +501,39 @@
     }
     .drawer-head h2 {
       margin: 0;
-      font-size: 18px;
+      font-size: 16px;
       font-weight: 800;
     }
     .field label {
       display: block;
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: var(--muted);
-      margin-bottom: 5px;
+      margin-bottom: 4px;
     }
     .field input, .field select {
       width: 100%;
-      min-height: 48px;
-      border-radius: 12px;
+      min-height: 44px;
+      border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
       font-size: 14px;
-      padding: 0 12px;
+      padding: 0 10px;
       font-family: inherit;
     }
     .field input.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
     .key-wrap {
       display: flex;
-      gap: 6px;
+      gap: 5px;
     }
     .key-wrap input { flex: 1; min-width: 0; }
     .toggle-btn {
-      min-height: 48px;
-      padding: 0 12px;
-      border-radius: 12px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
@@ -423,44 +541,26 @@
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
     }
     .drawer-note {
       font-size: 11px;
       color: var(--muted);
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 10px 12px;
-      line-height: 1.4;
-    }
-    .hole-grid {
-      display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      gap: 6px;
-    }
-    .hole-chip {
-      min-height: 44px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      font-size: 13px;
-      font-weight: 800;
-      cursor: pointer;
-      font-variant-numeric: tabular-nums;
+      padding: 8px 10px;
+      line-height: 1.35;
+      word-break: break-word;
     }
-    .hole-chip.done { border-color: var(--emerald); background: var(--emerald-dim); color: var(--emerald); }
-    .hole-chip.current { border-color: var(--gold); background: var(--gold-dim); color: var(--gold); }
-    .secondary-btn {
-      width: 100%;
-      min-height: 46px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
+
+    /* Roomier polish on larger phones / desktop previews */
+    @media (min-width: 300px) {
+      body { padding: 10px 12px 18px; }
+      .hero-screen { min-height: auto; padding-bottom: 8px; gap: 10px; }
+      .section-block { padding: 12px; gap: 10px; border-radius: 20px; }
+      .nav-btn { width: 46px; height: 46px; min-width: 46px; min-height: 46px; font-size: 22px; }
+      .hero-btn { min-height: 46px; }
     }
   </style>
 </head>
@@ -468,39 +568,46 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <main class="watch-shell" aria-label="Friday Links Watch Companion">
-    <!-- Top Row -->
-    <header class="top-bar">
-      <button type="button" id="prev-hole-btn" class="icon-btn" aria-label="Previous hole">‹</button>
-      <div class="hole-title">
-        <div class="hole-badge">
-          <span id="hole-label">H1 · P4</span>
+    <!-- FIRST SCREEN: Ultra-clean, edge-to-edge giant yardages -->
+    <section class="hero-screen" aria-label="Live yardages">
+      <header class="top-bar">
+        <button type="button" id="prev-hole-btn" class="nav-btn" aria-label="Previous hole">‹</button>
+        <div class="hole-title">
+          <span id="hole-label" class="hole-badge">H1 · P4</span>
           <span id="sync-dot" class="sync-dot" title="Local Only"></span>
         </div>
-        <div id="sub-line" class="sub-line">Tap ⚙ to pick course</div>
-      </div>
-      <button type="button" id="next-hole-btn" class="icon-btn" aria-label="Next hole">›</button>
-    </header>
+        <button type="button" id="next-hole-btn" class="nav-btn" aria-label="Next hole">›</button>
+      </header>
 
-    <!-- Hero Front / Center / Back Green Yardage -->
-    <section class="yardage-card" aria-label="Green yardages">
-      <div id="yardage-label" class="yardage-label">Center Green</div>
-      <div id="yd-center" class="yardage-center">—</div>
-      <div id="yd-unit" class="yardage-unit">YDS</div>
-      <div class="fb-row">
-        <div class="fb-cell">
-          <span class="fb-tag">Front</span>
-          <span id="yd-front" class="fb-val front">—</span>
+      <div class="yardage-hero">
+        <div id="yardage-label" class="yardage-label">Center</div>
+        <div id="yd-center" class="yardage-center">—</div>
+        <div class="fb-row">
+          <div class="fb-cell">
+            <span class="fb-tag front-tag">F</span>
+            <span id="yd-front" class="fb-val front">—</span>
+          </div>
+          <div class="fb-cell">
+            <span class="fb-tag back-tag">B</span>
+            <span id="yd-back" class="fb-val back">—</span>
+          </div>
         </div>
-        <div class="fb-cell">
-          <span class="fb-tag">Back</span>
-          <span id="yd-back" class="fb-val back">—</span>
-        </div>
+        <div id="gps-chip" class="gps-line">Finding GPS…</div>
       </div>
-      <div id="gps-chip" class="gps-chip">GPS standby</div>
+
+      <div class="hero-actions">
+        <button type="button" id="jump-score-btn" class="hero-btn primary">Score</button>
+        <button type="button" id="quick-gps-btn" class="hero-btn">GPS ↻</button>
+      </div>
     </section>
 
-    <!-- Score Stepper & Quick Putts -->
-    <section class="score-card" aria-label="Hole score entry">
+    <!-- BELOW THE FOLD: Score Entry & Quick Putts -->
+    <section id="score-section" class="section-block" aria-label="Hole score entry">
+      <div class="section-head">
+        <span id="score-hole-tag">Hole 1 Score</span>
+        <span id="sub-line" class="course-mini">Tobacco Road</span>
+      </div>
+
       <div class="stepper">
         <button type="button" id="score-minus" class="step-btn" aria-label="Decrease score">−</button>
         <div class="score-display">
@@ -510,24 +617,26 @@
         <button type="button" id="score-plus" class="step-btn" aria-label="Increase score">+</button>
       </div>
 
-      <div class="putts-row">
-        <span class="putts-label">Putts</span>
-        <button type="button" data-putt="1" class="putt-btn">1</button>
-        <button type="button" data-putt="2" class="putt-btn active">2</button>
-        <button type="button" data-putt="3" class="putt-btn">3+</button>
+      <div class="putts-wrap">
+        <div class="putts-label">Putts</div>
+        <div class="putts-grid">
+          <button type="button" data-putt="1" class="putt-btn">1</button>
+          <button type="button" data-putt="2" class="putt-btn active">2</button>
+          <button type="button" data-putt="3" class="putt-btn">3+</button>
+        </div>
       </div>
 
-      <button type="button" id="save-next-btn" class="save-btn">Save &amp; Next</button>
+      <button type="button" id="save-next-btn" class="save-btn">Save &amp; Next ›</button>
+      <div id="round-summary" class="summary-strip"><strong>Thru 0</strong> · E</div>
     </section>
 
-    <!-- Bottom Status Pill -->
-    <footer class="footer-pill">
-      <span id="round-summary"><strong>Thru 0</strong> · E</span>
-      <div>
-        <button type="button" id="open-holes-btn" class="footer-link">Holes</button>
-        <button type="button" id="open-setup-btn" class="footer-link">⚙ Setup</button>
+    <!-- Secondary full-width controls -->
+    <section class="section-block" aria-label="Round controls">
+      <div class="stack-btns">
+        <button type="button" id="open-holes-btn" class="secondary-btn">Jump to Hole (1–18)</button>
+        <button type="button" id="open-setup-btn" class="secondary-btn">⚙ Setup &amp; Sync</button>
       </div>
-    </footer>
+    </section>
   </main>
 
   <!-- Setup & Hole Picker Drawer -->
@@ -535,7 +644,7 @@
     <div class="drawer-inner">
       <div class="drawer-head">
         <h2>Watch Setup</h2>
-        <button type="button" id="close-setup-btn" class="icon-btn sm" aria-label="Close setup">✕</button>
+        <button type="button" id="close-setup-btn" class="nav-btn" aria-label="Close setup">✕</button>
       </div>
 
       <div class="field">
@@ -588,7 +697,7 @@
       // Same project & group as index.html. Paste your public anon/publishable key below
       // (or enter it inside ⚙ Setup on your watch/phone). Never paste a secret/service_role key.
       const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
+      const SUPABASE_ANON_KEY = '';
       const SUPABASE_GROUP_SLUG = 'friday-links-nc';
 
       // Exact same localStorage keys used by index.html
@@ -791,7 +900,6 @@
 
       function getGreenTarget(course, holeNum) {
         const idx = holeNum - 1;
-        // Support optional per-hole GPS coordinates if saved in group_state
         if (course && Array.isArray(course.holesGps) && course.holesGps[idx] && course.holesGps[idx].pin) {
           const g = course.holesGps[idx];
           return {
@@ -814,7 +922,7 @@
 
       function startGps() {
         if (!navigator.geolocation) {
-          gpsError = 'No GPS on device';
+          gpsError = 'No GPS';
           render();
           return;
         }
@@ -833,7 +941,7 @@
             renderYardages();
           },
           (err) => {
-            gpsError = err && err.code === 1 ? 'GPS denied' : 'No GPS signal';
+            gpsError = err && err.code === 1 ? 'GPS denied' : 'No signal';
             renderYardages();
           },
           { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
@@ -902,7 +1010,6 @@
               state.activeRound.courseId = ls.course_id;
             }
             if (ls.tee) state.activeRound.tee = ls.tee;
-            // Merge remote logged holes without wiping unsynced local holes
             Object.keys(ls.holes).forEach(k => {
               if (!state.activeRound.holes[k] || !state.activeRound.holes[k].logged) {
                 state.activeRound.holes[k] = ls.holes[k];
@@ -978,10 +1085,8 @@
             front = target.front ? haversineYards(gpsPos, target.front) : Math.max(1, dCenter - 14);
             back = target.back ? haversineYards(gpsPos, target.back) : dCenter + 14;
             labelEl.textContent = target.exact ? 'GPS Green' : 'GPS Approx';
-            gpsEl.textContent = target.exact
-              ? `Live GPS ±${gpsPos.acc}m`
-              : `GPS ±${gpsPos.acc}m · Pin via phone`;
-            gpsEl.className = 'gps-chip ok';
+            gpsEl.textContent = `GPS ±${gpsPos.acc}m`;
+            gpsEl.className = 'gps-line ok';
           }
         }
 
@@ -989,16 +1094,16 @@
           center = meta.yards;
           front = Math.max(1, meta.yards - 14);
           back = meta.yards + 14;
-          labelEl.textContent = 'Hole Card';
+          labelEl.textContent = 'Card Yds';
           if (gpsError) {
-            gpsEl.textContent = gpsError + ' · Card yds';
-            gpsEl.className = 'gps-chip warn';
+            gpsEl.textContent = gpsError;
+            gpsEl.className = 'gps-line warn';
           } else if (gpsPos) {
-            gpsEl.textContent = 'Away from course · Card yds';
-            gpsEl.className = 'gps-chip warn';
+            gpsEl.textContent = 'Off-course · Card';
+            gpsEl.className = 'gps-line warn';
           } else {
-            gpsEl.textContent = 'Finding GPS… · Card yds';
-            gpsEl.className = 'gps-chip';
+            gpsEl.textContent = 'Finding GPS…';
+            gpsEl.className = 'gps-line';
           }
         }
 
@@ -1017,7 +1122,10 @@
 
         document.getElementById('hole-label').textContent = `H${num} · P${meta.par}`;
         const shortName = course.name.replace(/\s+Golf\s+(Club|Course|Links).*$/i, '');
-        document.getElementById('sub-line').textContent = `${shortName} · ${player.name.split(' ')[0]}`;
+        const subEl = document.getElementById('sub-line');
+        if (subEl) subEl.textContent = `${shortName} · ${player.name.split(' ')[0]}`;
+        const scoreTag = document.getElementById('score-hole-tag');
+        if (scoreTag) scoreTag.textContent = `Hole ${num} Score`;
 
         renderYardages();
 
@@ -1051,7 +1159,9 @@
         document.getElementById('round-summary').innerHTML = `<strong>Thru ${thru}</strong> · ${toParStr}`;
 
         // Save button label
-        document.getElementById('save-next-btn').textContent = num < 18 ? (h.logged ? 'Update & Next ›' : 'Save & Next ›') : (h.logged ? 'Update H18 ✓' : 'Save H18 ✓');
+        document.getElementById('save-next-btn').textContent = num < 18
+          ? (h.logged ? 'Update & Next ›' : 'Save & Next ›')
+          : (h.logged ? 'Update H18 ✓' : 'Save H18 ✓');
 
         // Hole grid in drawer
         const grid = document.getElementById('hole-grid');
@@ -1068,6 +1178,7 @@
               saveLocalState();
               closeDrawer();
               render();
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             });
             grid.appendChild(btn);
           }
@@ -1110,14 +1221,24 @@
 
       // ================= EVENT HANDLERS =================
       document.getElementById('prev-hole-btn').addEventListener('click', () => {
-        state.activeRound.currentHole = state.activeRound.currentHole > 1 ? state.activeRound.currentHole - 1 : 18;
+        state.activeRound.currentHole = state.activeRound.currentHole > 1 ? state.activeRound.currentHole - 1 : 1;
         saveLocalState();
         render();
       });
       document.getElementById('next-hole-btn').addEventListener('click', () => {
-        state.activeRound.currentHole = state.activeRound.currentHole < 18 ? state.activeRound.currentHole + 1 : 1;
+        state.activeRound.currentHole = state.activeRound.currentHole < 18 ? state.activeRound.currentHole + 1 : 18;
         saveLocalState();
         render();
+      });
+
+      document.getElementById('jump-score-btn').addEventListener('click', () => {
+        const el = document.getElementById('score-section');
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+
+      document.getElementById('quick-gps-btn').addEventListener('click', () => {
+        startGps();
+        showToast('Refreshing GPS…');
       });
 
       document.getElementById('score-minus').addEventListener('click', () => {
@@ -1152,9 +1273,14 @@
         if (num < 18) state.activeRound.currentHole = num + 1;
         saveLocalState();
         render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
 
         const synced = await pushLiveScore();
-        showToast(synced ? `H${num}: ${h.score} synced` : `H${num}: ${h.score} saved`, !synced);
+        if (num < 18) {
+          showToast(synced ? `H${num} saved → H${num + 1}` : `H${num} saved (local) → H${num + 1}`, !synced);
+        } else {
+          showToast(synced ? `H18 saved & synced ✓` : `H18 saved locally ✓`, !synced);
+        }
       });
 
       document.getElementById('open-setup-btn').addEventListener('click', openDrawer);
