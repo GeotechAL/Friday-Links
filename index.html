@@ -240,13 +240,27 @@
 
   <!-- Toast Container -->
   <div id="toast-root" class="fixed top-20 right-4 z-[60] flex flex-col gap-2 pointer-events-none max-w-xs w-full"></div>
-const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
+
   <script>
     (function () {
       'use strict';
 
       const STORAGE_KEY = 'friday_links_v3_live';
+      const MY_PLAYER_KEY = 'friday_links_my_player_id_v1';
+      function getClaimedPlayerId() {
+        try { return String(localStorage.getItem(MY_PLAYER_KEY) || '').trim(); } catch (_) { return ''; }
+      }
+      function setClaimedPlayerId(pid) {
+        const clean = String(pid || '').trim();
+        try {
+          if (clean) localStorage.setItem(MY_PLAYER_KEY, clean);
+          else localStorage.removeItem(MY_PLAYER_KEY);
+        } catch (_) {}
+        if (clean && typeof state !== 'undefined' && state) {
+          state.currentPlayerId = clean;
+          state.scoreFilterPlayerId = clean;
+        }
+      }
       // ================= GITHUB PAGES + SUPABASE CONFIG =================
       // Optional: Paste your Supabase Project URL & anon key below (or enter them
       // inside the app via the top-right Sync badge / Group Sync modal).
@@ -718,7 +732,10 @@ const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
                   }
                 }
               });
-              if (!parsed.players.some(p => p && p.id === parsed.currentPlayerId)) {
+              const _claimed = getClaimedPlayerId();
+              if (_claimed && parsed.players.some(p => p && p.id === _claimed)) {
+                parsed.currentPlayerId = _claimed;
+              } else if (!parsed.players.some(p => p && p.id === parsed.currentPlayerId)) {
                 parsed.currentPlayerId = parsed.players[0].id;
               }
               SEED_COURSES.forEach(sc => {
@@ -836,8 +853,15 @@ const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
           if (!Array.isArray(state.players) || state.players.length === 0) {
             state.players = createSeedState().players;
           }
-          if (!state.players.some(p => p && p.id === state.currentPlayerId)) {
+          const _claimedOnPull = getClaimedPlayerId();
+          if (_claimedOnPull && state.players.some(p => p && p.id === _claimedOnPull)) {
+            state.currentPlayerId = _claimedOnPull;
+          } else if (!state.players.some(p => p && p.id === state.currentPlayerId)) {
             state.currentPlayerId = state.players[0].id;
+          }
+          // If welcome overlay is open on a new device, refresh its roster list live
+          if (document.getElementById('welcome-setup-overlay') && typeof refreshWelcomeRoster === 'function') {
+            refreshWelcomeRoster();
           }
           if (Array.isArray(state.outings) && state.outings.length && !state.outings.some(o => o.id === state.selectedOutingId)) {
             state.selectedOutingId = state.outings[0].id;
@@ -1775,8 +1799,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
         `, (body) => {
           body.querySelectorAll('[data-switch-player]').forEach(btn => {
             btn.addEventListener('click', () => {
-              state.currentPlayerId = btn.dataset.switchPlayer;
-              state.scoreFilterPlayerId = btn.dataset.switchPlayer;
+              setClaimedPlayerId(btn.dataset.switchPlayer);
               saveState();
               closeModal();
               renderAll();
@@ -7106,14 +7129,15 @@ const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <!-- Profile Editor -->
             <section class="lg:col-span-5 card-club rounded-2xl p-5 space-y-4">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-3.5">
-                  <span class="w-14 h-14 rounded-full flex items-center justify-center text-lg font-bold text-white shadow ring-4 ring-gold-100" style="background:${me.color}">${escapeHtml(me.initials)}</span>
-                  <div>
-                    <h3 class="font-serif text-xl font-bold text-fairway-800">${escapeHtml(me.name)}</h3>
-                    <p class="text-xs text-stone-500">${myIdx} Handicap Index · ${escapeHtml(me.homeClub)}</p>
+              <div class="flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <span class="w-14 h-14 rounded-full flex items-center justify-center text-lg font-bold text-white shadow ring-4 ring-gold-100 shrink-0" style="background:${me.color}">${escapeHtml(me.initials)}</span>
+                  <div class="min-w-0">
+                    <h3 class="font-serif text-xl font-bold text-fairway-800 truncate">${escapeHtml(me.name)}</h3>
+                    <p class="text-xs text-stone-500 truncate">${myIdx} Handicap Index · ${escapeHtml(me.homeClub)}</p>
                   </div>
                 </div>
+                <button type="button" id="profile-switch-welcome-btn" class="px-3 py-2 rounded-xl border border-fairway-300 bg-fairway-50 hover:bg-fairway-100 text-fairway-800 text-xs font-bold whitespace-nowrap shrink-0 transition">Not you? Switch / Create</button>
               </div>
 
               <form id="profile-edit-form" class="space-y-3 pt-2 border-t border-cream-200">
@@ -7272,6 +7296,8 @@ const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
           </div>
         `;
 
+        const _profSwitchBtn = container.querySelector('#profile-switch-welcome-btn');
+        if (_profSwitchBtn) _profSwitchBtn.addEventListener('click', () => openFirstTimeWelcomeOverlay(true));
         container.querySelector('#profile-edit-form').addEventListener('submit', (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
@@ -8674,10 +8700,204 @@ const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
       document.getElementById('header-api-btn').addEventListener('click', openApiSettingsModal);
       document.getElementById('sidebar-api-btn').addEventListener('click', openApiSettingsModal);
 
+      let welcomeRosterRefresher = null;
+      function refreshWelcomeRoster() {
+        if (typeof welcomeRosterRefresher === 'function') welcomeRosterRefresher();
+      }
+
+      function openFirstTimeWelcomeOverlay(skipCodeGate) {
+        const existing = document.getElementById('welcome-setup-overlay');
+        if (existing) existing.remove();
+
+        const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        let codeUnlocked = !!skipCodeGate;
+        let showCreateForm = false;
+
+        const overlay = document.createElement('div');
+        overlay.id = 'welcome-setup-overlay';
+        overlay.className = 'fixed inset-0 z-[100] bg-fairway-900/95 backdrop-blur-sm overflow-y-auto flex items-start sm:items-center justify-center p-4';
+        document.body.appendChild(overlay);
+
+        function renderOverlay() {
+          if (!codeUnlocked) {
+            overlay.innerHTML = `
+              <div class="w-full max-w-md rounded-3xl bg-cream-50 border-2 border-gold-400/70 shadow-2xl p-6 sm:p-7 space-y-5 my-auto">
+                <div class="text-center space-y-2">
+                  <div class="w-14 h-14 mx-auto rounded-2xl bg-fairway-800 text-gold-300 flex items-center justify-center text-2xl shadow-md">⛳</div>
+                  <h1 class="font-serif text-2xl sm:text-3xl font-bold text-fairway-900">Welcome to Friday Links</h1>
+                  <p class="text-sm text-stone-600">Enter the group code once on this phone to pick or create your own golfer profile.</p>
+                </div>
+                <form id="wel-code-form" class="space-y-3">
+                  <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1">Group Code</label>
+                    <input id="wel-code-input" type="text" autocomplete="off" placeholder="e.g. Par 4" class="w-full min-h-[48px] px-4 py-3 rounded-xl border-2 border-cream-300 focus:border-fairway-600 focus:outline-none bg-white text-base font-bold text-fairway-900 text-center tracking-wider" />
+                  </div>
+                  <div id="wel-code-err" class="hidden text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-center">
+                    Wrong code — ask Andrew or a Starter for the code.
+                  </div>
+                  <button type="submit" class="w-full min-h-[50px] rounded-xl bg-fairway-800 hover:bg-fairway-700 text-gold-200 text-sm font-extrabold shadow-md transition">Continue</button>
+                </form>
+                <div class="text-center">
+                  <button type="button" id="wel-skip-code-btn" class="text-xs font-semibold text-stone-500 hover:text-fairway-800 underline">Already know your name? Skip code</button>
+                </div>
+              </div>
+            `;
+            const form = overlay.querySelector('#wel-code-form');
+            const inp = overlay.querySelector('#wel-code-input');
+            const err = overlay.querySelector('#wel-code-err');
+            if (form) form.addEventListener('submit', (e) => {
+              e.preventDefault();
+              const entered = normCode(inp ? inp.value : '');
+              const valid = entered === 'PAR4' || (state.groupInviteCode && entered === normCode(state.groupInviteCode));
+              if (valid) {
+                codeUnlocked = true;
+                renderOverlay();
+              } else {
+                if (err) err.classList.remove('hidden');
+                if (inp) inp.focus();
+              }
+            });
+            const skipBtn = overlay.querySelector('#wel-skip-code-btn');
+            if (skipBtn) skipBtn.addEventListener('click', () => { codeUnlocked = true; renderOverlay(); });
+            if (inp) setTimeout(() => inp.focus(), 50);
+            return;
+          }
+
+          const playersListHtml = (state.players || []).map(p => {
+            const meta = getRoleMeta(p);
+            return `
+              <button type="button" data-wel-claim="${escapeHtml(p.id)}" class="w-full min-h-[52px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl border-2 border-cream-200 bg-white hover:border-fairway-600 hover:bg-fairway-50/60 transition text-left">
+                <span class="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white shrink-0" style="background:${p.color || '#1c523b'}">${escapeHtml(p.initials || '?')}</span>
+                <span class="flex-1 min-w-0">
+                  <span class="block text-sm font-bold text-fairway-900 truncate">${escapeHtml(p.name)}</span>
+                  <span class="block text-[11px] text-stone-500 truncate">${escapeHtml(meta.label)}</span>
+                </span>
+                <span class="text-xs font-bold text-fairway-700 whitespace-nowrap shrink-0">That's Me →</span>
+              </button>
+            `;
+          }).join('');
+
+          overlay.innerHTML = `
+            <div class="w-full max-w-md rounded-3xl bg-cream-50 border-2 border-gold-400/70 shadow-2xl p-6 space-y-5 my-4">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h1 class="font-serif text-2xl font-bold text-fairway-900">Who's Using This Phone?</h1>
+                  <p class="text-xs text-stone-600 mt-0.5">Saved only on this device — won't change anyone else's phone.</p>
+                </div>
+                ${skipCodeGate ? `<button type="button" id="wel-close-btn" class="w-9 h-9 rounded-full bg-cream-200 hover:bg-cream-300 text-stone-700 font-bold text-lg leading-none shrink-0" title="Close">×</button>` : ''}
+              </div>
+
+              <!-- Path 1: Create My Profile -->
+              <div class="rounded-2xl border-2 border-fairway-700 bg-white p-4 space-y-3">
+                <button type="button" id="wel-toggle-create" class="w-full min-h-[48px] rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-sm font-extrabold shadow-sm transition flex items-center justify-center gap-2">
+                  <span>✨ Create My Profile</span>
+                </button>
+                ${showCreateForm ? `
+                  <form id="wel-create-form" class="space-y-2.5 pt-2 border-t border-cream-200">
+                    <div>
+                      <label class="block text-[11px] font-bold text-stone-600 mb-0.5">Full Name *</label>
+                      <input id="wel-name" type="text" required placeholder="e.g. Sarah Lindeman" class="w-full min-h-[46px] px-3 py-2 rounded-xl border border-cream-300 bg-cream-50/40 text-sm font-semibold" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <div>
+                        <label class="block text-[11px] font-bold text-stone-600 mb-0.5">Nickname (optional)</label>
+                        <input id="wel-nick" type="text" placeholder="e.g. Sarah" class="w-full min-h-[44px] px-3 py-2 rounded-xl border border-cream-300 bg-cream-50/40 text-sm" />
+                      </div>
+                      <div>
+                        <label class="block text-[11px] font-bold text-stone-600 mb-0.5">Handicap (optional)</label>
+                        <input id="wel-idx" type="number" step="0.1" min="0" max="54" placeholder="18.0" class="w-full min-h-[44px] px-3 py-2 rounded-xl border border-cream-300 bg-cream-50/40 text-sm tabular-nums" />
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-stone-600 mb-0.5">Mobile Phone (optional)</label>
+                      <input id="wel-phone" type="tel" placeholder="(910) 555-0123" class="w-full min-h-[44px] px-3 py-2 rounded-xl border border-cream-300 bg-cream-50/40 text-sm" />
+                    </div>
+                    <button type="submit" class="w-full min-h-[48px] rounded-xl bg-fairway-800 hover:bg-fairway-700 text-white text-sm font-extrabold transition">Join Friday Links</button>
+                  </form>
+                ` : `<p class="text-[11px] text-stone-500 text-center">New to the group? Create your own T2 · Member locker in 10 seconds.</p>`}
+              </div>
+
+              <!-- Path 2: I'm Already on the Roster -->
+              <div class="space-y-2">
+                <div class="text-xs font-extrabold uppercase tracking-wider text-stone-500">I'm Already on the Roster</div>
+                <div id="wel-roster-list" class="space-y-2 max-h-[260px] overflow-y-auto scroll-clean pr-0.5">${playersListHtml}</div>
+              </div>
+            </div>
+          `;
+
+          const closeBtn = overlay.querySelector('#wel-close-btn');
+          if (closeBtn) closeBtn.addEventListener('click', () => { welcomeRosterRefresher = null; overlay.remove(); });
+
+          const togBtn = overlay.querySelector('#wel-toggle-create');
+          if (togBtn) togBtn.addEventListener('click', () => { showCreateForm = !showCreateForm; renderOverlay(); });
+
+          const createForm = overlay.querySelector('#wel-create-form');
+          if (createForm) {
+            createForm.addEventListener('submit', async (e) => {
+              e.preventDefault();
+              const fullName = String((overlay.querySelector('#wel-name') || {}).value || '').trim();
+              if (!fullName) { showToast('Please enter your name.', 'gold'); return; }
+              const nickRaw = String((overlay.querySelector('#wel-nick') || {}).value || '').trim();
+              const nickname = nickRaw || fullName.split(/\s+/)[0];
+              const phone = String((overlay.querySelector('#wel-phone') || {}).value || '').trim();
+              const idxRaw = String((overlay.querySelector('#wel-idx') || {}).value || '').trim();
+              const startIndex = idxRaw !== '' && !isNaN(Number(idxRaw)) ? Math.max(0, Math.min(54, Number(idxRaw))) : 18.0;
+              const initials = fullName.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || 'FL';
+              const palette = ['#1c523b', '#2d6e52', '#876829', '#1e4e79', '#6b3fa0', '#9a3412', '#0f766e'];
+              const color = palette[(state.players || []).length % palette.length];
+              const newId = 'p-' + Date.now();
+              const newPlayer = {
+                id: newId,
+                name: fullName,
+                nickname,
+                initials,
+                phone,
+                homeClub: 'Carolinas Golf Group',
+                startIndex,
+                color,
+                role: 'member',
+                bag: (typeof createDefaultBag === 'function') ? createDefaultBag() : []
+              };
+              state.players.push(newPlayer);
+              setClaimedPlayerId(newId);
+              saveState();
+              welcomeRosterRefresher = null;
+              overlay.remove();
+              renderAll();
+              showToast(`Welcome, ${nickname}! Your profile is ready.`);
+              if (typeof pushGroupStateNow === 'function') {
+                try { await pushGroupStateNow(false); } catch (_) {}
+              }
+            });
+          }
+
+          overlay.querySelectorAll('[data-wel-claim]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const pid = btn.dataset.welClaim;
+              const p = getPlayer(pid);
+              setClaimedPlayerId(pid);
+              saveState();
+              welcomeRosterRefresher = null;
+              overlay.remove();
+              renderAll();
+              if (p) showToast(`Signed in as ${p.nickname || p.name}!`);
+            });
+          });
+        }
+
+        welcomeRosterRefresher = () => {
+          if (codeUnlocked && !showCreateForm) renderOverlay();
+        };
+        renderOverlay();
+      }
+
       // Initial boot with graceful recovery guard
       try {
         renderAll();
         initSupabaseSync();
+        if (!getClaimedPlayerId()) {
+          openFirstTimeWelcomeOverlay(false);
+        }
       } catch (bootErr) {
         console.error('Friday Links boot error:', bootErr);
         const main = document.getElementById('app-main');
