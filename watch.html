@@ -697,7 +697,7 @@
       // Same project & group as index.html. Paste your public anon/publishable key below
       // (or enter it inside ⚙ Setup on your watch/phone). Never paste a secret/service_role key.
       const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
+      const SUPABASE_ANON_KEY = '';
       const SUPABASE_GROUP_SLUG = 'friday-links-nc';
 
       // Exact same localStorage keys used by index.html
@@ -735,6 +735,10 @@
       };
 
       let supaClient = null;
+      let supaChannel = null;
+      let pollTimer = null;
+      let lastAppliedRemoteTs = 0;
+      let lastLocalPushTs = 0;
       let syncStatus = 'local'; // local | syncing | live | offline | error
       let syncNote = 'Saved locally in this browser.';
       let watchId = null;
@@ -852,6 +856,13 @@
         return state.players.find(p => p.id === state.activePlayerId) || state.players[0] || { id: 'p-default', name: 'Player' };
       }
 
+      function getRoundBounds() {
+        const rt = (state.activeRound && state.activeRound.roundType) || '18';
+        if (rt === 'front9') return { start: 1, end: 9 };
+        if (rt === 'back9') return { start: 10, end: 18 };
+        return { start: 1, end: 18 };
+      }
+
       function getHoleMeta(course, num) {
         const idx = Math.max(0, Math.min(17, num - 1));
         const par = (course.holesPar && Number(course.holesPar[idx])) || 4;
@@ -948,8 +959,94 @@
         );
       }
 
-      // ================= SUPABASE SYNC =================
+      // ================= SUPABASE SYNC (2-WAY PER PLAYER) =================
+      function applyRemoteWatchLiveRow(ls, notify) {
+        if (!ls || !ls.player_id || ls.player_id !== state.activePlayerId) return false;
+        const rowTs = Date.parse(ls.updated_at || '') || 0;
+        if (rowTs > 0 && rowTs <= lastAppliedRemoteTs) return false;
+        if (lastLocalPushTs > 0 && rowTs > 0 && rowTs < lastLocalPushTs - 500) return false;
+        lastAppliedRemoteTs = Math.max(lastAppliedRemoteTs, rowTs);
+
+        let courseChanged = false;
+        let holeChanged = false;
+        let endedNow = false;
+
+        if (ls.started === false) {
+          if (state.activeRound.started) endedNow = true;
+          state.activeRound.started = false;
+        } else if (ls.started === true) {
+          state.activeRound.started = true;
+          if (ls.course_id && state.courses.some(c => c.id === ls.course_id) && state.activeRound.courseId !== ls.course_id) {
+            state.activeRound.courseId = ls.course_id;
+            courseChanged = true;
+          }
+          if (ls.tee) state.activeRound.tee = ls.tee;
+          if (ls.round_type) state.activeRound.roundType = ls.round_type;
+          if (ls.holes && typeof ls.holes === 'object') {
+            if (!state.activeRound.holes) state.activeRound.holes = {};
+            Object.keys(ls.holes).forEach(k => {
+              const rh = ls.holes[k];
+              if (!rh || typeof rh !== 'object') return;
+              const lh = state.activeRound.holes[k];
+              const rht = Date.parse(rh.updatedAt || '') || rowTs;
+              const lht = lh ? (Date.parse(lh.updatedAt || '') || 0) : 0;
+              if (!lh || !lh.logged || (rh.logged && rht >= lht)) {
+                state.activeRound.holes[k] = Object.assign({}, lh || {}, rh);
+              }
+            });
+          }
+          const b = getRoundBounds();
+          const remoteHole = Math.max(b.start, Math.min(b.end, Number(ls.current_hole) || state.activeRound.currentHole || b.start));
+          if (remoteHole !== Number(state.activeRound.currentHole || b.start)) {
+            state.activeRound.currentHole = remoteHole;
+            holeChanged = true;
+          }
+        }
+
+        if (courseChanged || holeChanged || endedNow) {
+          saveLocalState();
+          render();
+          if (notify) {
+            if (courseChanged) {
+              const sn = getCourse().name.replace(/\s+Golf\s+(Club|Course|Links).*$/i, '');
+              showToast(`${sn} · H${state.activeRound.currentHole}`);
+            } else if (holeChanged) {
+              showToast(`Synced → H${state.activeRound.currentHole}`);
+            } else if (endedNow) {
+              showToast('Round ended on phone', true);
+            }
+          }
+          return true;
+        }
+        return false;
+      }
+
+      async function pollMyLiveScore() {
+        const cfg = getSupabaseConfig();
+        if (!supaClient || !cfg.enabled) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+        try {
+          const me = getPlayer();
+          const { data: ls, error } = await supaClient
+            .from('live_scores')
+            .select('*')
+            .eq('group_slug', cfg.groupSlug)
+            .eq('player_id', me.id)
+            .maybeSingle();
+          if (!error && ls) {
+            applyRemoteWatchLiveRow(ls, true);
+            setSyncUI('live', 'Synced · ' + cfg.groupSlug);
+          }
+        } catch (_) {}
+      }
+
       function initSupabase() {
+        if (supaChannel && supaClient) {
+          try { supaClient.removeChannel(supaChannel); } catch (_) {}
+        }
+        supaChannel = null;
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
         supaClient = null;
         const cfg = getSupabaseConfig();
         if (!cfg.url || !cfg.anonKey) {
@@ -963,6 +1060,24 @@
         try {
           supaClient = window.supabase.createClient(cfg.url, cfg.anonKey);
           pullFromCloud();
+          supaChannel = supaClient
+            .channel(`fl-watch-${cfg.groupSlug}-${state.activePlayerId}`)
+            .on('postgres_changes', {
+              event: '*',
+              schema: 'public',
+              table: 'live_scores',
+              filter: `group_slug=eq.${cfg.groupSlug}`
+            }, (payload) => {
+              const row = payload && payload.new;
+              if (row && row.player_id === state.activePlayerId) {
+                applyRemoteWatchLiveRow(row, true);
+                setSyncUI('live', 'Live · ' + cfg.groupSlug);
+              }
+            })
+            .subscribe((status) => {
+              if (status === 'SUBSCRIBED') setSyncUI('live', 'Live · ' + cfg.groupSlug);
+            });
+          pollTimer = setInterval(pollMyLiveScore, 8000);
         } catch (err) {
           setSyncUI('error', err && err.message ? err.message : 'Init failed');
         }
@@ -1005,16 +1120,8 @@
             .eq('group_slug', cfg.groupSlug)
             .eq('player_id', me.id)
             .maybeSingle();
-          if (!lsErr && ls && ls.holes && typeof ls.holes === 'object') {
-            if (ls.course_id && state.courses.some(c => c.id === ls.course_id)) {
-              state.activeRound.courseId = ls.course_id;
-            }
-            if (ls.tee) state.activeRound.tee = ls.tee;
-            Object.keys(ls.holes).forEach(k => {
-              if (!state.activeRound.holes[k] || !state.activeRound.holes[k].logged) {
-                state.activeRound.holes[k] = ls.holes[k];
-              }
-            });
+          if (!lsErr && ls) {
+            applyRemoteWatchLiveRow(ls, false);
           }
 
           saveLocalState();
@@ -1040,6 +1147,8 @@
           const me = getPlayer();
           const course = getCourse();
           const ar = state.activeRound;
+          const nowIso = new Date().toISOString();
+          lastLocalPushTs = Date.now();
           const { error } = await supaClient.from('live_scores').upsert({
             group_slug: cfg.groupSlug,
             player_id: me.id,
@@ -1047,13 +1156,14 @@
             course_id: course ? course.id : '',
             course_name: course ? course.name : '',
             tee: ar.tee || (course && course.tees && course.tees[0] ? course.tees[0].name : ''),
-            started: true,
+            started: ar.started !== false,
             round_type: ar.roundType || '18',
             current_hole: Number(ar.currentHole) || 1,
             holes: ar.holes || {},
-            updated_at: new Date().toISOString()
+            updated_at: nowIso
           }, { onConflict: 'group_slug,player_id' });
           if (error) throw error;
+          lastAppliedRemoteTs = Math.max(lastAppliedRemoteTs, Date.parse(nowIso) || 0);
           setSyncUI('live', 'Synced · ' + cfg.groupSlug);
           return true;
         } catch (err) {
@@ -1123,7 +1233,9 @@
         document.getElementById('hole-label').textContent = `H${num} · P${meta.par}`;
         const shortName = course.name.replace(/\s+Golf\s+(Club|Course|Links).*$/i, '');
         const subEl = document.getElementById('sub-line');
-        if (subEl) subEl.textContent = `${shortName} · ${player.name.split(' ')[0]}`;
+        const _wNick = (player && typeof player.nickname === 'string') ? player.nickname.trim() : '';
+        const _wTag = _wNick ? `“${_wNick}”` : player.name.split(' ')[0];
+        if (subEl) subEl.textContent = `${shortName} · ${_wTag}`;
         const scoreTag = document.getElementById('score-hole-tag');
         if (scoreTag) scoreTag.textContent = `Hole ${num} Score`;
 
@@ -1159,9 +1271,14 @@
         document.getElementById('round-summary').innerHTML = `<strong>Thru ${thru}</strong> · ${toParStr}`;
 
         // Save button label
-        document.getElementById('save-next-btn').textContent = num < 18
+        const _rb = getRoundBounds();
+        document.getElementById('save-next-btn').textContent = num < _rb.end
           ? (h.logged ? 'Update & Next ›' : 'Save & Next ›')
-          : (h.logged ? 'Update H18 ✓' : 'Save H18 ✓');
+          : (h.logged ? `Update H${_rb.end} ✓` : `Save H${_rb.end} ✓`);
+        if (state.activeRound.started === false) {
+          const gEl = document.getElementById('gps-chip');
+          if (gEl) { gEl.textContent = 'Round ended · Start on phone'; gEl.className = 'gps-line warn'; }
+        }
 
         // Hole grid in drawer
         const grid = document.getElementById('hole-grid');
@@ -1192,9 +1309,13 @@
         ).join('');
 
         const playerSel = document.getElementById('cfg-player');
-        playerSel.innerHTML = state.players.map(p =>
-          `<option value="${escapeAttr(p.id)}" ${p.id === state.activePlayerId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
-        ).join('');
+        playerSel.innerHTML = state.players.map(p => {
+          const nick = (p && typeof p.nickname === 'string') ? p.nickname.trim() : '';
+          const label = nick && nick.toLowerCase() !== String(p.name || '').trim().toLowerCase()
+            ? `${p.name} (“${nick}”)`
+            : p.name;
+          return `<option value="${escapeAttr(p.id)}" ${p.id === state.activePlayerId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+        }).join('');
 
         const cfg = getSupabaseConfig();
         document.getElementById('cfg-url').value = cfg.url;
@@ -1221,12 +1342,14 @@
 
       // ================= EVENT HANDLERS =================
       document.getElementById('prev-hole-btn').addEventListener('click', () => {
-        state.activeRound.currentHole = state.activeRound.currentHole > 1 ? state.activeRound.currentHole - 1 : 1;
+        const b = getRoundBounds();
+        state.activeRound.currentHole = state.activeRound.currentHole > b.start ? state.activeRound.currentHole - 1 : b.start;
         saveLocalState();
         render();
       });
       document.getElementById('next-hole-btn').addEventListener('click', () => {
-        state.activeRound.currentHole = state.activeRound.currentHole < 18 ? state.activeRound.currentHole + 1 : 18;
+        const b = getRoundBounds();
+        state.activeRound.currentHole = state.activeRound.currentHole < b.end ? state.activeRound.currentHole + 1 : b.end;
         saveLocalState();
         render();
       });
@@ -1269,17 +1392,19 @@
         h.yards = meta.yards;
         h.gir = (Number(h.score) - Number(h.putts)) <= (meta.par - 2);
         h.logged = true;
-
-        if (num < 18) state.activeRound.currentHole = num + 1;
+        h.updatedAt = new Date().toISOString();
+        const b = getRoundBounds();
+        const isFinal = num >= b.end;
+        if (!isFinal) state.activeRound.currentHole = num + 1;
         saveLocalState();
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
 
         const synced = await pushLiveScore();
-        if (num < 18) {
+        if (!isFinal) {
           showToast(synced ? `H${num} saved → H${num + 1}` : `H${num} saved (local) → H${num + 1}`, !synced);
         } else {
-          showToast(synced ? `H18 saved & synced ✓` : `H18 saved locally ✓`, !synced);
+          showToast(synced ? `H${num} saved & synced ✓` : `H${num} saved locally ✓`, !synced);
         }
       });
 
@@ -1317,6 +1442,9 @@
 
       window.addEventListener('online', () => {
         if (supaClient) pullFromCloud();
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && supaClient) pollMyLiveScore();
       });
       window.addEventListener('offline', () => {
         setSyncUI('offline', 'Offline — saved locally.');

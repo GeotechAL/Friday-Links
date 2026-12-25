@@ -368,8 +368,8 @@
       // Optional: Paste your Supabase Project URL & anon key below (or enter them
       // inside the app via the top-right Sync badge / Group Sync modal).
       // Leave blank for localStorage-only offline mode.
-     const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
+      const SUPABASE_URL = '';
+      const SUPABASE_ANON_KEY = '';
       const SUPABASE_GROUP_SLUG = 'friday-links-nc';
       const SUPABASE_CFG_KEY = 'friday_links_supabase_cfg_v1';
 
@@ -895,6 +895,17 @@
       let supaPushStateTimer = null;
       let supaPushLiveTimer = null;
       let supaApplyingRemote = false;
+      let supaInitialPullDone = false;
+      let supaLastRemotePlayers = 0;
+      let supaLastRemoteOutings = 0;
+      let supaLastLiveTs = 0;
+      let supaLastLocalLiveTs = 0;
+      let supaLivePollTimer = null;
+
+      function isValidSupabaseUrl(u) {
+        const s = String(u || '').trim();
+        return /^https:\/\/[a-z0-9-]+\.supabase\.co(\/?|$)/i.test(s);
+      }
 
       function getSupabaseConfig() {
         let saved = {};
@@ -902,8 +913,12 @@
           const raw = storageGet(SUPABASE_CFG_KEY);
           if (raw) saved = JSON.parse(raw) || {};
         } catch (err) {}
-        const url = String(saved.url || SUPABASE_URL || '').trim().replace(/\/+$/, '');
-        const anonKey = String(saved.anonKey || SUPABASE_ANON_KEY || '').trim();
+        const savedUrl = String(saved.url || '').trim().replace(/\/+$/, '');
+        const codeUrl = String(SUPABASE_URL || '').trim().replace(/\/+$/, '');
+        const url = isValidSupabaseUrl(savedUrl) ? savedUrl : (isValidSupabaseUrl(codeUrl) ? codeUrl : (savedUrl || codeUrl));
+        const savedKey = String(saved.anonKey || '').trim();
+        const codeKey = String(SUPABASE_ANON_KEY || '').trim();
+        const anonKey = (isValidSupabaseUrl(savedUrl) && savedKey) ? savedKey : (codeKey || savedKey);
         const groupSlug = String(saved.groupSlug || SUPABASE_GROUP_SLUG || 'friday-links-nc').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-') || 'friday-links-nc';
         return { url, anonKey, groupSlug, enabled: !!(url && anonKey && window.supabase && typeof window.supabase.createClient === 'function') };
       }
@@ -986,6 +1001,65 @@
         return true;
       }
 
+      function applyRemoteLiveRoundToPhone(row) {
+        if (!row || !row.player_id) return false;
+        const me = getCurrentPlayer();
+        if (!me || row.player_id !== me.id) return false; // strict per-player sync
+        const rowTs = Date.parse(row.updated_at || '') || 0;
+        if (rowTs > 0 && rowTs <= supaLastLiveTs) return false;
+        if (supaLastLocalLiveTs > 0 && rowTs > 0 && rowTs < supaLastLocalLiveTs - 500) return false;
+        supaLastLiveTs = Math.max(supaLastLiveTs, rowTs);
+
+        if (!state.activeRound || typeof state.activeRound !== 'object') {
+          state.activeRound = { started: false, courseId: 'tobacco-road', tee: 'Disc', currentHole: 1, roundType: '18', holes: {} };
+        }
+        let changed = false;
+        let holeChanged = false;
+        if (row.started) {
+          if (!state.activeRound.started) { state.activeRound.started = true; changed = true; }
+          if (row.course_id && state.courses.some(c => c.id === row.course_id) && state.activeRound.courseId !== row.course_id) {
+            state.activeRound.courseId = row.course_id;
+            changed = true;
+          }
+          if (row.tee && state.activeRound.tee !== row.tee) {
+            state.activeRound.tee = row.tee;
+            changed = true;
+          }
+          if (row.round_type && state.activeRound.roundType !== row.round_type) {
+            state.activeRound.roundType = row.round_type;
+            changed = true;
+          }
+          if (row.holes && typeof row.holes === 'object') {
+            if (!state.activeRound.holes) state.activeRound.holes = {};
+            Object.keys(row.holes).forEach(k => {
+              const rh = row.holes[k];
+              if (!rh || typeof rh !== 'object') return;
+              const lh = state.activeRound.holes[k];
+              const rht = Date.parse(rh.updatedAt || '') || rowTs;
+              const lht = lh ? (Date.parse(lh.updatedAt || '') || 0) : 0;
+              if (!lh || !lh.logged || (rh.logged && rht >= lht)) {
+                state.activeRound.holes[k] = Object.assign({}, lh || {}, rh);
+                changed = true;
+              }
+            });
+          }
+          const bounds = getRoundHoleBounds(state.activeRound);
+          const remoteHole = Math.max(bounds.start, Math.min(bounds.end, Number(row.current_hole) || state.activeRound.currentHole || 1));
+          if (remoteHole !== Number(state.activeRound.currentHole || 1)) {
+            state.activeRound.currentHole = remoteHole;
+            holeChanged = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          saveState({ skipCloud: true });
+          if (holeChanged && typeof showToast === 'function') {
+            showToast(`Synced from Watch: Hole ${state.activeRound.currentHole}`);
+          }
+        }
+        return changed;
+      }
+
       async function pullCloudState(showMsg) {
         const cfg = getSupabaseConfig();
         if (!supaClient || !cfg.enabled) return false;
@@ -1003,11 +1077,21 @@
           if (lsRes.error) throw lsRes.error;
 
           if (gsRes.data && gsRes.data.state) {
-            applySharedSnapshot(gsRes.data.state);
+            const remState = gsRes.data.state;
+            if (Array.isArray(remState.players)) supaLastRemotePlayers = remState.players.length;
+            if (Array.isArray(remState.outings)) supaLastRemoteOutings = remState.outings.length;
+            applySharedSnapshot(remState);
           }
+          supaInitialPullDone = true;
           const nextRemote = {};
+          const _meNow = getCurrentPlayer();
           (lsRes.data || []).forEach(row => {
-            if (row && row.player_id) nextRemote[row.player_id] = row;
+            if (row && row.player_id) {
+              nextRemote[row.player_id] = row;
+              if (_meNow && row.player_id === _meNow.id && row.started) {
+                applyRemoteLiveRoundToPhone(row);
+              }
+            }
           });
           remoteLiveScores = nextRemote;
           setSyncStatus('live', `Synced · ${cfg.groupSlug}`);
@@ -1025,6 +1109,16 @@
       async function pushGroupStateNow(showMsg) {
         const cfg = getSupabaseConfig();
         if (!supaClient || !cfg.enabled || supaApplyingRemote) return false;
+        if (!supaInitialPullDone) {
+          if (showMsg) showToast('Still pulling latest cloud data — try again in a second.', 'gold');
+          return false;
+        }
+        const curPlayers = Array.isArray(state.players) ? state.players.length : 0;
+        const curOutings = Array.isArray(state.outings) ? state.outings.length : 0;
+        if (curPlayers <= 1 && curOutings === 0 && (supaLastRemotePlayers > 1 || supaLastRemoteOutings > 0)) {
+          if (showMsg) showToast('Blocked empty starter state from overwriting cloud group data.', 'error');
+          return false;
+        }
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           setSyncStatus('offline', 'Changes saved locally — will sync when back online');
           return false;
@@ -1058,6 +1152,8 @@
           const me = getCurrentPlayer();
           const ar = state.activeRound || {};
           const course = getCourse(ar.courseId || (state.caddy && state.caddy.courseId));
+          const nowIso = new Date().toISOString();
+          supaLastLocalLiveTs = Date.now();
           const { error } = await supaClient.from('live_scores').upsert({
             group_slug: cfg.groupSlug,
             player_id: me.id,
@@ -1069,9 +1165,10 @@
             round_type: ar.roundType || '18',
             current_hole: Number(ar.currentHole) || 1,
             holes: ar.holes || {},
-            updated_at: new Date().toISOString()
+            updated_at: nowIso
           }, { onConflict: 'group_slug,player_id' });
           if (error) throw error;
+          supaLastLiveTs = Math.max(supaLastLiveTs, Date.parse(nowIso) || 0);
           return true;
         } catch (err) {
           return false;
@@ -1080,7 +1177,7 @@
 
       function scheduleCloudPush() {
         const cfg = getSupabaseConfig();
-        if (!supaClient || !cfg.enabled || supaApplyingRemote) return;
+        if (!supaClient || !cfg.enabled || supaApplyingRemote || !supaInitialPullDone) return;
         if (supaPushStateTimer) clearTimeout(supaPushStateTimer);
         if (supaPushLiveTimer) clearTimeout(supaPushLiveTimer);
         supaPushStateTimer = setTimeout(() => { pushGroupStateNow(false); }, 900);
@@ -1093,6 +1190,8 @@
         }
         supaChannel = null;
         supaClient = null;
+        supaInitialPullDone = false;
+        if (supaLivePollTimer) { clearInterval(supaLivePollTimer); supaLivePollTimer = null; }
       }
 
       function initSupabaseSync() {
@@ -1134,7 +1233,8 @@
               const row = payload && payload.new;
               if (row && row.player_id) {
                 remoteLiveScores[row.player_id] = row;
-                if (state.activeTab === 'leaderboard' || state.activeTab === 'outing') {
+                const appliedMine = applyRemoteLiveRoundToPhone(row);
+                if (appliedMine || state.activeTab === 'leaderboard' || state.activeTab === 'outing') {
                   if (shouldRefreshOnRemoteUpdate()) renderAll();
                 }
               }
@@ -1142,6 +1242,25 @@
             .subscribe((status) => {
               if (status === 'SUBSCRIBED') setSyncStatus('live', `Live · ${cfg.groupSlug}`);
             });
+          if (supaLivePollTimer) clearInterval(supaLivePollTimer);
+          supaLivePollTimer = setInterval(async () => {
+            if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+            if (!supaClient || !supaInitialPullDone || supaApplyingRemote) return;
+            const me = getCurrentPlayer();
+            if (!me) return;
+            try {
+              const { data: row, error } = await supaClient
+                .from('live_scores')
+                .select('*')
+                .eq('group_slug', cfg.groupSlug)
+                .eq('player_id', me.id)
+                .maybeSingle();
+              if (!error && row) {
+                remoteLiveScores[row.player_id] = row;
+                if (applyRemoteLiveRoundToPhone(row) && shouldRefreshOnRemoteUpdate()) renderAll();
+              }
+            } catch (_) {}
+          }, 10000);
         } catch (err) {
           setSyncStatus('error', err && err.message ? err.message : 'Init failed');
         }
@@ -7535,6 +7654,7 @@
           hData.fairway = String(firInp ? firInp.value : (hData.par === 3 ? 'na' : 'hit'));
           hData.gir = (girInp ? girInp.value : 'yes') === 'yes';
           hData.logged = true;
+          hData.updatedAt = new Date().toISOString();
           state.activeRound.courseId = course.id;
           const isFinalHole = curNum >= qsBounds.end;
           if (!isFinalHole) {
@@ -7545,6 +7665,7 @@
             caddyQuickScoreOpen = false;
           }
           saveState();
+          if (typeof pushLiveScoreNow === 'function') pushLiveScoreNow();
           renderCaddyTab(container);
           if (!isFinalHole) {
             showToast(`Hole ${curNum} saved (${hData.score}) — moved to Hole ${curNum + 1}`);
@@ -7811,6 +7932,7 @@
           hData.driveYds = dVal !== '' ? Math.max(0, parseInt(dVal, 10) || 0) : '';
           hData.upAndDown = fd.get('upAndDown') === 'on' ? true : (!hData.gir ? false : null);
           hData.logged = true;
+          hData.updatedAt = new Date().toISOString();
           hData.hole = curNum;
           const isFinalHole = curNum >= htBounds.end;
           if (!isFinalHole) {
@@ -7819,6 +7941,7 @@
             state.activeRound.currentHole = htBounds.end;
           }
           saveState();
+          if (typeof pushLiveScoreNow === 'function') pushLiveScoreNow();
           renderCaddyTab(container);
           if (!isFinalHole) {
             showToast(`Hole ${curNum} saved (${hData.score}) — moved to Hole ${curNum + 1}`);
