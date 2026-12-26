@@ -126,6 +126,60 @@
       background: repeating-linear-gradient(45deg, #143d2b, #143d2b 5px, #1d5139 5px, #1d5139 10px);
       border-color: #c5a258;
     }
+    /* Scorecard: nines stack upright, one full card when wide or sideways */
+    .fsc { display:flex; flex-direction:column; gap:10px; }
+    .fsc table { border-collapse:collapse; width:100%; table-layout:fixed; background:#fff; font-variant-numeric:tabular-nums; }
+    .fsc th, .fsc td { border:1px solid #d9d2bf; padding:0; text-align:center; font-size:12px; height:26px; color:#1d2420; font-weight:600; }
+    .fsc .lab { width:38px; font-size:10px; font-weight:700; color:#57534e; background:#faf7ee; }
+    .fsc .sum { width:32px; background:#f1ead8; font-weight:800; }
+    .fsc thead th { background:#0f2d1f; color:#fdfcf9; border-color:#24503a; font-size:12px; font-weight:800; }
+    .fsc thead th.sum { background:#24503a; color:#e6cf96; }
+    .fsc .wide { display:none; }
+    .fsc .par td { background:#eef4ef; }
+    .fsc .scr td { height:42px; }
+    .fsc .scr td.sum { font-size:15px; }
+    .fsc .scr button { width:100%; height:42px; display:flex; align-items:center; justify-content:center; }
+    .fsc .on { background:#fbeec4; box-shadow:inset 0 0 0 2px #c5a258; }
+    .fsc thead th.on { background:#c5a258; color:#0f2d1f; box-shadow:none; }
+    .fsc .mk { flex:none; display:inline-flex; align-items:center; justify-content:center; width:25px; height:25px; font-size:15px; font-weight:800; line-height:1; }
+    .fsc .m-2 { border-radius:99px; border:1.5px solid #b91c1c; outline:1.5px solid #b91c1c; outline-offset:1.5px; width:21px; height:21px; font-size:14px; color:#b91c1c; }
+    .fsc .m-1 { border-radius:99px; border:2px solid #b91c1c; color:#b91c1c; }
+    .fsc .m1 { border:2px solid #334155; }
+    .fsc .m2 { border:1.5px solid #334155; outline:1.5px solid #334155; outline-offset:1.5px; width:21px; height:21px; font-size:14px; }
+    .fsc .m3 { background:#334155; color:#fff; }
+    .fsc .miss { border:2px dashed #dc2626; color:#dc2626; }
+    .fsc-tot { display:flex; background:#0f2d1f; color:#fdfcf9; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; }
+    .fsc-tot span { flex:1; text-align:center; padding:7px 0; } .fsc-tot b { font-size:17px; margin-left:5px; color:#e6cf96; }
+    .er2-edit { display:grid; grid-template-columns:1fr auto; align-items:center; gap:8px 6px; }
+    .er2-edit .steps { grid-column:1/-1; display:flex; justify-content:space-between; gap:6px; }
+    .er2-edit button { min-width:44px; min-height:44px; }
+    @media (max-width:639px) { .er2-edit .steps { gap:0; } .er2-edit .steps > div { gap:0; } .er2-edit .steps > div > span { width:34px; font-size:11px; } .er2-edit .steps output { width:25px; } }
+    .er2-key { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 14px; font-size:11px; color:#57534e; }
+    .er2-key > span { display:inline-flex; align-items:center; gap:5px; }
+    .er2-key i { width:13px; height:13px; box-sizing:border-box; display:inline-block; }
+    #modal-panel.fl-card .er2-actions { position:sticky; bottom:-12px; margin:0 -12px -12px; padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px)); background:#fdfcf9; border-top:1px solid #e8e1cd; }
+    .fsc-turn { display:none; }
+    @media (orientation:portrait) and (max-width:639px) { .fsc-turn { display:block; } }
+    @media (min-width:640px) {
+      .fsc-tot { display:none; }
+      .er2-edit { display:flex; justify-content:center; gap:18px; } .er2-edit .steps { gap:18px; order:1; } .er2-edit .move { order:2; }
+      .fsc { flex-direction:row; gap:0; overflow-x:auto; }
+      .fsc table.f { flex:10.9 1 0; } .fsc table.b { flex:11.1 1 0; }
+      .fsc table.b .lab { display:none; }
+      .fsc .wide { display:table-row; } .fsc th.wide, .fsc td.wide { display:table-cell; }
+      .fsc .lab { width:46px; } .fsc .sum { width:36px; }
+    }
+    #modal-panel.fl-card { max-width:1060px; }
+    #modal-panel.fl-card #modal-body { padding:12px; }
+    @media (orientation:landscape) and (max-height:520px) {
+      #modal-root:has(.fl-card) { padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px); }
+      #modal-panel.fl-card { max-width:none; max-height:100dvh !important; height:100dvh; border-radius:0; border:0; }
+      #modal-panel.fl-card > div:first-child { padding:4px 14px; }
+      #modal-panel.fl-card #modal-body { padding:6px 10px 12px; }
+      #er2-form.space-y-3 > * + * { margin-top:6px; } .er2-edit { padding-top:2px !important; padding-bottom:2px !important; }
+      #modal-panel.fl-card .er2-actions { margin:6px -10px -12px; padding-top:4px; padding-bottom:4px; }
+      .fsc th, .fsc td { height:22px; } .fsc .scr td, .fsc .scr button { height:36px; }
+    }
     .sc-eagle { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:9999px; border:2px solid #b91c1c; box-shadow:inset 0 0 0 2px #fff, inset 0 0 0 3.5px #b91c1c; color:#b91c1c; font-weight:800; font-size:10px; }
     .sc-birdie { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:9999px; border:1.8px solid #b91c1c; color:#b91c1c; font-weight:800; font-size:10px; }
     .sc-par { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; color:#1d2420; font-weight:700; font-size:10px; }
@@ -2563,6 +2617,7 @@
       // Modal Helpers
       function openModal(title, htmlContent, onBind) {
         const root = document.getElementById('modal-root');
+        document.getElementById('modal-panel').classList.remove('fl-card');
         document.getElementById('modal-title').textContent = title;
         const body = document.getElementById('modal-body');
         body.innerHTML = htmlContent;
@@ -4699,7 +4754,7 @@
                         const rMix = computeRoundScoringMix(r);
                         return `
                           <tr class="hover:bg-cream-50/70 transition ${r.playerId === selectedPid && historyScope === 'all' ? 'bg-fairway-50/40' : ''}">
-                            <td class="px-4 py-2.5 text-xs text-stone-500 whitespace-nowrap">${escapeHtml(formatDateTiny(r.date))}<br><button type="button" data-fl-edit-round="${escapeHtml(r.id)}" class="touch-target mt-1 px-3 rounded-lg border border-cream-300 bg-white text-xs font-bold text-fairway-800">Edit</button></td>
+                            <td class="px-4 py-2.5 text-xs text-stone-500 whitespace-nowrap">${escapeHtml(formatDateTiny(r.date))}<br><button type="button" data-fl-edit-round="${escapeHtml(r.id)}" class="touch-target mt-1 px-3 rounded-lg border border-cream-300 bg-white text-xs font-bold text-fairway-800">Scorecard</button></td>
                             ${historyScope === 'all' ? `
                               <td class="px-4 py-2.5 font-semibold text-fairway-900 whitespace-nowrap">
                                 <span class="inline-flex items-center gap-2">
@@ -9896,6 +9951,38 @@
         container.querySelectorAll('[data-fl-season]').forEach(tr => tr.addEventListener('click', () => { window._flSeasonOpen = window._flSeasonOpen === tr.dataset.flSeason ? null : tr.dataset.flSeason; renderAll(); }));
       }
 
+      // ================= SCORECARD =================
+      function flMark(score, par) {
+        const d = score - par;
+        return score === 1 || d <= -2 ? 'm-2' : d === -1 ? 'm-1' : d === 0 ? '' : d === 1 ? 'm1' : d === 2 ? 'm2' : 'm3';
+      }
+      function flMarkName(score, par) {
+        const d = score - par;
+        return score === 1 ? 'hole in one' : d <= -2 ? 'eagle or better' : d === -1 ? 'birdie' : d === 0 ? 'par' : d === 1 ? 'bogey' : d === 2 ? 'double bogey' : `${d} over par`;
+      }
+      // holes: { 1: { score, putts } }, blank when not played
+      function flScorecardHtml(course, teeName, holes, sel) {
+        const tee = (course.tees || []).find(x => x.name === teeName);
+        const yl = (tee && tee.holesYards) || course.holesYards || [];
+        const ranks = Array.isArray(course.holesHcp) ? course.holesHcp : [];
+        const val = (h, k) => Number(holes[h] && holes[h][k]) || 0;
+        const nine = (s, cls, name) => {
+          const hs = Array.from({ length: 9 }, (_, i) => s + i);
+          const sum = fn => hs.reduce((a, h) => a + fn(h), 0), all = fn => sum(fn) + (s === 10 ? Array.from({ length: 9 }, (_, i) => fn(i + 1)).reduce((a, b) => a + b, 0) : 0);
+          const played = hs.some(h => val(h, 'score'));
+          const row = (label, c, cell, total, extra) => `<tr class="${c}"><td class="lab">${label}</td>${hs.map(h => `<td class="${h === sel ? 'on' : ''}">${cell(h)}</td>`).join('')}<td class="sum">${total ? total(sum) || '' : ''}</td>${s === 10 ? `<td class="sum wide">${total ? total(all) || '' : ''}</td>` : ''}</tr>`;
+          return `<table class="${cls}"><thead><tr><th class="lab" style="background:#0f2d1f;color:#fdfcf9">Hole</th>${hs.map(h => `<th class="${h === sel ? 'on' : ''}">${h}</th>`).join('')}<th class="sum">${name}</th>${s === 10 ? '<th class="sum wide">Tot</th>' : ''}</tr></thead><tbody>
+            ${yl.length ? row('Yards', 'wide', h => yl[(h - 1) % yl.length] || '', f => f(h => Number(yl[(h - 1) % yl.length]) || 0)) : ''}
+            ${ranks.length ? row('Hcp', 'wide', h => ranks[(h - 1) % ranks.length] || '', null) : ''}
+            ${row('Par', 'par', h => flPar(course, h), f => f(h => flPar(course, h)))}
+            ${row('Score', 'scr', h => { const v = val(h, 'score'), p = flPar(course, h); return `<button type="button" data-fsc="${h}" aria-label="Hole ${h}, ${v ? v + ', ' + flMarkName(v, p) : 'no score'}"><span class="mk ${v ? flMark(v, p) : played ? 'miss' : ''}">${v || (played ? '?' : '')}</span></button>`; }, f => f(h => val(h, 'score')))}
+            ${row('Putts', '', h => (val(h, 'score') ? val(h, 'putts') : ''), f => f(h => (val(h, 'score') ? val(h, 'putts') : 0)))}
+          </tbody></table>`;
+        };
+        const tot = (a, b) => { let s = 0; for (let h = a; h <= b; h++) s += val(h, 'score'); return s || '–'; };
+        return `<div class="fsc">${nine(1, 'f', 'Out')}${nine(10, 'b', 'In')}<div class="fsc-tot"><span>Out<b>${tot(1, 9)}</b></span><span>In<b>${tot(10, 18)}</b></span><span>Total<b>${tot(1, 18)}</b></span></div></div>`;
+      }
+
       // ================= EDIT OR DELETE A SAVED ROUND =================
       function openEditRoundModal(id) {
         const r = (state.rounds || []).find(x => x.id === id);
@@ -9906,25 +9993,39 @@
         const cls = 'w-full px-2 py-2 rounded-lg border border-cream-300 bg-white text-sm';
         const field = (k, l, v, lo, hi) => `<label class="block text-xs font-semibold text-stone-600">${l}<input name="${k}" type="number" inputmode="numeric" min="${lo}" max="${hi}" value="${v ?? ''}" class="${cls} mt-1"></label>`;
         const inGame = flGames().some(g => g.closed && g.date === r.date && g.players.includes(r.playerId));
-        openModal('Edit round', `
+        openModal(`Scorecard · ${flNick(r.playerId)}`, `
           <form id="er2-form" class="space-y-3">
-            <p class="text-sm font-bold text-fairway-900">${escapeHtml(getPlayer(r.playerId).name)}</p>
+            ${hasCard ? `
+              <div class="flex items-baseline justify-between gap-2 px-1"><div id="er2-where" class="min-w-0 truncate text-xs font-semibold text-stone-600"></div><div id="er2-total" class="shrink-0 text-sm font-extrabold tabular-nums text-fairway-900"></div></div>
+              <div id="er2-card"></div>
+              ${Array.from({ length: 18 }, (_, i) => { const h = byHole[i + 1]; const on = h && h.logged !== false && Number(h.score) > 0; return `<input type="hidden" name="s${i + 1}" value="${on ? h.score : ''}"><input type="hidden" name="p${i + 1}" value="${on ? h.putts ?? '' : ''}">`; }).join('')}
+              <div class="er2-edit rounded-xl border border-gold-400 bg-cream-100 px-2 py-2">
+                <div id="er2-hole" class="pl-1 text-base font-extrabold text-fairway-900"></div>
+                <div class="move flex gap-1"><button type="button" id="er2-clear" class="touch-target px-3 rounded-xl text-xs font-semibold text-stone-600">Clear</button><button type="button" id="er2-next" class="touch-target px-4 rounded-xl bg-fairway-700 text-white text-xs font-bold">Next hole</button></div>
+                <div class="steps"><div class="flex items-center justify-center gap-1"><span class="text-xs font-semibold text-stone-600 w-8">Score</span><button type="button" data-er-step="s|-1" aria-label="Lower score" class="touch-target rounded-xl border border-cream-300 bg-white text-xl font-bold text-fairway-900">−</button><output id="er2-s" class="w-7 text-center text-2xl font-extrabold tabular-nums text-fairway-900"></output><button type="button" data-er-step="s|1" aria-label="Raise score" class="touch-target rounded-xl border border-cream-300 bg-white text-xl font-bold text-fairway-900">+</button></div>
+                <div class="flex items-center justify-center gap-1"><span class="text-xs font-semibold text-stone-600 w-8">Putts</span><button type="button" data-er-step="p|-1" aria-label="Lower putts" class="touch-target rounded-xl border border-cream-300 bg-white text-xl font-bold text-fairway-900">−</button><output id="er2-p" class="w-7 text-center text-2xl font-extrabold tabular-nums text-fairway-900"></output><button type="button" data-er-step="p|1" aria-label="Raise putts" class="touch-target rounded-xl border border-cream-300 bg-white text-xl font-bold text-fairway-900">+</button></div></div>
+              </div>
+              <div class="er2-key"><span><i style="border-radius:9px;border:3px double #b91c1c"></i>Eagle</span><span><i style="border-radius:9px;border:2px solid #b91c1c"></i>Birdie</span><span><i style="border:2px solid #334155"></i>Bogey</span><span><i style="border:3px double #334155"></i>Double</span><span><i style="background:#334155"></i>Triple+</span></div>
+              <p class="fsc-turn text-center text-[11px] text-stone-500">Turn your phone sideways for the full card with yards and handicaps.</p>
+              <details class="rounded-xl border border-cream-200 bg-white px-3 py-1"><summary class="touch-target flex items-center text-xs font-bold text-fairway-900">Date, course, tees and notes</summary><div class="space-y-3 pb-3">
             <div class="grid grid-cols-2 gap-2">
-              <label class="block text-xs font-semibold text-stone-600">Date<input name="date" type="date" required value="${escapeHtml(r.date)}" class="${cls} mt-1"></label>
+              <label class="block text-xs font-semibold text-stone-600">Date<input name="date" type="date" value="${escapeHtml(r.date)}" class="${cls} mt-1"></label>
               <label class="block text-xs font-semibold text-stone-600">Tees<select name="tee" class="${cls} mt-1"></select></label>
             </div>
             <label class="block text-xs font-semibold text-stone-600">Course<select name="courseId" class="${cls} mt-1">${state.courses.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${escapeHtml(c.id)}" ${c.id === r.courseId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</select></label>
-            ${hasCard ? `
-              <table class="w-full text-xs"><thead><tr class="text-left text-stone-500"><th class="py-1">Hole</th><th>Par</th><th>Score</th><th>Putts</th></tr></thead><tbody>
-              ${Array.from({ length: 18 }, (_, i) => { const h = byHole[i + 1]; const on = h && h.logged !== false && Number(h.score) > 0; return `<tr><td class="font-bold">${i + 1}</td><td data-er-par="${i + 1}"></td><td class="pr-1 py-0.5"><input name="s${i + 1}" type="number" inputmode="numeric" min="1" max="15" value="${on ? h.score : ''}" aria-label="Score, hole ${i + 1}" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 text-center"></td><td><input name="p${i + 1}" type="number" inputmode="numeric" min="0" max="8" value="${on ? h.putts ?? '' : ''}" aria-label="Putts, hole ${i + 1}" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 text-center"></td></tr>`; }).join('')}
-              </tbody></table>
-              <p class="text-sm font-bold text-fairway-900">Total: <span id="er2-total" class="tabular-nums"></span></p>
-              <p class="text-[11px] text-stone-500">Leave a hole blank if it was not played.</p>` : `
-              <div class="grid grid-cols-3 gap-2">${field('gross', 'Gross', r.gross, 18, 200)}${field('putts', 'Putts', r.putts, 0, 80)}${field('fir', 'Fairways', r.fir, 0, 14)}${field('gir', 'Greens', r.gir, 0, 18)}${field('eagles', 'Eagles', r.eagles, 0, 9)}${field('birdies', 'Birdies', r.birdies, 0, 18)}${field('pars', 'Pars', r.pars, 0, 18)}${field('penalties', 'Penalties', r.penalties, 0, 30)}</div>`}
             <label class="block text-xs font-semibold text-stone-600">Notes<input name="notes" value="${escapeHtml(r.notes || '')}" class="${cls} mt-1"></label>
+              </div></details>` : `
+            <div class="grid grid-cols-2 gap-2">
+              <label class="block text-xs font-semibold text-stone-600">Date<input name="date" type="date" value="${escapeHtml(r.date)}" class="${cls} mt-1"></label>
+              <label class="block text-xs font-semibold text-stone-600">Tees<select name="tee" class="${cls} mt-1"></select></label>
+            </div>
+            <label class="block text-xs font-semibold text-stone-600">Course<select name="courseId" class="${cls} mt-1">${state.courses.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${escapeHtml(c.id)}" ${c.id === r.courseId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</select></label>
+              <div class="grid grid-cols-3 gap-2">${field('gross', 'Gross', r.gross, 18, 200)}${field('putts', 'Putts', r.putts, 0, 80)}${field('fir', 'Fairways', r.fir, 0, 14)}${field('gir', 'Greens', r.gir, 0, 18)}${field('eagles', 'Eagles', r.eagles, 0, 9)}${field('birdies', 'Birdies', r.birdies, 0, 18)}${field('pars', 'Pars', r.pars, 0, 18)}${field('penalties', 'Penalties', r.penalties, 0, 30)}</div>
+            <label class="block text-xs font-semibold text-stone-600">Notes<input name="notes" value="${escapeHtml(r.notes || '')}" class="${cls} mt-1"></label>
+`}
             ${inGame ? '<p class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">A finished game used this round. To update its result, reopen the game and finish it again.</p>' : ''}
             <p id="er2-err" role="alert" class="text-xs font-semibold text-red-700"></p>
-            <div class="flex items-center justify-between gap-2">
+            <div class="er2-actions flex items-center justify-between gap-2">
               <button type="button" id="er2-del" class="touch-target px-3 py-2 text-xs font-bold text-red-700">Delete round</button>
               <div class="flex gap-2"><button type="button" id="er2-cancel" class="touch-target px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold">Cancel</button><button type="submit" class="touch-target px-5 py-2 rounded-xl bg-gold-400 text-fairway-900 text-xs font-extrabold">Save changes</button></div>
             </div>
@@ -9935,12 +10036,44 @@
             const names = c.tees.map(x => x.name);
             if (c.id === r.courseId && !names.includes(r.tee)) names.unshift(r.tee);
             f.tee.innerHTML = names.map(n => `<option value="${escapeHtml(n)}" ${n === r.tee ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
-            body.querySelectorAll('[data-er-par]').forEach(td => { td.textContent = flPar(c, Number(td.dataset.erPar)); });
+            if (hasCard) draw();
           };
-          const total = () => { const el = body.querySelector('#er2-total'); if (el) el.textContent = Array.from({ length: 18 }, (_, i) => Number(f['s' + (i + 1)].value) || 0).reduce((a, b) => a + b, 0); };
-          setCourse(); total();
+          const sv = h => Number(f['s' + h].value) || 0;
+          let sel = 1;
+          function draw() {
+            const c = getCourse(f.courseId.value), holes = {};
+            let gross = 0, over = 0, n = 0;
+            for (let h = 1; h <= 18; h++) if (sv(h)) { holes[h] = { score: sv(h), putts: Number(f['p' + h].value) || 0 }; gross += sv(h); over += sv(h) - flPar(c, h); n++; }
+            const box = body.querySelector('#er2-card'), left = box.firstElementChild ? box.firstElementChild.scrollLeft : 0;
+            box.innerHTML = flScorecardHtml(c, f.tee.value, holes, sel);
+            box.firstElementChild.scrollLeft = left;
+            box.querySelectorAll('[data-fsc]').forEach(b => b.addEventListener('click', () => { sel = Number(b.dataset.fsc); draw(); }));
+            body.querySelector('#er2-where').textContent = `${c.name} · ${formatDateShort(f.date.value || r.date)}`;
+            body.querySelector('#er2-total').textContent = n ? `${gross} (${over === 0 ? 'E' : over > 0 ? '+' + over : over})${n < 18 ? ` · ${n} holes` : ''}` : '';
+            body.querySelector('#er2-hole').textContent = `Hole ${sel} · Par ${flPar(c, sel)}`;
+            body.querySelector('#er2-s').textContent = sv(sel) || '–';
+            body.querySelector('#er2-p').textContent = sv(sel) ? Number(f['p' + sel].value) || 0 : '–';
+          }
+          if (hasCard) {
+            document.getElementById('modal-panel').classList.add('fl-card');
+            const blank = Array.from({ length: 18 }, (_, i) => i + 1).filter(h => !sv(h) && Array.from({ length: 9 }, (_, i) => (h > 9 ? 10 : 1) + i).some(sv));
+            sel = blank[0] || 1;
+            body.querySelectorAll('[data-er-step]').forEach(b => b.addEventListener('click', () => {
+              const [k, d] = b.dataset.erStep.split('|');
+              const par = flPar(getCourse(f.courseId.value), sel);
+              if (!sv(sel)) { f['s' + sel].value = par; f['p' + sel].value = 2; } // first tap starts at par
+              else if (k === 's') f['s' + sel].value = Math.max(1, Math.min(15, sv(sel) + Number(d)));
+              else f['p' + sel].value = Math.max(0, Math.min(8, (Number(f['p' + sel].value) || 0) + Number(d)));
+              if (Number(f['p' + sel].value) > sv(sel)) f['p' + sel].value = sv(sel);
+              draw();
+            }));
+            body.querySelector('#er2-clear').addEventListener('click', () => { f['s' + sel].value = ''; f['p' + sel].value = ''; draw(); });
+            body.querySelector('#er2-next').addEventListener('click', () => { sel = sel % 18 + 1; draw(); });
+            f.tee.addEventListener('change', draw);
+            f.date.addEventListener('change', draw);
+          }
+          setCourse();
           f.courseId.addEventListener('change', setCourse);
-          f.addEventListener('input', total);
           body.querySelector('#er2-cancel').addEventListener('click', closeModal);
           f.addEventListener('submit', e => {
             e.preventDefault();
@@ -9968,7 +10101,7 @@
               if (!num('gross')) { body.querySelector('#er2-err').textContent = 'Enter the gross score.'; return; }
               ['gross', 'putts', 'fir', 'gir', 'eagles', 'birdies', 'pars', 'penalties'].forEach(k => { x[k] = num(k); });
             }
-            x.date = f.date.value; x.courseId = c.id; x.tee = f.tee.value; x.notes = f.notes.value.trim();
+            x.date = f.date.value || x.date; x.courseId = c.id; x.tee = f.tee.value; x.notes = f.notes.value.trim();
             x.editedAt = new Date().toISOString();
             saveState(); closeModal(); renderAll();
             showToast(`Round updated. Handicap index is now ${getPlayerIndex(x.playerId).toFixed(1)}`);
@@ -12568,7 +12701,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.14';
+      var VERSION = '2026.12.26.15';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
