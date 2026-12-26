@@ -368,8 +368,8 @@
       // Optional: Paste your Supabase Project URL & anon key below (or enter them
       // inside the app via the top-right Sync badge / Group Sync modal).
       // Leave blank for localStorage-only offline mode.
-      const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
+      const SUPABASE_URL = '';
+      const SUPABASE_ANON_KEY = '';
       const SUPABASE_GROUP_SLUG = 'friday-links-nc';
       const SUPABASE_CFG_KEY = 'friday_links_supabase_cfg_v1';
 
@@ -1548,16 +1548,14 @@
         `;
       }
 
-      function getFilteredCourses(onlyTrail) {
-        return onlyTrail ? state.courses.filter(c => c && c.isTrail) : state.courses;
+      function getFilteredCourses() {
+        return state.courses;
       }
       function courseOptionLabel(c, extra) {
-        const prefix = c.isTrail ? '[MB Trail] ' : '';
-        return `${prefix}${c.name}${extra ? ' ' + extra : ''}`;
+        return `${c.name}${extra ? ' ' + extra : ''}`;
       }
-      function trailBadgeHtml(c) {
-        if (!c || !c.isTrail) return '';
-        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">MB Trail${c.holesCount && c.holesCount !== '18' ? ' · ' + c.holesCount + 'H' : ''}</span>`;
+      function trailBadgeHtml() {
+        return '';
       }
       function escapeHtml(str) {
         return String(str ?? '')
@@ -3624,10 +3622,7 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <div class="flex items-center justify-between gap-2 mb-1">
-                  <label class="block text-xs font-semibold text-stone-600">Course (NC/SC or Trail)</label>
-                  <button type="button" id="eo-trail-filter" data-only-trail="0" class="text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 transition">Trail Only</button>
-                </div>
+                <label class="block text-xs font-semibold text-stone-600 mb-1">Course (NC/SC)</label>
                 <select name="courseId" id="eo-course" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm">
                   ${state.courses.map(c => `<option value="${c.id}" ${c.id === o.courseId ? 'selected' : ''}>${escapeHtml(courseOptionLabel(c, '(' + c.state + ')'))}</option>`).join('')}
                 </select>
@@ -3811,10 +3806,7 @@
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <div class="flex items-center justify-between gap-2 mb-1">
-                  <label class="block text-xs font-semibold text-stone-600">Course (NC/SC)</label>
-                  <button type="button" id="lr-trail-filter" data-only-trail="0" class="text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 transition">Trail Only</button>
-                </div>
+                <label class="block text-xs font-semibold text-stone-600 mb-1">Course (NC/SC)</label>
                 <select name="courseId" id="lr-course" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm">
                   ${state.courses.map(c => `<option value="${c.id}" ${c.id === defCourse.id ? 'selected' : ''}>${escapeHtml(courseOptionLabel(c, ''))}</option>`).join('')}
                 </select>
@@ -5914,15 +5906,41 @@
         };
       }
 
+      function getCourseAnchorCoords(c) {
+        if (!c) return null;
+        if (c.lat != null && c.lng != null && !isNaN(Number(c.lat)) && !isNaN(Number(c.lng))) {
+          return { lat: Number(c.lat), lng: Number(c.lng) };
+        }
+        // Fallback to Hole 1 tee or green coordinates if top-level lat/lng is missing
+        const h1g = c.greenCoords && (c.greenCoords[1] || c.greenCoords['1']);
+        if (h1g && h1g.center && h1g.center.lat != null && h1g.center.lng != null) {
+          return { lat: Number(h1g.center.lat), lng: Number(h1g.center.lng) };
+        }
+        if (h1g && h1g.lat != null && h1g.lng != null) {
+          return { lat: Number(h1g.lat), lng: Number(h1g.lng) };
+        }
+        const h1 = Array.isArray(c.holes) && c.holes[0];
+        if (h1) {
+          const pt = (h1.tee && h1.tee.lat != null) ? h1.tee : ((h1.green && h1.green.lat != null) ? h1.green : (h1.lat != null ? h1 : null));
+          if (pt && pt.lat != null && pt.lng != null && !isNaN(Number(pt.lat)) && !isNaN(Number(pt.lng))) {
+            return { lat: Number(pt.lat), lng: Number(pt.lng) };
+          }
+        }
+        return null;
+      }
+
       function findNearestCourses(lat, lng) {
         const origin = { lat: Number(lat), lng: Number(lng) };
         if (isNaN(origin.lat) || isNaN(origin.lng)) return [];
         return state.courses
-          .filter(c => c && c.lat != null && c.lng != null && !isNaN(Number(c.lat)) && !isNaN(Number(c.lng)))
           .map(c => {
-            const yards = haversineYards(origin, { lat: Number(c.lat), lng: Number(c.lng) });
+            const anchor = getCourseAnchorCoords(c);
+            if (!anchor) return null;
+            const yards = haversineYards(origin, anchor);
+            if (yards == null || isNaN(yards)) return null;
             return { course: c, yards, miles: +(yards / 1760).toFixed(1) };
           })
+          .filter(Boolean)
           .sort((a, b) => a.yards - b.yards);
       }
 
@@ -5995,7 +6013,7 @@
           geoMessage: 'Detecting your GPS location to find the nearest course…',
           nearest: [],
           searchQuery: '',
-          onlyTrail: false,
+          userPickedCourse: false,
           courseId: state.caddy.courseId || (state.courses[0] && state.courses[0].id),
           tee: '',
           roundType: '18',
@@ -6018,9 +6036,9 @@
           }
         }
 
-        function runGeolocation(bodyRef) {
+        function runGeolocation(bodyRef, forceSelect) {
           wizard.geoStatus = 'loading';
-          wizard.geoMessage = 'Detecting your GPS location to find the nearest course…';
+          wizard.geoMessage = 'Detecting your GPS location to find the closest course…';
           renderStep(bodyRef);
           if (!navigator.geolocation) {
             wizard.geoStatus = 'error';
@@ -6034,9 +6052,12 @@
               wizard.nearest = list;
               if (list.length) {
                 wizard.geoStatus = 'locked';
-                wizard.courseId = list[0].course.id;
-                syncDefaultTee();
-                wizard.geoMessage = `GPS locked — nearest course is ${list[0].course.name} (${list[0].miles} mi away).`;
+                if (forceSelect || !wizard.userPickedCourse) {
+                  wizard.courseId = list[0].course.id;
+                  wizard.userPickedCourse = false;
+                  syncDefaultTee();
+                }
+                wizard.geoMessage = `GPS locked — closest course is ${list[0].course.name} (${list[0].miles} mi away).`;
               } else {
                 wizard.geoStatus = 'error';
                 wizard.geoMessage = 'No courses with GPS coordinates found — select a course manually.';
@@ -6060,7 +6081,6 @@
           const q = wizard.searchQuery.trim().toLowerCase();
           const filteredCourses = (wizard.nearest.length ? wizard.nearest.map(n => n) : state.courses.map(c => ({ course: c, miles: null })))
             .filter(item => {
-              if (wizard.onlyTrail && !item.course.isTrail) return false;
               if (!q) return true;
               return `${item.course.name} ${item.course.city} ${item.course.state}`.toLowerCase().includes(q);
             });
@@ -6080,22 +6100,21 @@
                   ${stepPill(3, 'Games &amp; Tee Off')}
                 </div>
 
-                <!-- Auto-Detect GPS Status Banner -->
-                <div class="rounded-2xl p-3.5 border flex items-start justify-between gap-3 ${wizard.geoStatus === 'locked' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : wizard.geoStatus === 'error' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-fairway-50 border-fairway-200 text-fairway-900'}">
-                  <div class="flex items-start gap-2.5 min-w-0">
-                    <span class="mt-0.5 w-2.5 h-2.5 rounded-full shrink-0 ${wizard.geoStatus === 'locked' ? 'bg-emerald-500' : wizard.geoStatus === 'error' ? 'bg-amber-500' : 'bg-fairway-600 animate-pulse'}"></span>
-                    <div class="text-xs font-semibold leading-snug">${escapeHtml(wizard.geoMessage)}</div>
+                <!-- Detect Closest Course (GPS) Button & Status -->
+                <div class="space-y-2">
+                  <button type="button" id="sr-retry-gps" class="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-fairway-800 hover:bg-fairway-700 text-white text-sm font-extrabold shadow-sm transition flex items-center justify-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0 ${wizard.geoStatus === 'locked' ? 'bg-emerald-400' : wizard.geoStatus === 'error' ? 'bg-amber-400' : 'bg-gold-300 animate-pulse'}"></span>
+                    <span>${wizard.geoStatus === 'loading' ? 'Locating Closest Course…' : 'Detect Closest Course (GPS)'}</span>
+                  </button>
+                  <div class="rounded-xl px-3.5 py-2.5 border text-xs font-semibold leading-snug ${wizard.geoStatus === 'locked' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : wizard.geoStatus === 'error' ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-fairway-50 border-fairway-200 text-fairway-900'}">
+                    ${escapeHtml(wizard.geoMessage)}
                   </div>
-                  <button type="button" id="sr-retry-gps" class="px-2.5 py-1 rounded-lg bg-white border border-cream-300 hover:bg-cream-100 text-[11px] font-bold text-fairway-900 shrink-0">${wizard.geoStatus === 'loading' ? 'Locating…' : 'Retry GPS'}</button>
                 </div>
 
-                <!-- Search / Trail Filter -->
+                <!-- Search / Import -->
                 <div class="flex flex-wrap items-center gap-2">
-                  <input id="sr-search" type="text" value="${escapeHtml(wizard.searchQuery)}" placeholder="Search course or city..." class="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-fairway-500" />
-                  <button type="button" id="sr-trail-toggle" class="px-3 py-2 rounded-xl border text-[11px] font-bold transition ${wizard.onlyTrail ? 'bg-amber-500 text-white border-amber-500' : 'bg-amber-50 text-amber-800 border-amber-300'}">
-                    ${wizard.onlyTrail ? 'MB Trail ✓' : 'MB Trail Only'}
-                  </button>
-                  <button type="button" id="sr-api-lookup" class="px-3 py-2 rounded-xl border border-cream-300 bg-white hover:border-gold-400 text-[11px] font-bold text-fairway-800">GolfCourseAPI</button>
+                  <input id="sr-search" type="text" value="${escapeHtml(wizard.searchQuery)}" placeholder="Search course or city..." class="flex-1 min-w-[180px] min-h-[44px] px-3 py-2 rounded-xl border border-cream-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-fairway-500" />
+                  <button type="button" id="sr-api-lookup" class="min-h-[44px] px-3 py-2 rounded-xl border border-cream-300 bg-white hover:border-gold-400 text-xs font-bold text-fairway-800">GolfCourseAPI</button>
                 </div>
 
                 <!-- Course List -->
@@ -6105,14 +6124,13 @@
                   ` : filteredCourses.slice(0, 20).map((item, idx) => {
                     const c = item.course;
                     const selected = c.id === wizard.courseId;
-                    const isNearest = wizard.geoStatus === 'locked' && idx === 0 && !q && !wizard.onlyTrail;
+                    const isNearest = wizard.geoStatus === 'locked' && idx === 0 && !q && item.miles != null;
                     return `
-                      <button type="button" data-sr-course="${c.id}" class="w-full p-3 rounded-xl border text-left transition flex items-center justify-between gap-2 ${selected ? 'bg-fairway-800 text-cream-50 border-fairway-900 shadow-sm' : 'bg-white border-cream-200 hover:border-gold-400 text-fairway-900'}">
+                      <button type="button" data-sr-course="${c.id}" class="w-full min-h-[52px] p-3 rounded-xl border text-left transition flex items-center justify-between gap-2 ${selected ? 'bg-fairway-800 text-cream-50 border-fairway-900 shadow-sm' : 'bg-white border-cream-200 hover:border-gold-400 text-fairway-900'}">
                         <div class="min-w-0">
                           <div class="flex flex-wrap items-center gap-1.5">
                             <span class="text-xs sm:text-sm font-bold truncate">${escapeHtml(c.name)}</span>
-                            ${isNearest ? '<span class="px-1.5 py-0.5 rounded-full bg-gold-400 text-fairway-900 text-[9px] font-extrabold uppercase">Nearest</span>' : ''}
-                            ${c.isTrail ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold ${selected ? 'bg-white/15 text-gold-200' : 'bg-amber-100 text-amber-800'}">Trail</span>` : ''}
+                            ${isNearest ? `<span class="px-2 py-0.5 rounded-full bg-gold-400 text-fairway-900 text-[10px] font-extrabold whitespace-nowrap">Closest · ${item.miles} mi away</span>` : ''}
                           </div>
                           <div class="text-[11px] ${selected ? 'text-fairway-200' : 'text-stone-500'} truncate">${escapeHtml(c.city)} · Par ${c.par} · ${c.tees.length} tee${c.tees.length === 1 ? '' : 's'}</div>
                         </div>
@@ -6132,17 +6150,13 @@
               </div>
             `;
 
-            body.querySelector('#sr-retry-gps').addEventListener('click', () => runGeolocation(body));
+            body.querySelector('#sr-retry-gps').addEventListener('click', () => runGeolocation(body, true));
             body.querySelector('#sr-search').addEventListener('input', (e) => {
               wizard.searchQuery = e.target.value;
               const cursorPos = e.target.selectionStart;
               renderStep(body);
               const inp = body.querySelector('#sr-search');
               if (inp) { inp.focus(); inp.setSelectionRange(cursorPos, cursorPos); }
-            });
-            body.querySelector('#sr-trail-toggle').addEventListener('click', () => {
-              wizard.onlyTrail = !wizard.onlyTrail;
-              renderStep(body);
             });
             body.querySelector('#sr-api-lookup').addEventListener('click', () => {
               closeModal();
@@ -6151,6 +6165,7 @@
             body.querySelectorAll('[data-sr-course]').forEach(btn => {
               btn.addEventListener('click', () => {
                 wizard.courseId = btn.dataset.srCourse;
+                wizard.userPickedCourse = true;
                 syncDefaultTee();
                 renderStep(body);
               });
