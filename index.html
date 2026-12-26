@@ -2539,12 +2539,12 @@
       // Navigation definitions
       const NAV_ITEMS = [
         { id: 'outing', label: 'Outing', fullTitle: 'This Friday', subtitle: 'Weekly outing, RSVPs & clubhouse feed', icon: 'calendar-check' },
-        { id: 'scores', label: 'Scores', fullTitle: 'Scores & Handicaps', subtitle: 'Log rounds & track rolling USGA-style index', icon: 'clipboard-list' },
-        { id: 'pairings', label: 'Groups', fullTitle: 'Foursomes & Pairings', subtitle: 'Smart tee-time grouping & easy swaps', icon: 'users' },
-        { id: 'leaderboard', label: 'Awards', fullTitle: 'Leaderboard & Awards', subtitle: 'Most improved, net leaders & weekly badges', icon: 'trophy' },
         { id: 'caddy', label: 'Caddy', fullTitle: 'On-Course Caddy', subtitle: 'Live satellite GPS, shot tracker & club engine', icon: 'compass' },
-        { id: 'gamelab', label: 'Game Lab', fullTitle: 'Game Lab & Drills', subtitle: 'SwingU-Pro strokes gained, club tracker & practice videos', icon: 'bar-chart-3' },
+        { id: 'pairings', label: 'Groups', fullTitle: 'Foursomes & Pairings', subtitle: 'Smart tee-time grouping & easy swaps', icon: 'users' },
         { id: 'poker', label: 'Side Games', fullTitle: 'Side Games Hub', subtitle: 'Best Ball, Stableford, Wolf, Sixes, Poker & Closest to the Pin', icon: 'spade' },
+        { id: 'leaderboard', label: 'Awards', fullTitle: 'Leaderboard & Awards', subtitle: 'Most improved, net leaders & weekly badges', icon: 'trophy' },
+        { id: 'scores', label: 'Scores', fullTitle: 'Scores & Handicaps', subtitle: 'Log rounds & track rolling USGA-style index', icon: 'clipboard-list' },
+        { id: 'gamelab', label: 'Game Lab', fullTitle: 'Game Lab & Drills', subtitle: 'SwingU-Pro strokes gained, club tracker & practice videos', icon: 'bar-chart-3' },
         { id: 'profile', label: 'Profile', fullTitle: 'Player & Bag', subtitle: 'Customize your profile & club carry distances', icon: 'user-cog' }
       ];
 
@@ -2567,9 +2567,9 @@
         const MOBILE_TABS = [
           { id: 'outing', label: 'Times', icon: 'calendar-check' },
           { id: 'caddy', label: 'Caddy', icon: 'crosshair' },
+          { id: 'pairings', label: 'Groups', icon: 'users' },
           { id: 'poker', label: 'Games', icon: 'trophy' },
           { id: 'scores', label: 'Scores', icon: 'clipboard-list' },
-          { id: 'pairings', label: 'Groups', icon: 'users' },
           { id: 'profile', label: 'Profile', icon: 'user-cog' }
         ];
         const mNav = document.getElementById('mobile-nav');
@@ -12160,7 +12160,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.6';
+      var VERSION = '2026.12.26.7';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
