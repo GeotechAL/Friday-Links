@@ -8,6 +8,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="FL Watch" />
+  <link rel="apple-touch-icon" href="icon.png" />
+  <link rel="manifest" href="manifest.json" />
   <title>Friday Links Watch</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
@@ -798,9 +800,13 @@
           noteEl.textContent = 'Status: ' + status.toUpperCase() + ' — ' + syncNote;
         }
         const _gChip = document.getElementById('gps-chip');
-        if (_gChip && status === 'error') {
-          _gChip.textContent = `Sync err · ${String(syncNote || '').slice(0, 22)}`;
-          _gChip.className = 'gps-line warn';
+        if (_gChip) {
+          if (status === 'error') {
+            _gChip.textContent = `Sync err · ${String(syncNote || '').slice(0, 22)}`;
+            _gChip.className = 'gps-line warn';
+          } else if (status === 'live') {
+            renderYardages();
+          }
         }
       }
 
@@ -979,7 +985,18 @@
         return null;
       }
 
+      function stopGps() {
+        if (watchId !== null) {
+          try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
+          watchId = null;
+        }
+      }
+
       function startGps() {
+        if (isRoundWaiting()) {
+          stopGps();
+          return;
+        }
         if (!navigator.geolocation) {
           gpsError = 'No GPS';
           render();
@@ -1059,6 +1076,8 @@
 
         if (startedNow || courseChanged || holeChanged || endedNow) {
           saveLocalState();
+          if (startedNow || courseChanged) startGps();
+          else if (endedNow) stopGps();
           render();
           if (notify) {
             if (courseChanged || startedNow) {
@@ -1597,7 +1616,12 @@
         if (supaClient) pullFromCloud();
       });
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && supaClient) pollMyLiveScore();
+        if (document.visibilityState === 'visible') {
+          if (supaClient) pollMyLiveScore();
+          if (!isRoundWaiting()) startGps();
+        } else {
+          stopGps();
+        }
       });
       window.addEventListener('offline', () => {
         setSyncUI('offline', 'Offline — saved locally.');
@@ -1606,7 +1630,7 @@
       // Boot
       loadLocalState();
       render();
-      startGps();
+      if (!isRoundWaiting()) startGps();
       initSupabase();
     })();
   </script>

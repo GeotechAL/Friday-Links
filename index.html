@@ -2137,7 +2137,7 @@
         const target = outingObj || getSelectedOuting();
         if (!target) return;
         const eligible = state.players.filter(p => {
-          const status = (target.rsvps && target.rsvps[p.id]) || 'out';
+          const status = (target.rsvps && target.rsvps[p.id]) || 'pending';
           return status === 'in' || (state.includeMaybeInPairings && status === 'maybe');
         });
         if (eligible.length === 0) {
@@ -3371,7 +3371,9 @@
           body.querySelector('#del-out-confirm').addEventListener('click', () => {
             state.outings = state.outings.filter(o => o.id !== outingId);
             if (state.selectedOutingId === outingId) {
-              state.selectedOutingId = state.outings.length ? state.outings[0].id : null;
+              const s = splitOutingsByTime(state.outings);
+              const list = state.teeTimeFilter === 'upcoming' ? s.upcoming : (state.teeTimeFilter === 'past' ? s.past : s.all);
+              state.selectedOutingId = list.length ? list[0].id : (state.outings.length ? state.outings[0].id : null);
             }
             saveState();
             closeModal();
@@ -4616,7 +4618,7 @@
                         const p = getPlayer(pid);
                         const idx = getPlayerIndex(pid).toFixed(1);
                         const isSelected = state.swapSelection && state.swapSelection.playerId === pid;
-                        const status = (outing.rsvps && outing.rsvps[pid]) || 'out';
+                        const status = (outing.rsvps && outing.rsvps[pid]) || 'pending';
                         return `
                           <div draggable="true" data-drag-player="${pid}" data-drag-group="${gi}" data-drag-pos="${pi}"
                             class="flex items-center justify-between gap-3 p-3 rounded-xl border bg-white cursor-pointer transition ${
@@ -4629,7 +4631,7 @@
                                 <div class="text-sm font-semibold text-fairway-900 truncate">${escapeHtml(p.name)}</div>
                                 <div class="text-[11px] text-stone-500 flex items-center gap-1.5">
                                   <span>"${escapeHtml(p.nickname)}"</span>
-                                  ${status === 'maybe' ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold uppercase">Maybe</span>' : ''}
+                                  ${status === 'maybe' ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold uppercase">Maybe</span>' : status === 'pending' ? '<span class="px-1.5 py-0.5 rounded bg-cream-100 border border-dashed border-cream-300 text-stone-600 text-[9px] font-bold uppercase">Pending</span>' : ''}
                                 </div>
                               </div>
                             </div>
