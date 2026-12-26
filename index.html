@@ -368,8 +368,8 @@
       // Optional: Paste your Supabase Project URL & anon key below (or enter them
       // inside the app via the top-right Sync badge / Group Sync modal).
       // Leave blank for localStorage-only offline mode.
-     const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
+      const SUPABASE_URL = '';
+      const SUPABASE_ANON_KEY = '';
       const SUPABASE_GROUP_SLUG = 'friday-links-nc';
       const SUPABASE_CFG_KEY = 'friday_links_supabase_cfg_v1';
 
@@ -1007,7 +1007,6 @@
         if (!me || row.player_id !== me.id) return false; // strict per-player sync
         const rowTs = Date.parse(row.updated_at || '') || 0;
         if (rowTs > 0 && rowTs <= supaLastLiveTs) return false;
-        if (supaLastLocalLiveTs > 0 && rowTs > 0 && rowTs < supaLastLocalLiveTs - 500) return false;
         supaLastLiveTs = Math.max(supaLastLiveTs, rowTs);
 
         if (!state.activeRound || typeof state.activeRound !== 'object') {
@@ -1152,9 +1151,7 @@
           const me = getCurrentPlayer();
           const ar = state.activeRound || {};
           const course = getCourse(ar.courseId || (state.caddy && state.caddy.courseId));
-          const nowIso = new Date().toISOString();
-          supaLastLocalLiveTs = Date.now();
-          const { error } = await supaClient.from('live_scores').upsert({
+          const { data: savedRow, error } = await supaClient.from('live_scores').upsert({
             group_slug: cfg.groupSlug,
             player_id: me.id,
             player_name: me.name,
@@ -1165,12 +1162,16 @@
             round_type: ar.roundType || '18',
             current_hole: Number(ar.currentHole) || 1,
             holes: ar.holes || {},
-            updated_at: nowIso
-          }, { onConflict: 'group_slug,player_id' });
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'group_slug,player_id' }).select('updated_at').maybeSingle();
           if (error) throw error;
-          supaLastLiveTs = Math.max(supaLastLiveTs, Date.parse(nowIso) || 0);
+          if (savedRow && savedRow.updated_at) {
+            const st = Date.parse(savedRow.updated_at) || 0;
+            if (st > 0) supaLastLiveTs = Math.max(supaLastLiveTs, st);
+          }
           return true;
         } catch (err) {
+          setSyncStatus('error', err && err.message ? `Live score: ${err.message}` : 'Live score push failed');
           return false;
         }
       }
@@ -1366,6 +1367,24 @@
       }
       function getCurrentPlayer() {
         return getPlayer(state.currentPlayerId);
+      }
+      function getPlayerNick(p) {
+        return (p && typeof p.nickname === 'string') ? p.nickname.trim() : '';
+      }
+      function formatPlayerOption(p) {
+        if (!p) return 'Player';
+        const name = String(p.name || 'Player');
+        const nick = getPlayerNick(p);
+        if (!nick || nick.toLowerCase() === name.trim().toLowerCase()) return name;
+        return `${name} (“${nick}”)`;
+      }
+      function renderNickPill(p, dark) {
+        const nick = getPlayerNick(p);
+        if (!nick || nick.toLowerCase() === String(p && p.name || '').trim().toLowerCase()) return '';
+        const cls = dark
+          ? 'bg-gold-400/20 text-gold-200 border-gold-400/40'
+          : 'bg-gold-50 text-gold-700 border-gold-300/80';
+        return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-full border text-[10px] font-bold italic leading-tight whitespace-nowrap shrink-0 ${cls}">“${escapeHtml(nick)}”</span>`;
       }
       function getCourse(id) {
         return state.courses.find(c => c.id === id) || state.courses[0];
@@ -2327,11 +2346,12 @@
             }">
               <span class="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white shrink-0" style="background:${p.color}">${escapeHtml(p.initials)}</span>
               <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
                   <span class="text-sm font-semibold text-fairway-900 truncate">${escapeHtml(p.name)}</span>
+                  ${renderNickPill(p, false)}
                   ${roleBadgeHtml(p, true)}
                 </div>
-                <div class="text-xs text-stone-500 truncate">"${escapeHtml(p.nickname)}" · ${escapeHtml(p.homeClub)}</div>
+                <div class="text-xs text-stone-500 truncate">${escapeHtml(p.homeClub)}</div>
               </div>
               <div class="text-right shrink-0">
                 <div class="text-sm font-bold text-fairway-800 tabular-nums">${idx}</div>
@@ -3066,9 +3086,10 @@
                         <div class="flex items-center gap-3 min-w-0">
                           <span class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0" style="background:${p.color}">${escapeHtml(p.initials)}</span>
                           <div class="min-w-0">
-                            <div class="text-sm font-semibold text-fairway-900 truncate flex items-center gap-1.5">
-                              <span>${escapeHtml(p.name)}</span>
-                              ${p.id === me.id ? '<span class="text-[10px] text-gold-600 font-semibold">(You)</span>' : ''}
+                            <div class="text-sm font-semibold text-fairway-900 flex flex-wrap items-center gap-1.5 leading-snug">
+                              <span class="truncate">${escapeHtml(p.name)}</span>
+                              ${renderNickPill(p, false)}
+                              ${p.id === me.id ? '<span class="text-[10px] text-gold-600 font-semibold shrink-0">(You)</span>' : ''}
                             </div>
                             <div class="text-[11px] text-stone-500 tabular-nums">${idx} idx · Course Hcp ${ch}</div>
                           </div>
@@ -4046,8 +4067,9 @@
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
                     <h2 class="font-serif text-lg sm:text-xl font-bold text-fairway-900 truncate">${escapeHtml(player.name)}</h2>
+                    ${renderNickPill(player, false)}
                     <select id="score-player-select" aria-label="Switch player stats" class="px-2.5 py-1 rounded-full border border-cream-300 bg-white text-[11px] font-semibold text-fairway-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-fairway-500">
-                      ${state.players.map(p => `<option value="${p.id}" ${p.id === selectedPid ? 'selected' : ''}>${escapeHtml(p.nickname || p.name)}${p.id === state.currentPlayerId ? ' (You)' : ''}</option>`).join('')}
+                      ${state.players.map(p => `<option value="${p.id}" ${p.id === selectedPid ? 'selected' : ''}>${escapeHtml(formatPlayerOption(p))}${p.id === state.currentPlayerId ? ' (You)' : ''}</option>`).join('')}
                     </select>
                   </div>
                   <p class="text-[11px] text-stone-500">${ds.roundsCount} logged round${ds.roundsCount === 1 ? '' : 's'} · Personal trends &amp; SwingU-style breakdown</p>
@@ -4281,7 +4303,8 @@
                               <td class="px-4 py-2.5 font-semibold text-fairway-900 whitespace-nowrap">
                                 <span class="inline-flex items-center gap-2">
                                   <span class="w-6 h-6 rounded-full text-[9px] font-bold text-white flex items-center justify-center shrink-0" style="background:${pl.color}">${escapeHtml(pl.initials)}</span>
-                                  ${escapeHtml(pl.name)}
+                                  <span>${escapeHtml(pl.name)}</span>
+                                  ${renderNickPill(pl, false)}
                                 </span>
                               </td>
                             ` : ''}
@@ -4850,7 +4873,10 @@
                           <div class="flex items-center gap-2 min-w-[130px]">
                             <span class="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0" style="background:${r.player.color}">${escapeHtml(r.player.initials)}</span>
                             <div class="min-w-0">
-                              <div class="font-bold text-fairway-900 truncate">${escapeHtml(r.player.name)}</div>
+                              <div class="flex flex-wrap items-center gap-1">
+                                <span class="font-bold text-fairway-900 truncate">${escapeHtml(r.player.name)}</span>
+                                ${renderNickPill(r.player, false)}
+                              </div>
                               <div class="mt-0.5">${roleBadgeHtml(r.player, true)}</div>
                             </div>
                           </div>
@@ -4964,7 +4990,8 @@
                       <span class="truncate">${card.title}</span>
                       <i data-lucide="${card.icon}" class="w-4 h-4 shrink-0"></i>
                     </div>
-                    <div class="mt-2.5 font-serif text-base sm:text-lg font-bold truncate">${card.player ? escapeHtml(card.player.name) : '—'}</div>
+                    <div class="mt-2.5 font-serif text-base sm:text-lg font-bold leading-tight truncate">${card.player ? escapeHtml(card.player.name) : '—'}</div>
+                    ${card.player && getPlayerNick(card.player) ? `<div class="mt-1">${renderNickPill(card.player, true)}</div>` : ''}
                     <div class="mt-1 text-[11px] text-gold-200 font-semibold tabular-nums truncate">${escapeHtml(card.val)}</div>
                   </div>
                 ` : `
@@ -4973,7 +5000,8 @@
                       <span class="truncate">${card.title}</span>
                       <i data-lucide="${card.icon}" class="w-4 h-4 shrink-0 text-fairway-700"></i>
                     </div>
-                    <div class="mt-2.5 font-serif text-base sm:text-lg font-bold text-fairway-900 truncate">${card.player ? escapeHtml(card.player.name) : '—'}</div>
+                    <div class="mt-2.5 font-serif text-base sm:text-lg font-bold text-fairway-900 leading-tight truncate">${card.player ? escapeHtml(card.player.name) : '—'}</div>
+                    ${card.player && getPlayerNick(card.player) ? `<div class="mt-1">${renderNickPill(card.player, false)}</div>` : ''}
                     <div class="mt-1 text-[11px] text-stone-500 font-semibold tabular-nums truncate">${escapeHtml(card.val)}</div>
                   </div>
                 `).join('')}
@@ -5029,7 +5057,10 @@
                           <div class="flex items-center gap-2.5">
                             <span class="w-8 h-8 rounded-full text-xs font-bold text-white flex items-center justify-center shrink-0" style="background:${s.player.color}">${escapeHtml(s.player.initials)}</span>
                             <div>
-                              <div class="font-semibold text-fairway-900">${escapeHtml(s.player.name)}</div>
+                              <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="font-semibold text-fairway-900">${escapeHtml(s.player.name)}</span>
+                                ${renderNickPill(s.player, false)}
+                              </div>
                               <div class="text-[11px] text-stone-400">${s.roundsCount} rd${s.roundsCount === 1 ? '' : 's'}</div>
                             </div>
                           </div>
@@ -6409,6 +6440,7 @@
             caddyQuickScoreOpen = false;
             state.activeTab = 'caddy';
             saveState();
+            if (typeof pushLiveScoreNow === 'function') pushLiveScoreNow();
             closeModal();
             renderAll();
             showToast(`Round started: ${c.name} (${routingLabel})!`);
@@ -8918,7 +8950,7 @@
                         <div class="col-span-12 sm:col-span-3">
                           <label class="block text-[9px] font-bold uppercase text-stone-500 mb-0.5">Player</label>
                           <select name="playerId" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-cream-50 text-xs font-semibold">
-                            ${(canManage ? state.players : [me]).map(p => `<option value="${p.id}" ${p.id === me.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+                            ${(canManage ? state.players : [me]).map(p => `<option value="${p.id}" ${p.id === me.id ? 'selected' : ''}>${escapeHtml(formatPlayerOption(p))}</option>`).join('')}
                           </select>
                         </div>
                         <div class="col-span-3 sm:col-span-2">
@@ -8950,7 +8982,7 @@
                           return `
                             <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isWin ? 'bg-gold-50 border-gold-400' : 'bg-cream-50/60 border-cream-200'} text-xs">
                               <div class="flex items-center gap-2 min-w-0">
-                                <span class="font-bold text-fairway-900">${isWin ? '🏆 ' : ''}${escapeHtml(p.name)}</span>
+                                <span class="flex flex-wrap items-center gap-1.5 font-bold text-fairway-900">${isWin ? '🏆 ' : ''}<span>${escapeHtml(p.name)}</span>${renderNickPill(p, false)}</span>
                                 ${en.club ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-cream-200 text-stone-600">${escapeHtml(en.club)}</span>` : ''}
                               </div>
                               <div class="flex items-center gap-2 shrink-0">
@@ -10038,7 +10070,10 @@
               <button type="button" data-wel-claim="${escapeHtml(p.id)}" class="w-full min-h-[52px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl border-2 border-cream-200 bg-white hover:border-fairway-600 hover:bg-fairway-50/60 transition text-left">
                 <span class="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white shrink-0" style="background:${p.color || '#1c523b'}">${escapeHtml(p.initials || '?')}</span>
                 <span class="flex-1 min-w-0">
-                  <span class="block text-sm font-bold text-fairway-900 truncate">${escapeHtml(p.name)}</span>
+                  <span class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-sm font-bold text-fairway-900 truncate">${escapeHtml(p.name)}</span>
+                    ${renderNickPill(p, false)}
+                  </span>
                   <span class="block text-[11px] text-stone-500 truncate">${escapeHtml(meta.label)}</span>
                 </span>
                 ${lockBadge}

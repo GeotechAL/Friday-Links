@@ -697,13 +697,14 @@
       // Same project & group as index.html. Paste your public anon/publishable key below
       // (or enter it inside ⚙ Setup on your watch/phone). Never paste a secret/service_role key.
       const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6y';
+      const SUPABASE_ANON_KEY = '';
       const SUPABASE_GROUP_SLUG = 'friday-links-nc';
 
       // Exact same localStorage keys used by index.html
       const STORAGE_KEY = 'friday_links_v3_live';
       const SUPABASE_CFG_KEY = 'friday_links_supabase_cfg_v1';
       const WATCH_PREF_KEY = 'friday_links_watch_pref_v1';
+      const MY_PLAYER_KEY = 'friday_links_my_player_id_v1';
 
       // Minimal built-in fallback if opening watch.html before syncing from Supabase
       const FALLBACK_COURSES = [
@@ -772,6 +773,15 @@
         if (noteEl) {
           noteEl.textContent = 'Status: ' + status.toUpperCase() + ' — ' + syncNote;
         }
+        const _gChip = document.getElementById('gps-chip');
+        if (_gChip && status === 'error') {
+          _gChip.textContent = `Sync err · ${String(syncNote || '').slice(0, 22)}`;
+          _gChip.className = 'gps-line warn';
+        }
+      }
+
+      function isValidSupabaseUrl(u) {
+        return /^https:\/\/[a-z0-9-]+\.supabase\.co(\/?|$)/i.test(String(u || '').trim());
       }
 
       function getSupabaseConfig() {
@@ -780,8 +790,12 @@
           const raw = storageGet(SUPABASE_CFG_KEY);
           if (raw) saved = JSON.parse(raw) || {};
         } catch (_) {}
-        const url = String(saved.url || SUPABASE_URL || '').trim().replace(/\/+$/, '');
-        const anonKey = String(saved.anonKey || SUPABASE_ANON_KEY || '').trim();
+        const savedUrl = String(saved.url || '').trim().replace(/\/+$/, '');
+        const codeUrl = String(SUPABASE_URL || '').trim().replace(/\/+$/, '');
+        const url = isValidSupabaseUrl(savedUrl) ? savedUrl : (isValidSupabaseUrl(codeUrl) ? codeUrl : (savedUrl || codeUrl));
+        const savedKey = String(saved.anonKey || '').trim();
+        const codeKey = String(SUPABASE_ANON_KEY || '').trim();
+        const anonKey = (isValidSupabaseUrl(savedUrl) && savedKey) ? savedKey : (codeKey || savedKey);
         const groupSlug = String(saved.groupSlug || SUPABASE_GROUP_SLUG || 'friday-links-nc').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-') || 'friday-links-nc';
         return {
           url,
@@ -809,7 +823,10 @@
             if (parsed && typeof parsed === 'object') {
               if (Array.isArray(parsed.players) && parsed.players.length) state.players = parsed.players;
               if (Array.isArray(parsed.courses) && parsed.courses.length) state.courses = parsed.courses;
-              if (parsed.activePlayerId) state.activePlayerId = parsed.activePlayerId;
+              const claimed = String(storageGet(MY_PLAYER_KEY) || '').trim();
+              if (claimed && state.players.some(p => p.id === claimed)) state.activePlayerId = claimed;
+              else if (parsed.currentPlayerId && state.players.some(p => p.id === parsed.currentPlayerId)) state.activePlayerId = parsed.currentPlayerId;
+              else if (parsed.activePlayerId) state.activePlayerId = parsed.activePlayerId;
               if (parsed.activeRound && typeof parsed.activeRound === 'object') {
                 state.activeRound = Object.assign({}, state.activeRound, parsed.activeRound);
                 if (!state.activeRound.holes) state.activeRound.holes = {};
@@ -964,7 +981,6 @@
         if (!ls || !ls.player_id || ls.player_id !== state.activePlayerId) return false;
         const rowTs = Date.parse(ls.updated_at || '') || 0;
         if (rowTs > 0 && rowTs <= lastAppliedRemoteTs) return false;
-        if (lastLocalPushTs > 0 && rowTs > 0 && rowTs < lastLocalPushTs - 500) return false;
         lastAppliedRemoteTs = Math.max(lastAppliedRemoteTs, rowTs);
 
         let courseChanged = false;
@@ -1034,11 +1050,15 @@
             .eq('group_slug', cfg.groupSlug)
             .eq('player_id', me.id)
             .maybeSingle();
-          if (!error && ls) {
+          if (error) {
+            setSyncUI('error', error.message || 'Poll failed');
+          } else if (ls) {
             applyRemoteWatchLiveRow(ls, true);
             setSyncUI('live', 'Synced · ' + cfg.groupSlug);
           }
-        } catch (_) {}
+        } catch (err) {
+          setSyncUI('error', err && err.message ? err.message : 'Poll error');
+        }
       }
 
       function initSupabase() {
@@ -1147,9 +1167,7 @@
           const me = getPlayer();
           const course = getCourse();
           const ar = state.activeRound;
-          const nowIso = new Date().toISOString();
-          lastLocalPushTs = Date.now();
-          const { error } = await supaClient.from('live_scores').upsert({
+          const { data: savedRow, error } = await supaClient.from('live_scores').upsert({
             group_slug: cfg.groupSlug,
             player_id: me.id,
             player_name: me.name,
@@ -1160,10 +1178,13 @@
             round_type: ar.roundType || '18',
             current_hole: Number(ar.currentHole) || 1,
             holes: ar.holes || {},
-            updated_at: nowIso
-          }, { onConflict: 'group_slug,player_id' });
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'group_slug,player_id' }).select('updated_at').maybeSingle();
           if (error) throw error;
-          lastAppliedRemoteTs = Math.max(lastAppliedRemoteTs, Date.parse(nowIso) || 0);
+          if (savedRow && savedRow.updated_at) {
+            const st = Date.parse(savedRow.updated_at) || 0;
+            if (st > 0) lastAppliedRemoteTs = Math.max(lastAppliedRemoteTs, st);
+          }
           setSyncUI('live', 'Synced · ' + cfg.groupSlug);
           return true;
         } catch (err) {
@@ -1275,9 +1296,18 @@
         document.getElementById('save-next-btn').textContent = num < _rb.end
           ? (h.logged ? 'Update & Next ›' : 'Save & Next ›')
           : (h.logged ? `Update H${_rb.end} ✓` : `Save H${_rb.end} ✓`);
-        if (state.activeRound.started === false) {
-          const gEl = document.getElementById('gps-chip');
-          if (gEl) { gEl.textContent = 'Round ended · Start on phone'; gEl.className = 'gps-line warn'; }
+        const _gEl = document.getElementById('gps-chip');
+        if (_gEl) {
+          if (syncStatus === 'error') {
+            _gEl.textContent = `Sync err · ${String(syncNote || '').slice(0, 22)}`;
+            _gEl.className = 'gps-line warn';
+          } else if (syncStatus === 'local') {
+            _gEl.textContent = 'Add key in Setup';
+            _gEl.className = 'gps-line warn';
+          } else if (state.activeRound.started === false) {
+            _gEl.textContent = 'Round ended · Phone';
+            _gEl.className = 'gps-line warn';
+          }
         }
 
         // Hole grid in drawer
