@@ -1297,6 +1297,8 @@
           adopted = true;
         } else if (rowStart && ar.startedAt && rowStart !== ar.startedAt) return false; // a different round
         const got = flTakeRow(ar, row);
+        if (flRowRound(row).fin) { flDonePending = false; if (flCloseRound()) return true; } // closed on the watch
+        if (got.saved.length) flAfterHoleSaved(got.saved);
         if (!adopted && !got.saved.length && !got.moved) return false;
         saveState({ skipCloud: true });
         const last = got.saved[got.saved.length - 1];
@@ -1310,7 +1312,9 @@
         const typing = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.closest('#app-main') && !a.closest('#qs-form');
         if (typing) { a.addEventListener('blur', () => setTimeout(renderAll, 50), { once: true }); return; }
         if (a && a.closest && a.closest('#qs-form')) a.blur();
+        if (flDonePending) caddyQuickScoreOpen = false;
         renderAll();
+        flShowDone();
       }
       let flPollBusy = false;
       async function flPollMine() {
@@ -1470,7 +1474,7 @@
               started: !!ar.started,
               round_type: ar.roundType || '18',
               current_hole: Number(ar.currentHole) || 1,
-              holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { ...(row && flRowRound(row).wgps ? { wgps: flRowRound(row).wgps } : {}), startedAt: ar.startedAt, nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 }, hcp: course ? getCourseHandicap(getPlayerIndex(me.id), course, ar.tee) : 0, ...(flRelay && Date.now() - flRelay.t < 30000 ? { gps: Object.assign({}, flRelay, { age: Date.now() - flRelay.t }) } : {}) } } : {}),
+              holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { ...(row && flRowRound(row).wgps ? { wgps: flRowRound(row).wgps } : {}), startedAt: ar.startedAt, start: Number(ar.startingHole) || 1, nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 }, hcp: course ? getCourseHandicap(getPlayerIndex(me.id), course, ar.tee) : 0, ...(flRelay && Date.now() - flRelay.t < 30000 ? { gps: Object.assign({}, flRelay, { age: Date.now() - flRelay.t }) } : {}) } } : {}),
               updated_at: new Date().toISOString()
             };
             const res = row
@@ -1558,7 +1562,7 @@
               if (status === 'SUBSCRIBED') setSyncStatus('live', `Live · ${cfg.groupSlug}`);
             });
           if (flMineTimer) clearInterval(flMineTimer);
-          flMineTimer = setInterval(() => { if (state.activeRound && state.activeRound.started) flPollMine(); }, 4000);
+          flMineTimer = setInterval(() => { if (state.activeRound && state.activeRound.started) { flPollMine(); if (flDonePending) flShowDone(); } }, 4000);
           if (supaLivePollTimer) clearInterval(supaLivePollTimer);
           supaLivePollTimer = setInterval(async () => {
             if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -6408,6 +6412,60 @@
         }
       }
 
+      // Which holes still need a score, and which hole is played last (shotgun starts wrap around)
+      function flMissing(ar, b) {
+        const out = [];
+        for (let h = b.start; h <= b.end; h++) if (!(ar.holes && ar.holes[h] && ar.holes[h].logged)) out.push(h);
+        return out;
+      }
+      function flLastHole(b, startHole) { const s = Number(startHole) || b.start; return s > b.start && s <= b.end ? s - 1 : b.end; }
+      let flDonePending = false;
+      // After a save: close out when every hole is in, or when the last hole is done and something is missing
+      function flAfterHoleSaved(holesSaved) {
+        const ar = state.activeRound;
+        if (!ar || !ar.started) return false;
+        const b = getRoundHoleBounds(ar), miss = flMissing(ar, b), last = flLastHole(b, ar.startingHole);
+        if (!miss.length || holesSaved.includes(last)) { flDonePending = true; return true; }
+        if (holesSaved.includes(b.end) && Number(ar.currentHole) === b.end) { ar.currentHole = b.start; saveState(); }
+        return false;
+      }
+      function flShowDone() {
+        const ar = state.activeRound;
+        if (!flDonePending || !document.getElementById('modal-root').classList.contains('hidden')) return;
+        flDonePending = false;
+        if (!ar || !ar.started) return;
+        const course = getCourse(ar.courseId), b = getRoundHoleBounds(ar), miss = flMissing(ar, b), sum = getActiveRoundSummary(course);
+        if (!sum.loggedCount) return;
+        const cell = h => { const x = ar.holes[h], on = x && x.logged; return `<button type="button" data-done-hole="${h}" class="touch-target rounded-lg border text-center py-1 ${on ? 'border-cream-200 bg-white' : 'border-red-300 bg-red-50'}"><span class="block text-[10px] text-stone-500">${h}</span><span class="block text-sm font-extrabold tabular-nums ${on ? 'text-fairway-900' : 'text-red-700'}">${on ? x.score : '?'}</span></button>`; };
+        const par = sum.toPar === 0 ? 'Even' : sum.toPar > 0 ? '+' + sum.toPar : sum.toPar;
+        openModal(miss.length ? 'Almost done' : 'Round complete', `
+          <div class="space-y-4">
+            <div class="rounded-2xl bg-fairway-800 text-cream-50 p-5 text-center">
+              <div class="text-sm font-semibold text-fairway-200">${escapeHtml(getCourseComboName(course, ar))}</div>
+              <div class="text-5xl font-extrabold text-gold-300 tabular-nums mt-1">${sum.score}</div>
+              <div class="text-sm font-semibold">${par} · ${sum.putts} putts · ${sum.loggedCount} holes</div>
+            </div>
+            ${miss.length ? `<p class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-sm text-amber-900"><strong>No score for hole${miss.length > 1 ? 's' : ''} ${miss.join(', ')}.</strong></p>` : ''}
+            <div><div class="grid grid-cols-6 sm:grid-cols-9 gap-1">${Array.from({ length: b.total }, (_, i) => cell(b.start + i)).join('')}</div><p class="mt-1.5 text-xs text-stone-500">Tap a hole to change it.</p></div>
+            ${miss.length ? `<button type="button" id="dn-fill" class="touch-target w-full py-3.5 rounded-xl bg-gold-400 text-fairway-900 text-base font-extrabold">Enter hole ${miss[0]}</button>
+            <button type="button" id="dn-save" class="touch-target w-full py-2.5 rounded-xl border border-cream-300 bg-white text-sm font-semibold text-stone-700">Save and close with ${sum.loggedCount} holes</button>`
+            : '<button type="button" id="dn-save" class="touch-target w-full py-3.5 rounded-xl bg-gold-400 text-fairway-900 text-base font-extrabold">Save and close round</button>'}
+          </div>`, body => {
+          const go = h => { state.activeRound.currentHole = h; caddyQuickScoreOpen = true; state.activeTab = 'caddy'; saveState(); closeModal(); renderAll(); };
+          body.querySelectorAll('[data-done-hole]').forEach(x => x.addEventListener('click', () => go(Number(x.dataset.doneHole))));
+          body.querySelector('#dn-fill')?.addEventListener('click', () => go(miss[0]));
+          body.querySelector('#dn-save').addEventListener('click', () => { closeModal(); flCloseRound(); });
+        });
+      }
+      function flCloseRound() {
+        const saved = saveActiveRoundToHistory(getCourse(state.activeRound.courseId), 'Live round');
+        if (!saved) return false;
+        pushLiveScoreNow();
+        renderAll();
+        window.scrollTo(0, 0);
+        showToast(`Round saved: ${saved.sum.score} (${saved.sum.toPar === 0 ? 'even' : saved.sum.toPar > 0 ? '+' + saved.sum.toPar : saved.sum.toPar})`);
+        return true;
+      }
       function openEndRoundModal(container) {
         const course = getCourse((state.activeRound && state.activeRound.courseId) || state.caddy.courseId);
         const sum = getActiveRoundSummary(course);
@@ -6427,7 +6485,7 @@
             </div>
             <p class="text-xs text-stone-600 leading-relaxed">
               ${sum.loggedCount > 0
-                ? 'Finish & save to push your holes, putts, and shot stats to Scores & Game Lab, or end without saving to return to pre-round mode.'
+                ? (m => (m.length ? `<strong class="text-amber-800">No score for hole${m.length > 1 ? 's' : ''} ${m.join(', ')}.</strong> ` : ''))(flMissing(state.activeRound, getRoundHoleBounds(state.activeRound))) + 'Finish &amp; save keeps your round in Scores. End without saving returns to the start screen.'
                 : 'No hole scores are logged yet. End the round to return to pre-round mode, or keep playing to log holes.'}
             </p>
             <div class="flex flex-col sm:flex-row justify-end gap-2 pt-2 border-t border-cream-200">
@@ -8154,7 +8212,7 @@
           if (h && Array.isArray(h.shots)) allShots.push(...h.shots);
         });
         const roundRec = {
-          id: 'r' + Date.now(),
+          id: 'r' + (Date.parse(ar.startedAt || '') || Date.now()) + '-' + me.id,
           playerId: me.id,
           date: ar.date || flToday(),
           courseId: course.id,
@@ -8178,6 +8236,7 @@
           shots: allShots,
           notes: `Tracked ${sum.loggedCount} hole${sum.loggedCount === 1 ? '' : 's'} (${ar.routingLabel || bounds.label})${sourceLabel ? ' · ' + sourceLabel : ''}${allShots.length ? ` · ${allShots.length} shots` : ''}`
         };
+        state.rounds = state.rounds.filter(r => r.id !== roundRec.id); // closed from two devices: keep one
         state.rounds.push(roundRec);
         state.scoreFilterPlayerId = me.id;
         state.activeRound = createFreshActiveRound(course);
@@ -8323,8 +8382,7 @@
               <div class="pt-2 border-t border-cream-200 flex items-center justify-between gap-2">
                 <button type="button" id="qs-open-full-btn" class="text-[11px] font-bold text-fairway-700 hover:underline whitespace-nowrap">Full Tracker ↓</button>
                 <div class="flex items-center gap-1.5">
-                  <button type="submit" data-qs-action="save" class="px-3 py-2 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-bold shadow-sm transition whitespace-nowrap">Save H${curNum}</button>
-                  <button type="button" id="qs-save-next-btn" class="px-3 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold shadow-sm transition whitespace-nowrap">${curNum < 18 ? `Save & H${curNum + 1} →` : 'Save & Done'}</button>
+                  <button type="submit" data-qs-action="save" class="touch-target px-6 py-3 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-sm font-extrabold shadow-sm transition whitespace-nowrap">Save hole ${curNum}</button>
                 </div>
               </div>
             </div>
@@ -8434,7 +8492,9 @@
           });
         });
 
+        // Saving always closes the box and shows the next hole's distances and club
         const commitQuickScore = (keepOpenAfterAdvance) => {
+          if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
           hData.hole = curNum;
           hData.score = Math.max(1, Math.min(15, parseInt(scoreInp ? scoreInp.value : hData.score, 10) || hData.par));
           hData.putts = Math.max(0, Math.min(8, parseInt(puttsInp ? puttsInp.value : hData.putts, 10) || 0));
@@ -8451,13 +8511,17 @@
             state.activeRound.currentHole = qsBounds.end;
             caddyQuickScoreOpen = false;
           }
+          const done = flAfterHoleSaved([curNum]);
+          if (done) caddyQuickScoreOpen = false;
           saveState();
           if (typeof pushLiveScoreNow === 'function') pushLiveScoreNow();
           renderCaddyTab(container);
+          if (done) { flShowDone(); return; }
+          window.scrollTo({ top: 0, behavior: 'smooth' });
           if (!isFinalHole) {
             showToast(`Hole ${curNum} saved (${hData.score}) — moved to Hole ${curNum + 1}`);
           } else {
-            showToast(`Final hole (Hole ${curNum}) saved (${hData.score}) — tap End / Finish & Save Round!`, 'gold');
+            showToast(`Hole ${curNum} saved (${hData.score})`);
           }
         };
 
@@ -8467,8 +8531,6 @@
           commitQuickScore(false);
         });
 
-        const saveNextBtn = dd.querySelector('#qs-save-next-btn');
-        if (saveNextBtn) saveNextBtn.addEventListener('click', () => commitQuickScore(true));
 
         const fullBtn = dd.querySelector('#qs-open-full-btn');
         if (fullBtn) fullBtn.addEventListener('click', () => {
@@ -8727,9 +8789,11 @@
           } else {
             state.activeRound.currentHole = htBounds.end;
           }
+          const done = flAfterHoleSaved([curNum]);
           saveState();
           if (typeof pushLiveScoreNow === 'function') pushLiveScoreNow();
           renderCaddyTab(container);
+          if (done) { flShowDone(); return; }
           if (!isFinalHole) {
             showToast(`Hole ${curNum} saved (${hData.score}) — moved to Hole ${curNum + 1}`);
           } else {
@@ -12504,7 +12568,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.13';
+      var VERSION = '2026.12.26.14';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

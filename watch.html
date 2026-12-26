@@ -965,6 +965,48 @@
           h.par = par;
         });
       }
+      // Which holes still need a score, and which hole is played last (shotgun starts wrap around)
+      function flMissing(ar, b) {
+        const out = [];
+        for (let h = b.start; h <= b.end; h++) if (!(ar.holes && ar.holes[h] && ar.holes[h].logged)) out.push(h);
+        return out;
+      }
+      function flLastHole(b, startHole) { const s = Number(startHole) || b.start; return s > b.start && s <= b.end ? s - 1 : b.end; }
+      let doneBusy = false;
+      function closeDone() { const p = document.getElementById('done-panel'); if (p) p.remove(); }
+      function showDone() {
+        closeDone();
+        const ar = state.activeRound, b = getRoundBounds(), miss = flMissing(ar, b), course = getCourse();
+        let total = 0, toPar = 0, n = 0;
+        for (let i = b.start; i <= b.end; i++) { const h = ar.holes[i]; if (h && h.logged) { n++; total += Number(h.score); toPar += Number(h.score) - getHoleMeta(course, i).par; } }
+        const d = document.createElement('div');
+        d.id = 'done-panel';
+        d.style.cssText = 'position:fixed;inset:0;z-index:900;background:#000;color:#fff;overflow-y:auto;padding:12px 10px 40px;text-align:center;font-family:inherit';
+        const btn = (label, bg, fg, fn) => {
+          const x = document.createElement('button');
+          x.type = 'button'; x.textContent = label;
+          x.style.cssText = `display:block;width:100%;min-height:48px;margin:8px 0 0;border:0;border-radius:14px;background:${bg};color:${fg};font-size:16px;font-weight:800`;
+          x.addEventListener('click', () => fn(x));
+          d.appendChild(x);
+        };
+        d.innerHTML = `<div style="font-size:15px;font-weight:800">${miss.length ? 'Almost done' : 'Round complete'}</div><div style="font-size:52px;line-height:1.1;font-weight:900;color:#fcd34d">${total}</div><div style="font-size:14px;font-weight:700">${toPar === 0 ? 'Even' : toPar > 0 ? '+' + toPar : toPar} · ${n} holes</div>` + (miss.length ? `<div style="margin-top:6px;font-size:14px;font-weight:700;color:#fca5a5">No score: ${miss.join(', ')}</div>` : '');
+        const save = async x => {
+          if (doneBusy) return;
+          doneBusy = true; x.textContent = 'Saving…';
+          ar.fin = Date.now();
+          saveLocalState();
+          const ok = await pushLiveScore();
+          doneBusy = false;
+          if (ok) { x.textContent = 'Sent to phone ✓'; x.disabled = true; }
+          else if (isRoundWaiting()) closeDone();
+          else { ar.fin = 0; x.textContent = 'No signal. Try again'; }
+        };
+        if (miss.length) btn('Enter hole ' + miss[0], '#fcd34d', '#111', () => { ar.currentHole = miss[0]; saveLocalState(); closeDone(); render(); });
+        btn(miss.length ? 'Save without it' : 'Save & close', miss.length ? '#1f2937' : '#fcd34d', miss.length ? '#fff' : '#111', save);
+        btn('Back to scores', '#1f2937', '#fff', closeDone);
+        document.body.appendChild(d);
+      }
+
       function ensureHole(num) {
         flFixPars(getCourse());
         const course = getCourse();
@@ -1434,6 +1476,7 @@
           state.courses = state.courses.concat([{ id: ls.course_id, name: ls.course_name || 'Course', standIn: true, tees: [], holesPar: [] }]);
         }
         const rowStart = (ls.holes && ls.holes._r && ls.holes._r.startedAt) || null;
+        if (ls.holes && ls.holes._r && ls.holes._r.start) state.activeRound.startAt = ls.holes._r.start;
         if (ls.holes && ls.holes._r && ls.holes._r.hcp != null) state.activeRound.hcp = ls.holes._r.hcp;
         if (ls.started === true && rowStart && rowStart !== state.activeRound.startedAt) {
           // A new round was started on the phone: clear the last one
@@ -1441,6 +1484,7 @@
           state.activeRound.startedAt = rowStart;
           state.activeRound.started = false;
           state.activeRound.navAt = 0;
+          state.activeRound.fin = 0;
           state.activeRound.navH = Number(state.activeRound.currentHole) || 1;
           if (!flRowRound(ls).nav) state.activeRound.currentHole = state.activeRound.navH = Number(ls.current_hole) || 1;
         }
@@ -1659,7 +1703,7 @@
               headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
               body: JSON.stringify({
                 current_hole: Number(ar.currentHole) || 1,
-                holes: Object.assign({}, row.holes, ar.holes, { _r: Object.assign({}, flRowRound(row), gpsWhy ? { wgps: gpsWhy } : {}, { nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 } }) }),
+                holes: Object.assign({}, row.holes, ar.holes, { _r: Object.assign({}, flRowRound(row), gpsWhy ? { wgps: gpsWhy } : {}, ar.fin ? { fin: ar.fin } : {}, { nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 } }) }),
                 updated_at: new Date().toISOString()
               })
             });
@@ -1772,6 +1816,7 @@
         if (quickBtn) quickBtn.textContent = waiting ? 'SYNC ↻' : 'GPS ↻';
 
         if (waiting) {
+          closeDone();
           document.getElementById('hole-label').textContent = '--';
           const parEl = document.getElementById('par-label');
           if (parEl) parEl.textContent = 'WAIT';
@@ -2011,10 +2056,14 @@
         const b = getRoundBounds();
         const isFinal = num >= b.end;
         if (!isFinal) state.activeRound.currentHole = num + 1;
+        const left = flMissing(state.activeRound, b);
+        const isDone = !left.length || num === flLastHole(b, state.activeRound.startAt);
+        if (isFinal && !isDone) state.activeRound.currentHole = b.start;
         saveLocalState();
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
 
+        if (isDone) { showDone(); await pushLiveScore(); return; }
         const synced = await pushLiveScore();
         if (!isFinal) {
           showToast(synced ? `H${num} saved → H${num + 1}` : `H${num} saved (local) → H${num + 1}`, !synced);
@@ -2110,7 +2159,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.13';
+      var VERSION = '2026.12.26.14';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
