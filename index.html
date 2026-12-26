@@ -368,8 +368,8 @@
       // Optional: Paste your Supabase Project URL & anon key below (or enter them
       // inside the app via the top-right Sync badge / Group Sync modal).
       // Leave blank for localStorage-only offline mode.
-      const SUPABASE_URL = 'https://qwsbvwsnsyqkzmskyyej.supabase.co';
-      const SUPABASE_ANON_KEY = 'sb_publishable_3Mj6qQPwHV5vQSrQ7oLaSA_hrFTrD6';
+      const SUPABASE_URL = '';
+      const SUPABASE_ANON_KEY = '';
       const SUPABASE_GROUP_SLUG = 'friday-links-nc';
       const SUPABASE_CFG_KEY = 'friday_links_supabase_cfg_v1';
 
@@ -2023,12 +2023,26 @@
         return found;
       }
       function getOutingCounts(outing) {
-        const counts = { in: 0, maybe: 0, out: 0, waitlist: Array.isArray(outing.waitlist) ? outing.waitlist.length : 0 };
+        const counts = { in: 0, maybe: 0, out: 0, pending: 0, waitlist: Array.isArray(outing.waitlist) ? outing.waitlist.length : 0 };
         state.players.forEach(p => {
-          const s = (outing.rsvps && outing.rsvps[p.id]) || 'out';
-          counts[s] = (counts[s] || 0) + 1;
+          const raw = outing && outing.rsvps ? outing.rsvps[p.id] : '';
+          if (raw === 'in' || raw === 'maybe' || raw === 'out') {
+            counts[raw] += 1;
+          } else {
+            counts.pending += 1;
+          }
         });
         return counts;
+      }
+      function getOutingRosterTitle(outing) {
+        if (!outing || !outing.date) return 'Outing Roster';
+        const parts = String(outing.date).trim().split('-').map(Number);
+        if (parts.length !== 3 || parts.some(n => isNaN(n))) return 'Outing Roster';
+        const d = new Date(parts[0], parts[1] - 1, parts[2]);
+        if (isNaN(d.getTime())) return 'Outing Roster';
+        const weekday = d.toLocaleDateString('en-US', { weekday: 'long' });
+        const shortMd = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        return `${weekday}'s Roster · ${shortMd}`;
       }
       function formatSlotFromTimeInput(hhmm) {
         if (!hhmm || !/^\d{1,2}:\d{2}$/.test(String(hhmm).trim())) return '';
@@ -2938,7 +2952,8 @@
 
         const course = getCourse(outing.courseId);
         const tee = getTee(course, outing.tee);
-        const myRsvp = (outing.rsvps && outing.rsvps[me.id]) || 'out';
+        const rawMyRsvp = outing.rsvps && outing.rsvps[me.id];
+        const myRsvp = (rawMyRsvp === 'in' || rawMyRsvp === 'maybe' || rawMyRsvp === 'out') ? rawMyRsvp : 'pending';
         const spotInfo = getOutingSpotInfo(outing);
         const counts = spotInfo.counts;
         const myWaitlisted = Array.isArray(outing.waitlist) && outing.waitlist.includes(me.id);
@@ -2949,8 +2964,66 @@
         const filteredOutings = ttFilter === 'upcoming' ? split.upcoming : (ttFilter === 'past' ? split.past : split.all);
         const canBookTT = hasPerm(me, 'manageTeeTimes');
 
+        const rosterTitle = getOutingRosterTitle(outing);
+        const rosterGroups = [
+          { key: 'in', label: 'In', badgeCls: 'bg-fairway-100 text-fairway-900 border-fairway-300', headCls: 'bg-emerald-50/90 text-emerald-900 border-emerald-200', members: [] },
+          { key: 'waitlist', label: 'Waitlist', badgeCls: 'bg-amber-200 text-amber-900 border-amber-300', headCls: 'bg-amber-100/80 text-amber-900 border-amber-300', members: [] },
+          { key: 'maybe', label: 'Maybe', badgeCls: 'bg-amber-50 text-amber-900 border-amber-300', headCls: 'bg-amber-50/80 text-amber-800 border-amber-200', members: [] },
+          { key: 'out', label: 'Out', badgeCls: 'bg-stone-100 text-stone-700 border-stone-300', headCls: 'bg-stone-100/90 text-stone-700 border-stone-200', members: [] },
+          { key: 'pending', label: 'Not Yet RSVP\'d', badgeCls: 'bg-cream-100 text-stone-600 border-cream-300 border-dashed', headCls: 'bg-cream-100/90 text-stone-700 border-cream-300', members: [] }
+        ];
+        state.players.forEach(p => {
+          const isWl = Array.isArray(outing.waitlist) && outing.waitlist.includes(p.id);
+          const rawS = outing.rsvps && outing.rsvps[p.id];
+          const s = (rawS === 'in' || rawS === 'maybe' || rawS === 'out') ? rawS : 'pending';
+          const gk = isWl ? 'waitlist' : s;
+          const grp = rosterGroups.find(g => g.key === gk);
+          if (grp) grp.members.push({ p, s, isWl });
+        });
+
         container.innerHTML = `
           <div class="space-y-5">
+            ${renderTeeTimeFilterBarHtml(split, ttFilter, canBookTT)}
+
+            <!-- Top Outing / Tee-Time Switcher Strip -->
+            <section aria-label="Switch upcoming tee time">
+              ${filteredOutings.length === 0 ? `
+                <div class="rounded-2xl border border-dashed border-cream-300 bg-cream-50/70 p-5 text-center space-y-2.5">
+                  <div class="text-sm font-semibold text-fairway-900">No ${ttFilter === 'all' ? '' : ttFilter + ' '}tee times found.</div>
+                  <p class="text-xs text-stone-500">${ttFilter === 'upcoming' ? 'Book the next tee time or switch to Past / All to view prior outings.' : 'Switch to Upcoming / All to view scheduled outings.'}</p>
+                  ${canBookTT ? `<button type="button" id="empty-filter-book-btn" class="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold transition">+ Book Tee Time</button>` : ''}
+                </div>
+              ` : `
+                <div class="flex items-stretch gap-2.5 overflow-x-auto scroll-clean pb-1">
+                  ${filteredOutings.map(o => {
+                    const c = getCourse(o.courseId);
+                    const si = getOutingSpotInfo(o);
+                    const active = o.id === outing.id;
+                    const past = isPastDate(o.date);
+                    const myOs = o.rsvps && o.rsvps[me.id];
+                    const myTag = myOs === 'in' ? 'In' : myOs === 'maybe' ? 'Maybe' : myOs === 'out' ? 'Out' : 'Pending';
+                    return `
+                      <button type="button" data-select-outing="${o.id}" class="min-h-[56px] px-4 py-2.5 rounded-2xl border-2 text-left shrink-0 transition ${
+                        active
+                          ? 'bg-fairway-800 text-cream-50 border-gold-400 shadow-md'
+                          : 'bg-white text-fairway-900 border-cream-300 hover:border-gold-400'
+                      }">
+                        <div class="flex items-center gap-2">
+                          <span class="text-xs sm:text-sm font-extrabold whitespace-nowrap">${escapeHtml(formatDateTiny(o.date))} · ${escapeHtml(o.teeWindow)}</span>
+                          ${past
+                            ? `<span class="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${active ? 'bg-stone-600 text-stone-100' : 'bg-stone-200 text-stone-700'}">Past</span>`
+                            : si.isFull
+                              ? `<span class="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">Full</span>`
+                              : `<span class="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${active ? 'bg-gold-400 text-fairway-900' : 'bg-emerald-100 text-emerald-800'}">${active ? 'Viewing' : 'Upcoming'}</span>`}
+                        </div>
+                        <div class="text-[11px] sm:text-xs font-semibold truncate max-w-[230px] mt-0.5 tabular-nums ${active ? 'text-gold-200' : 'text-stone-500'}">${escapeHtml(c.name)} · ${si.filled}/${si.maxSpots} in · You: ${myTag}</div>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              `}
+            </section>
+
             <!-- Hero Announcement Card with Crisp Country-Club SVG Backdrop -->
             <section class="relative rounded-2xl overflow-hidden shadow-md border border-fairway-800/30 bg-fairway-800 text-cream-50">
               <svg viewBox="0 0 1200 320" preserveAspectRatio="xMidYMid slice" class="absolute inset-0 w-full h-full opacity-55 pointer-events-none" aria-hidden="true">
@@ -3004,10 +3077,10 @@
 
                 <div class="flex flex-col gap-2.5 lg:min-w-[295px] shrink-0">
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-[11px] uppercase tracking-wider text-gold-200 font-bold">Your RSVP (${escapeHtml(me.nickname)})</span>
+                    <span class="text-[11px] uppercase tracking-wider text-gold-200 font-bold">Your RSVP: ${myRsvp === 'in' ? 'In' : myRsvp === 'maybe' ? 'Maybe' : myRsvp === 'out' ? 'Out' : 'Not yet responded'}</span>
                     <span class="text-[11px] font-extrabold px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 tabular-nums ${spotInfo.isFull ? 'bg-red-600 text-white' : 'bg-emerald-500 text-white'}">${spotInfo.isFull ? 'FULL · 0 spots left' : `${spotsLeft} of ${spotInfo.maxSpots} spots open`}</span>
                   </div>
-                  <div class="text-[11px] text-cream-100/85 font-semibold tabular-nums">${spotInfo.filled} in · ${counts.maybe} maybe · ${counts.out} out${spotInfo.guests > 0 ? ` (${spotInfo.guests} guest${spotInfo.guests === 1 ? '' : 's'})` : ''}</div>
+                  <div class="text-[11px] text-cream-100/90 font-semibold tabular-nums">${spotInfo.filled} in · ${counts.maybe} maybe · ${counts.out} out · ${counts.pending} pending${spotInfo.guests > 0 ? ` (${spotInfo.guests} guest${spotInfo.guests === 1 ? '' : 's'})` : ''}</div>
                   <div class="grid grid-cols-3 gap-2">
                     <button data-rsvp-me="in" class="min-h-[48px] px-2 sm:px-3 py-2.5 rounded-xl text-[13px] sm:text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'in' ? 'bg-gold-400 text-fairway-900 border-gold-200 shadow-md' : myWaitlisted ? 'bg-amber-400 text-fairway-900 border-amber-200 shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-gold-300'}">${myRsvp === 'in' ? '✓ I\'m In' : myWaitlisted ? 'Waitlist' : spotInfo.isFull ? 'Waitlist' : 'I\'m In'}</button>
                     <button data-rsvp-me="maybe" class="min-h-[48px] px-2 sm:px-3 py-2.5 rounded-xl text-[13px] sm:text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'maybe' ? 'bg-amber-300 text-fairway-900 border-amber-100 shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-amber-300'}">${myRsvp === 'maybe' ? '✓ Maybe' : 'Maybe'}</button>
@@ -3050,8 +3123,11 @@
                 <div class="mt-1 text-2xl font-bold text-stone-500 tabular-nums">${counts.out}</div>
               </div>
               <div class="card-club rounded-xl p-4">
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Waitlist</div>
-                <div class="mt-1 text-2xl font-bold ${counts.waitlist > 0 ? 'text-amber-600' : 'text-stone-400'} tabular-nums">${counts.waitlist}</div>
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Pending</div>
+                <div class="mt-1 flex items-baseline gap-2">
+                  <span class="text-2xl font-bold ${counts.pending > 0 ? 'text-fairway-800' : 'text-stone-400'} tabular-nums">${counts.pending}</span>
+                  ${counts.waitlist > 0 ? `<span class="text-xs font-semibold text-amber-600 tabular-nums">${counts.waitlist} waitlist</span>` : '<span class="text-xs text-stone-400">no RSVP</span>'}
+                </div>
               </div>
             </div>
 
@@ -3059,54 +3135,58 @@
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <!-- Roster Card -->
               <section class="lg:col-span-5 card-club rounded-2xl overflow-hidden flex flex-col">
-                <div class="px-5 py-4 border-b border-cream-200 flex items-center justify-between">
-                  <div>
-                    <h3 class="font-serif text-lg font-bold text-fairway-800">Friday Roster</h3>
-                    <p class="text-xs text-stone-500">Tap a status pill to update${hasPerm(me, 'manageRsvps') ? ' any player' : ' your spot'}</p>
+                <div class="px-5 py-4 border-b border-cream-200 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <h3 class="font-serif text-lg font-bold text-fairway-800 leading-tight">${escapeHtml(rosterTitle)}</h3>
+                    <p class="text-[11px] sm:text-xs font-semibold text-stone-600 tabular-nums mt-0.5">In (${counts.in}) · Maybe (${counts.maybe}) · Out (${counts.out}) · Pending (${counts.pending})${counts.waitlist > 0 ? ` · WL (${counts.waitlist})` : ''}</p>
+                    <p class="text-[11px] text-stone-500 mt-0.5">Tap a status pill to update${hasPerm(me, 'manageRsvps') ? ' any player' : ' your spot'}</p>
                   </div>
-                  <button id="add-player-inline-btn" class="text-xs font-semibold text-fairway-700 hover:text-fairway-900 inline-flex items-center gap-1">
+                  <button id="add-player-inline-btn" class="text-xs font-semibold text-fairway-700 hover:text-fairway-900 inline-flex items-center gap-1 shrink-0 min-h-[40px] px-2">
                     <i data-lucide="ticket" class="w-3.5 h-3.5"></i> Invite
                   </button>
                 </div>
-                <div class="divide-y divide-cream-200 max-h-[430px] overflow-y-auto scroll-clean">
-                  ${state.players.map(p => {
-                    const status = (outing.rsvps && outing.rsvps[p.id]) || 'out';
-                    const idx = getPlayerIndex(p.id).toFixed(1);
-                    const ch = getCourseHandicap(Number(idx), course, tee.name);
-                    const canEdit = hasPerm(me, 'manageRsvps') || p.id === me.id;
-                    const isWaitlisted = Array.isArray(outing.waitlist) && outing.waitlist.includes(p.id);
-                    const badgeLabel = isWaitlisted ? 'waitlist' : status;
-                    const badgeCls = isWaitlisted ? 'bg-amber-200 text-amber-900 border-amber-300' : status === 'in'
-                      ? 'bg-fairway-100 text-fairway-800 border-fairway-200'
-                      : status === 'maybe'
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : 'bg-stone-100 text-stone-500 border-stone-200';
-                    return `
-                      <div class="px-5 py-3 flex items-center justify-between gap-3 ${p.id === me.id ? 'bg-cream-50' : 'bg-white'}">
-                        <div class="flex items-center gap-3 min-w-0">
-                          <span class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0" style="background:${p.color}">${escapeHtml(p.initials)}</span>
-                          <div class="min-w-0">
-                            <div class="text-sm font-semibold text-fairway-900 flex flex-wrap items-center gap-1.5 leading-snug">
-                              <span class="truncate">${escapeHtml(p.name)}</span>
-                              ${renderNickPill(p, false)}
-                              ${p.id === me.id ? '<span class="text-[10px] text-gold-600 font-semibold shrink-0">(You)</span>' : ''}
-                            </div>
-                            <div class="text-[11px] text-stone-500 tabular-nums">${idx} idx · Course Hcp ${ch}</div>
-                          </div>
-                        </div>
-                        <div class="flex items-center gap-1.5 shrink-0">
-                          <button ${canEdit ? `data-cycle-rsvp="${p.id}"` : 'disabled'} class="px-2.5 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wide shrink-0 transition ${badgeCls} ${canEdit ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}">
-                            ${badgeLabel}
-                          </button>
-                          ${getPlayerRole(me) === 'captain' ? `
-                            <button type="button" data-edit-member="${p.id}" class="p-1.5 rounded-lg border border-cream-300 bg-white hover:bg-fairway-50 hover:border-fairway-400 text-stone-600 hover:text-fairway-800 transition shrink-0" title="Edit member & permissions">
-                              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
-                            </button>
-                          ` : ''}
-                        </div>
+                <div class="max-h-[460px] overflow-y-auto scroll-clean">
+                  ${rosterGroups.filter(g => g.members.length > 0).map(g => `
+                    <div>
+                      <div class="px-5 py-1.5 border-y text-[11px] font-extrabold uppercase tracking-wider flex items-center justify-between ${g.headCls}">
+                        <span>${g.label}</span>
+                        <span class="tabular-nums">${g.members.length}</span>
                       </div>
-                    `;
-                  }).join('')}
+                      <div class="divide-y divide-cream-200">
+                        ${g.members.map(({ p, s, isWl }) => {
+                          const idx = getPlayerIndex(p.id).toFixed(1);
+                          const ch = getCourseHandicap(Number(idx), course, tee.name);
+                          const canEdit = hasPerm(me, 'manageRsvps') || p.id === me.id;
+                          const badgeLabel = isWl ? 'Waitlist' : s === 'in' ? 'In' : s === 'maybe' ? 'Maybe' : s === 'out' ? 'Out' : 'Pending';
+                          return `
+                            <div class="px-5 py-3 flex items-center justify-between gap-3 ${p.id === me.id ? 'bg-cream-50' : 'bg-white'}">
+                              <div class="flex items-center gap-3 min-w-0">
+                                <span class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0" style="background:${p.color}">${escapeHtml(p.initials)}</span>
+                                <div class="min-w-0">
+                                  <div class="text-sm font-semibold text-fairway-900 flex flex-wrap items-center gap-1.5 leading-snug">
+                                    <span class="truncate">${escapeHtml(p.name)}</span>
+                                    ${renderNickPill(p, false)}
+                                    ${p.id === me.id ? '<span class="text-[10px] text-gold-600 font-semibold shrink-0">(You)</span>' : ''}
+                                  </div>
+                                  <div class="text-[11px] text-stone-500 tabular-nums">${idx} idx · Course Hcp ${ch}</div>
+                                </div>
+                              </div>
+                              <div class="flex items-center gap-1.5 shrink-0">
+                                <button ${canEdit ? `data-cycle-rsvp="${p.id}"` : 'disabled'} class="min-h-[40px] px-3 py-1.5 rounded-full border text-xs font-extrabold uppercase tracking-wide shrink-0 transition ${g.badgeCls} ${canEdit ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}">
+                                  ${badgeLabel}
+                                </button>
+                                ${getPlayerRole(me) === 'captain' ? `
+                                  <button type="button" data-edit-member="${p.id}" class="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-cream-300 bg-white hover:bg-fairway-50 hover:border-fairway-400 text-stone-600 hover:text-fairway-800 transition shrink-0" title="Edit member & permissions">
+                                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                                  </button>
+                                ` : ''}
+                              </div>
+                            </div>
+                          `;
+                        }).join('')}
+                      </div>
+                    </div>
+                  `).join('')}
                 </div>
               </section>
 
@@ -3158,44 +3238,6 @@
             </div>
 
             ${renderLiveOnCourseSectionHtml()}
-            ${renderTeeTimeFilterBarHtml(split, ttFilter, canBookTT)}
-
-            <!-- Filtered Weekly Tee Times Selector Strip -->
-            <section>
-              ${filteredOutings.length === 0 ? `
-                <div class="rounded-2xl border border-dashed border-cream-300 bg-cream-50/70 p-6 text-center space-y-2.5">
-                  <div class="text-sm font-semibold text-fairway-900">No ${ttFilter === 'all' ? '' : ttFilter + ' '}tee times found.</div>
-                  <p class="text-xs text-stone-500">${ttFilter === 'upcoming' ? 'Book the next Friday tee time or switch to Past / All to view prior outings.' : 'Switch to Upcoming / All to view scheduled Friday outings.'}</p>
-                  ${canBookTT ? `<button type="button" id="empty-filter-book-btn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold transition">+ Book Tee Time</button>` : ''}
-                </div>
-              ` : `
-                <div class="flex items-center gap-2 overflow-x-auto scroll-clean pb-1">
-                  ${filteredOutings.map(o => {
-                    const c = getCourse(o.courseId);
-                    const si = getOutingSpotInfo(o);
-                    const active = o.id === outing.id;
-                    const past = isPastDate(o.date);
-                    return `
-                      <button data-select-outing="${o.id}" class="px-3.5 py-2 rounded-xl border text-left shrink-0 transition ${
-                        active
-                          ? 'bg-fairway-800 text-cream-50 border-fairway-900 shadow-sm'
-                          : 'bg-white text-fairway-900 border-cream-300 hover:border-gold-400'
-                      }">
-                        <div class="flex items-center gap-1.5">
-                          <span class="text-xs font-bold whitespace-nowrap">${escapeHtml(formatDateTiny(o.date))} · ${escapeHtml(o.teeWindow)}</span>
-                          ${past
-                            ? `<span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${active ? 'bg-stone-600 text-stone-100' : 'bg-stone-200 text-stone-700'}">Past</span>`
-                            : si.isFull
-                              ? `<span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-red-600 text-white">Full</span>`
-                              : `<span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${active ? 'bg-emerald-500/30 text-emerald-100' : 'bg-emerald-100 text-emerald-800'}">Upcoming</span>`}
-                        </div>
-                        <div class="text-[11px] truncate max-w-[180px] ${active ? 'text-gold-200' : 'text-stone-500'}">${escapeHtml(c.name)} · ${si.filled}/${si.maxSpots} spots</div>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              `}
-            </section>
 
           </div>
         `;
@@ -3254,8 +3296,8 @@
         container.querySelectorAll('[data-cycle-rsvp]').forEach(btn => {
           btn.addEventListener('click', () => {
             const pid = btn.dataset.cycleRsvp;
-            const cur = (outing.rsvps && outing.rsvps[pid]) || 'out';
-            const next = cur === 'in' ? 'maybe' : cur === 'maybe' ? 'out' : 'in';
+            const cur = (outing.rsvps && outing.rsvps[pid]) || 'pending';
+            const next = cur === 'pending' ? 'in' : cur === 'in' ? 'maybe' : cur === 'maybe' ? 'out' : 'in';
             outing.rsvps[pid] = next;
             buildPairings(state.pairingsMode, outing);
             saveState();
@@ -3718,7 +3760,7 @@
                 waitlist: [],
                 weather: String(fd.get('weather')).trim(),
                 notes: String(fd.get('notes')).trim(),
-                rsvps: { [me.id]: 'in' },
+                rsvps: {},
                 pairings: []
               };
               state.outings.push(newOuting);
