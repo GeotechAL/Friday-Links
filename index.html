@@ -1103,6 +1103,7 @@
       let supaLastLocalLiveTs = 0;
       let supaLivePollTimer = null;
       let flLastGroupTs = null;
+      let flMineTimer = null;
 
       function isValidSupabaseUrl(u) {
         const s = String(u || '').trim();
@@ -1239,66 +1240,91 @@
         return true;
       }
 
-      function applyRemoteLiveRoundToPhone(row) {
-        if (!row || !row.player_id) return false;
-        const me = getCurrentPlayer();
-        if (!me || row.player_id !== me.id) return false; // strict per-player sync
-        const rowTs = Date.parse(row.updated_at || '') || 0;
-        if (rowTs > 0 && rowTs <= supaLastLiveTs) return false;
-        supaLastLiveTs = Math.max(supaLastLiveTs, rowTs);
+      // ================= ONE ROUND, TWO SCREENS =================
+      // Phone and watch hold the same round. Saved holes merge one by one (latest save wins),
+      // and the latest move to another hole wins on both.
+      function flNavStamp(ar) {
+        if (!ar) return;
+        const h = Number(ar.currentHole) || 1;
+        if (ar.navH === h) return;
+        ar.navAt = ar.navH == null && !ar.navAt ? (Date.parse(ar.startedAt || '') || 0) + 1 : Date.now();
+        ar.navH = h;
+      }
+      function flHoleTime(h) { return (h && Date.parse(h.updatedAt || '')) || 0; }
+      function flRowRound(row) { return (row && row.holes && row.holes._r) || {}; }
+      function flTakeRow(ar, row) {
+        const out = { saved: [], moved: false };
+        flNavStamp(ar);
+        if (!ar.holes) ar.holes = {};
+        Object.keys((row && row.holes) || {}).forEach(k => {
+          const rh = row.holes[k], lh = ar.holes[k];
+          // Only saved holes travel, so a score still being entered is never touched
+          if (!(Number(k) >= 1) || !rh || !rh.logged) return;
+          if (lh && lh.logged && flHoleTime(rh) <= flHoleTime(lh)) return;
+          const shots = lh && Array.isArray(lh.shots) && lh.shots.length > ((rh.shots || []).length) ? lh.shots : rh.shots;
+          ar.holes[k] = Object.assign(lh || {}, rh, { shots: shots || [] });
+          out.saved.push(Number(k));
+        });
+        const nav = flRowRound(row).nav;
+        if (nav && Number(nav.h) >= 1 && Number(nav.t) > (ar.navAt || 0)) {
+          out.moved = Number(nav.h) !== Number(ar.currentHole);
+          ar.currentHole = ar.navH = Number(nav.h);
+          ar.navAt = Number(nav.t);
+        }
+        return out;
+      }
+      function flRowIsBehind(ar, row) {
+        flNavStamp(ar);
+        const nav = flRowRound(row).nav;
+        if ((ar.navAt || 0) > ((nav && Number(nav.t)) || 0)) return true;
+        return Object.keys(ar.holes || {}).some(k => {
+          const a = ar.holes[k], b = row.holes && row.holes[k];
+          return Number(k) >= 1 && a && a.logged && (!b || !b.logged || flHoleTime(a) > flHoleTime(b));
+        });
+      }
 
-        if (!state.activeRound || typeof state.activeRound !== 'object') {
-          state.activeRound = { started: false, courseId: 'tobacco-road', tee: 'Disc', currentHole: 1, roundType: '18', holes: {} };
-        }
-        let changed = false;
-        let holeChanged = false;
-        if (row.started) {
-          // Ignore a watch or second phone that is still on an earlier round
-          const rowStart = row.holes && row.holes._r && row.holes._r.startedAt;
-          if (state.activeRound.started && state.activeRound.startedAt && rowStart && rowStart < state.activeRound.startedAt) return false;
-          if (!state.activeRound.started) { state.activeRound.started = true; if (rowStart) state.activeRound.startedAt = rowStart; changed = true; }
-          if (row.course_id && state.courses.some(c => c.id === row.course_id) && state.activeRound.courseId !== row.course_id) {
-            state.activeRound.courseId = row.course_id;
-            changed = true;
+      function applyRemoteLiveRoundToPhone(row) {
+        const me = getCurrentPlayer();
+        if (!row || !row.player_id || !me || row.player_id !== me.id || !row.started) return false; // strict per-player sync
+        const rowStart = flRowRound(row).startedAt;
+        let ar = state.activeRound;
+        let adopted = false;
+        if (!ar || !ar.started) {
+          if (ar && rowStart && rowStart === ar.endedStart) return false; // this round was already finished here
+          ar = state.activeRound = Object.assign(createFreshActiveRound(state.courses.find(c => c.id === row.course_id)), {
+            started: true, startedAt: rowStart || new Date().toISOString(), courseId: row.course_id, tee: row.tee, roundType: row.round_type || '18', currentHole: Number(row.current_hole) || 1
+          });
+          adopted = true;
+        } else if (rowStart && ar.startedAt && rowStart !== ar.startedAt) return false; // a different round
+        const got = flTakeRow(ar, row);
+        if (!adopted && !got.saved.length && !got.moved) return false;
+        saveState({ skipCloud: true });
+        const last = got.saved[got.saved.length - 1];
+        if (last) showToast(`Hole ${last} saved on your watch (${ar.holes[last].score})${got.moved ? '. Now on hole ' + ar.currentHole : ''}`);
+        else if (got.moved) showToast(`Now on hole ${ar.currentHole}, from your watch`);
+        return true;
+      }
+      // Redraw after a watch update, unless someone is typing somewhere other than the score box
+      function flShowLiveRound() {
+        const a = document.activeElement;
+        const typing = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.closest('#app-main') && !a.closest('#qs-form');
+        if (typing) { a.addEventListener('blur', () => setTimeout(renderAll, 50), { once: true }); return; }
+        if (a && a.closest && a.closest('#qs-form')) a.blur();
+        renderAll();
+      }
+      let flPollBusy = false;
+      async function flPollMine() {
+        const me = getCurrentPlayer();
+        if (flPollBusy || !supaClient || !supaInitialPullDone || !me || document.visibilityState !== 'visible') return;
+        flPollBusy = true;
+        try {
+          const { data: row, error } = await supaClient.from('live_scores').select('*').eq('group_slug', getSupabaseConfig().groupSlug).eq('player_id', me.id).maybeSingle();
+          if (!error && row) {
+            if (applyRemoteLiveRoundToPhone(row)) flShowLiveRound();
+            const ar = state.activeRound;
+            if (ar && ar.started && row.started && flRowRound(row).startedAt === ar.startedAt && flRowIsBehind(ar, row)) await pushLiveScoreNow();
           }
-          if (row.tee && state.activeRound.tee !== row.tee) {
-            state.activeRound.tee = row.tee;
-            changed = true;
-          }
-          if (row.round_type && state.activeRound.roundType !== row.round_type) {
-            state.activeRound.roundType = row.round_type;
-            changed = true;
-          }
-          if (row.holes && typeof row.holes === 'object') {
-            if (!state.activeRound.holes) state.activeRound.holes = {};
-            Object.keys(row.holes).forEach(k => {
-              if (!(Number(k) >= 1)) return;
-              const rh = row.holes[k];
-              if (!rh || typeof rh !== 'object') return;
-              const lh = state.activeRound.holes[k];
-              const rht = Date.parse(rh.updatedAt || '') || rowTs;
-              const lht = lh ? (Date.parse(lh.updatedAt || '') || 0) : 0;
-              if (!lh || !lh.logged || (rh.logged && rht >= lht)) {
-                state.activeRound.holes[k] = Object.assign({}, lh || {}, rh);
-                changed = true;
-              }
-            });
-          }
-          const bounds = getRoundHoleBounds(state.activeRound);
-          const remoteHole = Math.max(bounds.start, Math.min(bounds.end, Number(row.current_hole) || state.activeRound.currentHole || 1));
-          if (remoteHole !== Number(state.activeRound.currentHole || 1)) {
-            state.activeRound.currentHole = remoteHole;
-            holeChanged = true;
-            changed = true;
-          }
-        }
-        if (changed) {
-          saveState({ skipCloud: true });
-          if (holeChanged && typeof showToast === 'function') {
-            showToast(`Synced from Watch: Hole ${state.activeRound.currentHole}`);
-          }
-        }
-        return changed;
+        } catch (_) {} finally { flPollBusy = false; }
       }
 
       async function pullCloudState(showMsg) {
@@ -1404,33 +1430,57 @@
         }
       }
 
-      async function pushLiveScoreNow() {
+      let flPushing = null;
+      let flPushAgain = false;
+      function pushLiveScoreNow() {
+        if (flPushing) { flPushAgain = true; return flPushing; }
+        flPushing = (async () => {
+          let ok = false;
+          do { flPushAgain = false; ok = await flPushLiveOnce(); } while (ok && flPushAgain);
+          return ok;
+        })().finally(() => { flPushing = null; });
+        return flPushing;
+      }
+      async function flPushLiveOnce() {
         const cfg = getSupabaseConfig();
         if (!supaClient || !cfg.enabled || supaApplyingRemote) return false;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
         try {
-          const me = getCurrentPlayer();
-          const ar = state.activeRound || {};
-          const course = getCourse(ar.courseId || (state.caddy && state.caddy.courseId));
-          const { data: savedRow, error } = await supaClient.from('live_scores').upsert({
-            group_slug: cfg.groupSlug,
-            player_id: me.id,
-            player_name: me.name,
-            course_id: course ? course.id : '',
-            course_name: course ? getCourseComboName(course, ar) : '',
-            tee: ar.tee || '',
-            started: !!ar.started,
-            round_type: ar.roundType || '18',
-            current_hole: Number(ar.currentHole) || 1,
-            holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { startedAt: ar.startedAt, hcp: course ? getCourseHandicap(getPlayerIndex(me.id), course, ar.tee) : 0, ...(flRelay && Date.now() - flRelay.t < 30000 ? { gps: Object.assign({}, flRelay, { age: Date.now() - flRelay.t }) } : {}) } } : {}),
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'group_slug,player_id' }).select('updated_at').maybeSingle();
-          if (error) throw error;
-          if (savedRow && savedRow.updated_at) {
-            const st = Date.parse(savedRow.updated_at) || 0;
-            if (st > 0) supaLastLiveTs = Math.max(supaLastLiveTs, st);
+          for (let attempt = 0; attempt < 6; attempt++) {
+            const me = getCurrentPlayer();
+            // Read first, so a hole just saved on the watch is kept
+            const { data: row, error: readErr } = await supaClient.from('live_scores').select('*').eq('group_slug', cfg.groupSlug).eq('player_id', me.id).maybeSingle();
+            if (readErr) throw readErr;
+            if (row && row.started) {
+              const took = applyRemoteLiveRoundToPhone(row);
+              if (took) flShowLiveRound();
+              const rs = flRowRound(row).startedAt, now = state.activeRound || {};
+              if (!now.started && rs && rs !== now.endedStart) return true;
+            }
+            const ar = state.activeRound || {};
+            flNavStamp(ar);
+            const course = getCourse(ar.courseId || (state.caddy && state.caddy.courseId));
+            const body = {
+              group_slug: cfg.groupSlug,
+              player_id: me.id,
+              player_name: me.name,
+              course_id: course ? course.id : '',
+              course_name: course ? getCourseComboName(course, ar) : '',
+              tee: ar.tee || '',
+              started: !!ar.started,
+              round_type: ar.roundType || '18',
+              current_hole: Number(ar.currentHole) || 1,
+              holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { startedAt: ar.startedAt, nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 }, hcp: course ? getCourseHandicap(getPlayerIndex(me.id), course, ar.tee) : 0, ...(flRelay && Date.now() - flRelay.t < 30000 ? { gps: Object.assign({}, flRelay, { age: Date.now() - flRelay.t }) } : {}) } } : {}),
+              updated_at: new Date().toISOString()
+            };
+            const res = row
+              ? await supaClient.from('live_scores').update(body).eq('group_slug', cfg.groupSlug).eq('player_id', me.id).eq('updated_at', row.updated_at).select('updated_at')
+              : await supaClient.from('live_scores').upsert(body, { onConflict: 'group_slug,player_id' }).select('updated_at');
+            if (res.error) throw res.error;
+            if (Array.isArray(res.data) ? res.data.length : res.data) return true;
+            await new Promise(r => setTimeout(r, 80 + Math.random() * 200)); // the watch saved in between: combine again
           }
-          return true;
+          throw new Error('Busy, trying again');
         } catch (err) {
           setSyncStatus('error', err && err.message ? `Live score: ${err.message}` : 'Live score push failed');
           return false;
@@ -1454,6 +1504,7 @@
         supaClient = null;
         supaInitialPullDone = false;
         if (supaLivePollTimer) { clearInterval(supaLivePollTimer); supaLivePollTimer = null; }
+        if (flMineTimer) { clearInterval(flMineTimer); flMineTimer = null; }
       }
 
       function initSupabaseSync() {
@@ -1497,7 +1548,8 @@
                 remoteLiveScores[row.player_id] = row;
                 const appliedMine = applyRemoteLiveRoundToPhone(row);
                 flCheckAlerts();
-                if (appliedMine || state.activeTab === 'leaderboard' || state.activeTab === 'outing') {
+                if (appliedMine) flShowLiveRound();
+                else if (state.activeTab === 'leaderboard' || state.activeTab === 'outing') {
                   if (shouldRefreshOnRemoteUpdate()) renderAll();
                 }
               }
@@ -1505,6 +1557,8 @@
             .subscribe((status) => {
               if (status === 'SUBSCRIBED') setSyncStatus('live', `Live · ${cfg.groupSlug}`);
             });
+          if (flMineTimer) clearInterval(flMineTimer);
+          flMineTimer = setInterval(() => { if (state.activeRound && state.activeRound.started) flPollMine(); }, 4000);
           if (supaLivePollTimer) clearInterval(supaLivePollTimer);
           supaLivePollTimer = setInterval(async () => {
             if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -1526,7 +1580,8 @@
                 const mine = ls.data.find(r => r.player_id === me.id);
                 const applied = mine ? applyRemoteLiveRoundToPhone(mine) : false;
                 if (changed) flCheckAlerts();
-                if ((applied || (changed && ['leaderboard', 'poker', 'outing'].includes(state.activeTab))) && shouldRefreshOnRemoteUpdate()) renderAll();
+                if (applied) flShowLiveRound();
+                else if (changed && ['leaderboard', 'poker', 'outing'].includes(state.activeTab) && shouldRefreshOnRemoteUpdate()) renderAll();
               }
               if (!gs.error && gs.data && gs.data.updated_at !== flLastGroupTs && shouldRefreshOnRemoteUpdate()) await pullCloudState(false);
             } catch (_) {}
@@ -1627,6 +1682,7 @@
       }
 
       function saveState(opts) {
+        flNavStamp(state && state.activeRound);
         try {
           storageSet(STORAGE_KEY, JSON.stringify(state));
         } catch (err) {
@@ -6200,7 +6256,11 @@
 
       function createFreshActiveRound(course) {
         const c = course || getCourse(state.caddy && state.caddy.courseId);
+        // Remember which round just ended, so a late watch update cannot restart it
+        let endedStart = null;
+        try { endedStart = (state.activeRound && (state.activeRound.startedAt || state.activeRound.endedStart)) || null; } catch (_) {}
         return {
+          endedStart,
           started: false,
           startedAt: null,
           courseId: c.id,
@@ -12024,6 +12084,8 @@
       document.getElementById('reset-demo-btn').addEventListener('click', confirmResetDemo);
       const hSyncBtn = document.getElementById('header-sync-btn');
       if (hSyncBtn) hSyncBtn.addEventListener('click', openGroupSyncModal);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flPollMine(); });
+      window.addEventListener('pageshow', () => flPollMine());
       window.addEventListener('online', () => {
         if (supaClient) {
           pullCloudState(false).then(() => { pushGroupStateNow(false); pushLiveScoreNow(); });
@@ -12400,7 +12462,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.11';
+      var VERSION = '2026.12.26.12';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

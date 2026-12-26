@@ -902,6 +902,7 @@
       }
 
       function saveLocalState() {
+        flNavStamp(state.activeRound);
         try {
           let merged = {};
           const raw = storageGet(STORAGE_KEY);
@@ -1374,6 +1375,49 @@
         return rows[0] || null;
       }
 
+      // ================= ONE ROUND, TWO SCREENS =================
+      // Phone and watch hold the same round. Saved holes merge one by one (latest save wins),
+      // and the latest move to another hole wins on both.
+      function flNavStamp(ar) {
+        if (!ar) return;
+        const h = Number(ar.currentHole) || 1;
+        if (ar.navH === h) return;
+        ar.navAt = ar.navH == null && !ar.navAt ? (Date.parse(ar.startedAt || '') || 0) + 1 : Date.now();
+        ar.navH = h;
+      }
+      function flHoleTime(h) { return (h && Date.parse(h.updatedAt || '')) || 0; }
+      function flRowRound(row) { return (row && row.holes && row.holes._r) || {}; }
+      function flTakeRow(ar, row) {
+        const out = { saved: [], moved: false };
+        flNavStamp(ar);
+        if (!ar.holes) ar.holes = {};
+        Object.keys((row && row.holes) || {}).forEach(k => {
+          const rh = row.holes[k], lh = ar.holes[k];
+          // Only saved holes travel, so a score still being entered is never touched
+          if (!(Number(k) >= 1) || !rh || !rh.logged) return;
+          if (lh && lh.logged && flHoleTime(rh) <= flHoleTime(lh)) return;
+          const shots = lh && Array.isArray(lh.shots) && lh.shots.length > ((rh.shots || []).length) ? lh.shots : rh.shots;
+          ar.holes[k] = Object.assign(lh || {}, rh, { shots: shots || [] });
+          out.saved.push(Number(k));
+        });
+        const nav = flRowRound(row).nav;
+        if (nav && Number(nav.h) >= 1 && Number(nav.t) > (ar.navAt || 0)) {
+          out.moved = Number(nav.h) !== Number(ar.currentHole);
+          ar.currentHole = ar.navH = Number(nav.h);
+          ar.navAt = Number(nav.t);
+        }
+        return out;
+      }
+      function flRowIsBehind(ar, row) {
+        flNavStamp(ar);
+        const nav = flRowRound(row).nav;
+        if ((ar.navAt || 0) > ((nav && Number(nav.t)) || 0)) return true;
+        return Object.keys(ar.holes || {}).some(k => {
+          const a = ar.holes[k], b = row.holes && row.holes[k];
+          return Number(k) >= 1 && a && a.logged && (!b || !b.logged || flHoleTime(a) > flHoleTime(b));
+        });
+      }
+
       function applyRemoteWatchLiveRow(ls, notify) {
         if (!ls || !ls.player_id || ls.player_id !== state.activePlayerId) return false;
         const rowTs = Date.parse(ls.updated_at || '') || 0;
@@ -1391,12 +1435,16 @@
           state.activeRound.holes = {};
           state.activeRound.startedAt = rowStart;
           state.activeRound.started = false;
+          state.activeRound.navAt = 0;
+          state.activeRound.navH = Number(state.activeRound.currentHole) || 1;
+          if (!flRowRound(ls).nav) state.activeRound.currentHole = state.activeRound.navH = Number(ls.current_hole) || 1;
         }
 
         let startedNow = false;
         let courseChanged = false;
         let holeChanged = false;
         let endedNow = false;
+        let got = { saved: [], moved: false };
 
         if (ls.started === false) {
           if (state.activeRound.started) endedNow = true;
@@ -1415,29 +1463,11 @@
           }
           if (ls.tee) state.activeRound.tee = ls.tee;
           if (ls.round_type) state.activeRound.roundType = ls.round_type;
-          if (ls.holes && typeof ls.holes === 'object') {
-            if (!state.activeRound.holes) state.activeRound.holes = {};
-            Object.keys(ls.holes).forEach(k => {
-              if (!(Number(k) >= 1)) return;
-              const rh = ls.holes[k];
-              if (!rh || typeof rh !== 'object') return;
-              const lh = state.activeRound.holes[k];
-              const rht = Date.parse(rh.updatedAt || '') || rowTs;
-              const lht = lh ? (Date.parse(lh.updatedAt || '') || 0) : 0;
-              if (!lh || !lh.logged || (rh.logged && rht >= lht)) {
-                state.activeRound.holes[k] = Object.assign({}, lh || {}, rh);
-              }
-            });
-          }
-          const b = getRoundBounds();
-          const remoteHole = Math.max(b.start, Math.min(b.end, Number(ls.current_hole) || state.activeRound.currentHole || b.start));
-          if (remoteHole !== Number(state.activeRound.currentHole || b.start)) {
-            state.activeRound.currentHole = remoteHole;
-            holeChanged = true;
-          }
+          got = flTakeRow(state.activeRound, ls);
+          holeChanged = got.moved;
         }
 
-        if (startedNow || courseChanged || holeChanged || endedNow) {
+        if (startedNow || courseChanged || holeChanged || endedNow || got.saved.length) {
           saveLocalState();
           if (startedNow || courseChanged) startGps();
           else if (endedNow) stopGps();
@@ -1446,6 +1476,9 @@
             if (courseChanged || startedNow) {
               const sn = getCourse().name.replace(/\s+Golf\s+(Club|Course|Links).*$/i, '');
               showToast(`${sn} · H${state.activeRound.currentHole}`);
+            } else if (got.saved.length) {
+              const n = got.saved[got.saved.length - 1];
+              showToast(`H${n}: ${state.activeRound.holes[n].score} from phone` + (holeChanged ? ` → H${state.activeRound.currentHole}` : ''));
             } else if (holeChanged) {
               showToast(`Synced → H${state.activeRound.currentHole}`);
             } else if (endedNow) {
@@ -1481,11 +1514,7 @@
             // Send any hole the phone does not have yet
             const r = state.activeRound, rowStart = ls.holes && ls.holes._r && ls.holes._r.startedAt;
             if (ls.started === true && r.started && rowStart && rowStart === r.startedAt) {
-              const missing = Object.keys(r.holes).some(k => {
-                const a = r.holes[k], b = ls.holes[k];
-                return a && a.logged && (!b || !b.logged || (Date.parse(a.updatedAt || '') || 0) > (Date.parse(b.updatedAt || '') || 0));
-              });
-              if (missing) await pushLiveScore();
+              if (flRowIsBehind(r, ls)) await pushLiveScore();
             }
           }
           setSyncUI('live', 'Synced · ' + getSupabaseConfig().groupSlug);
@@ -1569,7 +1598,7 @@
           return Promise.resolve(false);
         }
         supaClient = true;
-        pollTimer = setInterval(pollMyLiveScore, 5000);
+        pollTimer = setInterval(pollMyLiveScore, 3000);
         return pullFromCloud();
       }
 
@@ -1591,7 +1620,18 @@
         }
       }
 
-      async function pushLiveScore() {
+      let pushing = null;
+      let pushAgain = false;
+      function pushLiveScore() {
+        if (pushing) { pushAgain = true; return pushing; }
+        pushing = (async () => {
+          let ok = false;
+          do { pushAgain = false; ok = await pushOnce(); } while (ok && pushAgain);
+          return ok;
+        })().finally(() => { pushing = null; });
+        return pushing;
+      }
+      async function pushOnce() {
         if (isRoundWaiting()) return false;
         const cfg = getSupabaseConfig();
         if (!supaClient || !cfg.enabled) return false;
@@ -1601,32 +1641,30 @@
         }
         setSyncUI('syncing', 'Saving hole…');
         try {
-          const me = getPlayer();
-          const course = getCourse();
-          const ar = state.activeRound;
-          const saved = await rest('live_scores?on_conflict=group_slug,player_id&select=updated_at', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=representation' },
-            body: JSON.stringify({
-            group_slug: cfg.groupSlug,
-            player_id: me.id,
-            player_name: me.name,
-            course_id: course ? course.id : '',
-            course_name: course ? course.name : '',
-            tee: ar.tee || (course && course.tees && course.tees[0] ? course.tees[0].name : ''),
-            started: ar.started !== false,
-            round_type: ar.roundType || '18',
-            current_hole: Number(ar.currentHole) || 1,
-            holes: Object.assign({}, ar.holes, ar.startedAt ? { _r: { startedAt: ar.startedAt, hcp: ar.hcp || 0 } } : {}),
-            updated_at: new Date().toISOString()
-          }) });
-          const savedRow = saved[0];
-          if (savedRow && savedRow.updated_at) {
-            const st = Date.parse(savedRow.updated_at) || 0;
-            if (st > 0) lastAppliedRemoteTs = Math.max(lastAppliedRemoteTs, st);
+          for (let attempt = 0; attempt < 6; attempt++) {
+            // Read first, so holes saved on the phone are kept
+            const row = await fetchMyRow();
+            if (!row) throw new Error('Round not found');
+            applyRemoteWatchLiveRow(row, false);
+            if (row.started !== true || isRoundWaiting()) return false;
+            const ar = state.activeRound;
+            flNavStamp(ar);
+            const done = await rest(`live_scores?select=updated_at&group_slug=eq.${enc(cfg.groupSlug)}&player_id=eq.${enc(row.player_id)}&updated_at=eq.${enc(row.updated_at)}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+              body: JSON.stringify({
+                current_hole: Number(ar.currentHole) || 1,
+                holes: Object.assign({}, row.holes, ar.holes, { _r: Object.assign({}, flRowRound(row), { nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 } }) }),
+                updated_at: new Date().toISOString()
+              })
+            });
+            if (done.length) {
+              setSyncUI('live', 'Synced · ' + cfg.groupSlug);
+              return true;
+            }
+            await new Promise(r => setTimeout(r, 80 + Math.random() * 200)); // the phone saved in between: combine again
           }
-          setSyncUI('live', 'Synced · ' + cfg.groupSlug);
-          return true;
+          throw new Error('Busy, trying again');
         } catch (err) {
           const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
           setSyncUI(offline ? 'offline' : 'error', err && err.message ? err.message : 'Save failed');
@@ -1641,7 +1679,7 @@
         const g = ls && ls.started && ls.holes && ls.holes._r && ls.holes._r.gps;
         if (!g || !(Number(g.c) >= 0)) return;
         if (relay && relay.t === g.t) return;
-        relay = { h: Number(g.h), f: g.f, c: Number(g.c), b: g.b, t: g.t, got: Date.now() - (Number(g.age) || 0) };
+        relay = { h: Number(g.h), f: g.f, c: Number(g.c), b: g.b, t: g.t, got: Math.min(Date.now(), Number(g.t) || 0) };
         renderYardages();
       }
       function renderYardages() {
@@ -2067,7 +2105,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.11';
+      var VERSION = '2026.12.26.12';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
