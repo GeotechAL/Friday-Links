@@ -1189,6 +1189,8 @@
           SHARED_STATE_KEYS.forEach(k => {
             if (snap[k] !== undefined) state[k] = snap[k];
           });
+          // The group's saved list may predate newer built-in courses
+          if (Array.isArray(state.courses)) SEED_COURSES.forEach(sc => { if (!state.courses.some(c => c && c.id === sc.id)) state.courses.push(flClone(sc)); });
           if (!state.groupInviteCode || /^FL-NC-/i.test(String(state.groupInviteCode).trim())) {
             state.groupInviteCode = 'Par 4';
           }
@@ -1236,7 +1238,10 @@
         let changed = false;
         let holeChanged = false;
         if (row.started) {
-          if (!state.activeRound.started) { state.activeRound.started = true; changed = true; }
+          // Ignore a watch or second phone that is still on an earlier round
+          const rowStart = row.holes && row.holes._r && row.holes._r.startedAt;
+          if (state.activeRound.started && state.activeRound.startedAt && rowStart && rowStart < state.activeRound.startedAt) return false;
+          if (!state.activeRound.started) { state.activeRound.started = true; if (rowStart) state.activeRound.startedAt = rowStart; changed = true; }
           if (row.course_id && state.courses.some(c => c.id === row.course_id) && state.activeRound.courseId !== row.course_id) {
             state.activeRound.courseId = row.course_id;
             changed = true;
@@ -1252,6 +1257,7 @@
           if (row.holes && typeof row.holes === 'object') {
             if (!state.activeRound.holes) state.activeRound.holes = {};
             Object.keys(row.holes).forEach(k => {
+              if (!(Number(k) >= 1)) return;
               const rh = row.holes[k];
               if (!rh || typeof rh !== 'object') return;
               const lh = state.activeRound.holes[k];
@@ -1398,7 +1404,7 @@
             started: !!ar.started,
             round_type: ar.roundType || '18',
             current_hole: Number(ar.currentHole) || 1,
-            holes: ar.holes || {},
+            holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { startedAt: ar.startedAt } } : {}),
             updated_at: new Date().toISOString()
           }, { onConflict: 'group_slug,player_id' }).select('updated_at').maybeSingle();
           if (error) throw error;
@@ -2489,7 +2495,7 @@
       function copyText(text) {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text)
-            .then(() => showToast('Copied pairings to clipboard!'))
+            .then(() => showToast('Copied!'))
             .catch(() => fallbackCopy(text));
         } else {
           fallbackCopy(text);
@@ -2504,7 +2510,7 @@
         ta.select();
         try {
           document.execCommand('copy');
-          showToast('Copied pairings to clipboard!');
+          showToast('Copied!');
         } catch (err) {
           showToast('Could not copy automatically — select text manually.', 'error');
         }
@@ -6946,7 +6952,8 @@
             caddyQuickScoreOpen = false;
             state.activeTab = 'caddy';
             saveState();
-            if (typeof pushLiveScoreNow === 'function') pushLiveScoreNow();
+            // Send the course first so watches can load it with the round
+            pushGroupStateNow(false).catch(() => {}).then(() => pushLiveScoreNow());
             closeModal();
             renderAll();
             showToast(`Round started: ${c.name} (${routingShort} · ${wizard.tee})!`);
@@ -9909,6 +9916,11 @@
             </section>
 
             <!-- Full Custom What's in My Bag Editor -->
+            <section class="lg:col-span-12 card-club rounded-2xl p-4 space-y-2">
+              <h3 class="font-serif text-lg font-bold text-fairway-900">My watch</h3>
+              <p class="text-xs text-stone-600">Use this link in your watch shortcut. It opens the watch page as ${escapeHtml(me.name)}, so it always follows this phone's round.</p>
+              <button type="button" id="fl-watch-link" class="touch-target px-4 py-2 rounded-xl bg-fairway-700 text-white text-xs font-bold">Copy my watch link</button>
+            </section>
             <section id="bag-editor-section" class="lg:col-span-7 card-club rounded-2xl p-5 space-y-4">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
@@ -10018,6 +10030,9 @@
         if (_profPinBtn) _profPinBtn.addEventListener('click', openChangeMyPinModal);
         const _profSwitchBtn = container.querySelector('#profile-switch-welcome-btn');
         if (_profSwitchBtn) _profSwitchBtn.addEventListener('click', () => openFirstTimeWelcomeOverlay(true));
+        container.querySelector('#fl-watch-link')?.addEventListener('click', () => {
+          copyText(new URL('watch.html?player=' + encodeURIComponent(getCurrentPlayer().id), location.href).href);
+        });
         container.querySelector('#profile-edit-form').addEventListener('submit', (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
@@ -11790,6 +11805,35 @@
         deferredPrompt = null;
         if (btn) btn.classList.add('hidden');
       });
+    })();
+  </script>
+  <script>
+    // Loads the newest version by itself when one has been published
+    (function () {
+      var VERSION = '2026.12.26.4';
+      var last = 0;
+      function busy() {
+        var m = document.getElementById('modal-root'), a = document.activeElement;
+        return (m && !m.classList.contains('hidden')) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+      }
+      function check() {
+        if (Date.now() - last < 60000 || !window.fetch) return;
+        last = Date.now();
+        fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+          if (!d || !d.version || d.version === VERSION || busy()) return;
+          try {
+            if (sessionStorage.getItem('fl_updated_to') === d.version) return;
+            sessionStorage.setItem('fl_updated_to', d.version);
+          } catch (_) { return; }
+          var u = new URL(location.href);
+          u.searchParams.set('v', d.version);
+          setTimeout(function () { location.replace(u.href); }, 1500);
+        }).catch(function () {});
+      }
+      check();
+      window.addEventListener('focus', check);
+      window.addEventListener('pageshow', check);
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
     })();
   </script>
 </body>

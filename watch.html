@@ -11,7 +11,6 @@
   <link rel="apple-touch-icon" href="icon.png" />
   <link rel="manifest" href="manifest.json" />
   <title>Friday Links Watch</title>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --bg: #000000;
@@ -768,6 +767,8 @@
       let lastLocalPushTs = 0;
       let syncStatus = 'local'; // local | syncing | live | offline | error
       let syncNote = 'Saved locally in this browser.';
+      const WHO_KEY = 'friday_links_watch_who_v1';
+      let wantedPlayer = null;
       let lastCoursePull = 0;
       let watchId = null;
       let gpsPos = null; // { lat, lng, acc }
@@ -832,7 +833,7 @@
           url,
           anonKey,
           groupSlug,
-          enabled: !!(url && anonKey && window.supabase && typeof window.supabase.createClient === 'function')
+          enabled: !!(url && anonKey)
         };
       }
 
@@ -1055,11 +1056,43 @@
       }
 
       // ================= SUPABASE SYNC (2-WAY PER PLAYER) =================
+      // Plain web requests. Watch browsers often lack live sockets, so the page checks on a timer.
+      async function rest(path, opts) {
+        const cfg = getSupabaseConfig();
+        const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = setTimeout(() => { if (ctl) ctl.abort(); }, 12000);
+        try {
+          const res = await fetch(cfg.url + '/rest/v1/' + path, Object.assign({ cache: 'no-store' }, opts, {
+            headers: Object.assign({ apikey: cfg.anonKey }, /^eyJ/.test(cfg.anonKey) ? { Authorization: 'Bearer ' + cfg.anonKey } : {}, (opts && opts.headers) || {}),
+            signal: ctl ? ctl.signal : undefined
+          }));
+          if (!res.ok) throw new Error('Server ' + res.status);
+          return await res.json();
+        } finally { clearTimeout(timer); }
+      }
+      const enc = encodeURIComponent;
+      async function fetchMyRow() {
+        const rows = await rest(`live_scores?select=*&group_slug=eq.${enc(getSupabaseConfig().groupSlug)}&player_id=eq.${enc(state.activePlayerId)}`);
+        return rows[0] || null;
+      }
+
       function applyRemoteWatchLiveRow(ls, notify) {
         if (!ls || !ls.player_id || ls.player_id !== state.activePlayerId) return false;
         const rowTs = Date.parse(ls.updated_at || '') || 0;
         if (rowTs > 0 && rowTs <= lastAppliedRemoteTs) return false;
-        lastAppliedRemoteTs = Math.max(lastAppliedRemoteTs, rowTs);
+        // Not marked as seen until the course is here, so the round always gets picked up
+        const knownCourse = !ls.course_id || state.courses.some(c => c.id === ls.course_id && !c.standIn);
+        if (knownCourse || ls.started !== true) lastAppliedRemoteTs = Math.max(lastAppliedRemoteTs, rowTs);
+        if (!knownCourse && ls.started === true && !state.courses.some(c => c.id === ls.course_id)) {
+          state.courses = state.courses.concat([{ id: ls.course_id, name: ls.course_name || 'Course', standIn: true, tees: [], holesPar: [] }]);
+        }
+        const rowStart = (ls.holes && ls.holes._r && ls.holes._r.startedAt) || null;
+        if (ls.started === true && rowStart && rowStart !== state.activeRound.startedAt) {
+          // A new round was started on the phone: clear the last one
+          state.activeRound.holes = {};
+          state.activeRound.startedAt = rowStart;
+          state.activeRound.started = false;
+        }
 
         let startedNow = false;
         let courseChanged = false;
@@ -1086,6 +1119,7 @@
           if (ls.holes && typeof ls.holes === 'object') {
             if (!state.activeRound.holes) state.activeRound.holes = {};
             Object.keys(ls.holes).forEach(k => {
+              if (!(Number(k) >= 1)) return;
               const rh = ls.holes[k];
               if (!rh || typeof rh !== 'object') return;
               const lh = state.activeRound.holes[k];
@@ -1124,121 +1158,104 @@
         return false;
       }
 
+      let polling = false;
       async function pollMyLiveScore() {
-        const cfg = getSupabaseConfig();
-        if (!supaClient || !cfg.enabled) return;
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+        if (polling || !getSupabaseConfig().enabled) return;
+        polling = true;
         try {
-          const me = getPlayer();
-          const { data: ls, error } = await supaClient
-            .from('live_scores')
-            .select('*')
-            .eq('group_slug', cfg.groupSlug)
-            .eq('player_id', me.id)
-            .maybeSingle();
-          if (error) {
-            setSyncUI('error', error.message || 'Poll failed');
-          } else if (ls) {
-            const needCourse = ls.course_id && !state.courses.some(c => c.id === ls.course_id);
+          const ls = await fetchMyRow();
+          if (ls) {
+            const course = state.courses.find(c => c.id === ls.course_id);
+            const needCourse = ls.started === true && ls.course_id && (!course || course.standIn);
             const needGreens = !isRoundWaiting() && !flGreen(getCourse(), Number(state.activeRound.currentHole) || 1);
-            if ((needCourse || needGreens) && Date.now() - lastCoursePull > (needCourse ? 8000 : 45000)) {
+            if ((needCourse || needGreens) && Date.now() - lastCoursePull > (needCourse ? 6000 : 45000)) {
               lastCoursePull = Date.now();
-              await pullFromCloud();
+              await pullGroup();
             }
             applyRemoteWatchLiveRow(ls, true);
-            setSyncUI('live', 'Synced · ' + cfg.groupSlug);
+            // Send any hole the phone does not have yet
+            const r = state.activeRound, rowStart = ls.holes && ls.holes._r && ls.holes._r.startedAt;
+            if (ls.started === true && r.started && rowStart && rowStart === r.startedAt) {
+              const missing = Object.keys(r.holes).some(k => {
+                const a = r.holes[k], b = ls.holes[k];
+                return a && a.logged && (!b || !b.logged || (Date.parse(a.updatedAt || '') || 0) > (Date.parse(b.updatedAt || '') || 0));
+              });
+              if (missing) await pushLiveScore();
+            }
           }
+          setSyncUI('live', 'Synced · ' + getSupabaseConfig().groupSlug);
+          if (isRoundWaiting()) render();
         } catch (err) {
           setSyncUI('error', err && err.message ? err.message : 'Poll error');
+        } finally { polling = false; }
+      }
+
+      async function pullGroup() {
+        const rows = await rest(`group_state?select=state&group_slug=eq.${enc(getSupabaseConfig().groupSlug)}`);
+        const gs = rows[0];
+        if (!gs || !gs.state) return;
+        if (Array.isArray(gs.state.players) && gs.state.players.length) {
+          state.players = gs.state.players;
+          if (wantedPlayer && state.players.some(p => p.id === wantedPlayer)) state.activePlayerId = wantedPlayer;
+          else if (!state.players.some(p => p.id === state.activePlayerId)) state.activePlayerId = state.players[0].id;
         }
+        if (Array.isArray(gs.state.courses) && gs.state.courses.length) {
+          const stand = state.courses.filter(c => c.standIn && !gs.state.courses.some(x => x.id === c.id));
+          state.courses = gs.state.courses.concat(stand);
+        }
+        if (!wantedPlayer && state.players.length > 1) askWho();
+      }
+
+      // Ask once whose watch this is, so it follows the right phone
+      function askWho() {
+        if (document.getElementById('who-panel')) return;
+        const d = document.createElement('div');
+        d.id = 'who-panel';
+        d.style.cssText = 'position:fixed;inset:0;z-index:999;background:#000;color:#fff;overflow-y:auto;padding:14px 10px 40px;font-family:inherit';
+        d.innerHTML = '<div style="font-size:16px;font-weight:800;text-align:center;margin-bottom:8px">Who are you?</div>';
+        state.players.forEach(p => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = p.name;
+          b.style.cssText = 'display:block;width:100%;min-height:44px;margin:0 0 6px;border:0;border-radius:12px;background:#1f2937;color:#fff;font-size:15px;font-weight:700';
+          b.addEventListener('click', () => { d.remove(); setPlayer(p.id); });
+          d.appendChild(b);
+        });
+        document.body.appendChild(d);
+      }
+      function setPlayer(id) {
+        const changed = id !== state.activePlayerId;
+        wantedPlayer = id;
+        storageSet(WHO_KEY, id);
+        state.activePlayerId = id;
+        lastAppliedRemoteTs = 0;
+        if (changed) state.activeRound = { courseId: '', tee: '', date: todayIso(), started: false, roundEnded: false, roundType: '18', currentHole: 1, holes: {} };
+        saveLocalState();
+        render();
+        pollMyLiveScore();
       }
 
       function initSupabase() {
-        if (supaChannel && supaClient) {
-          try { supaClient.removeChannel(supaChannel); } catch (_) {}
-        }
-        supaChannel = null;
         if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
         supaClient = null;
-        const cfg = getSupabaseConfig();
-        if (!cfg.url || !cfg.anonKey) {
+        if (!getSupabaseConfig().enabled) {
           setSyncUI('local', 'Paste Supabase anon key in Setup to sync.');
-          return;
+          return Promise.resolve(false);
         }
-        if (!cfg.enabled) {
-          setSyncUI('offline', 'Supabase client unavailable offline.');
-          return;
-        }
-        try {
-          supaClient = window.supabase.createClient(cfg.url, cfg.anonKey);
-          pullFromCloud();
-          supaChannel = supaClient
-            .channel(`fl-watch-${cfg.groupSlug}-${state.activePlayerId}`)
-            .on('postgres_changes', {
-              event: '*',
-              schema: 'public',
-              table: 'live_scores',
-              filter: `group_slug=eq.${cfg.groupSlug}`
-            }, (payload) => {
-              const row = payload && payload.new;
-              if (row && row.player_id === state.activePlayerId) {
-                applyRemoteWatchLiveRow(row, true);
-                setSyncUI('live', 'Live · ' + cfg.groupSlug);
-              }
-            })
-            .subscribe((status) => {
-              if (status === 'SUBSCRIBED') setSyncUI('live', 'Live · ' + cfg.groupSlug);
-            });
-          pollTimer = setInterval(pollMyLiveScore, 8000);
-        } catch (err) {
-          setSyncUI('error', err && err.message ? err.message : 'Init failed');
-        }
+        supaClient = true;
+        pollTimer = setInterval(pollMyLiveScore, 5000);
+        return pullFromCloud();
       }
 
       async function pullFromCloud() {
-        const cfg = getSupabaseConfig();
-        if (!supaClient || !cfg.enabled) return false;
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-          setSyncUI('offline', 'Offline — saved locally.');
-          return false;
-        }
+        if (!getSupabaseConfig().enabled) return false;
         setSyncUI('syncing', 'Syncing with group…');
         try {
-          const { data: gs, error: gsErr } = await supaClient
-            .from('group_state')
-            .select('state, updated_at')
-            .eq('group_slug', cfg.groupSlug)
-            .maybeSingle();
-          if (gsErr) throw gsErr;
-          if (gs && gs.state) {
-            if (Array.isArray(gs.state.players) && gs.state.players.length) {
-              state.players = gs.state.players;
-              if (!state.players.some(p => p.id === state.activePlayerId)) {
-                state.activePlayerId = state.players[0].id;
-              }
-            }
-            if (Array.isArray(gs.state.courses) && gs.state.courses.length) {
-              state.courses = gs.state.courses;
-              if (state.activeRound.started && state.activeRound.courseId && !state.courses.some(c => c.id === state.activeRound.courseId)) {
-                state.activeRound.courseId = state.courses[0].id;
-              }
-            }
-          }
-
-          const me = getPlayer();
-          const { data: ls, error: lsErr } = await supaClient
-            .from('live_scores')
-            .select('*')
-            .eq('group_slug', cfg.groupSlug)
-            .eq('player_id', me.id)
-            .maybeSingle();
-          if (!lsErr && ls) {
-            applyRemoteWatchLiveRow(ls, false);
-          }
-
+          await pullGroup();
+          const ls = await fetchMyRow();
+          if (ls) applyRemoteWatchLiveRow(ls, false);
           saveLocalState();
-          setSyncUI('live', 'Synced · ' + cfg.groupSlug);
+          setSyncUI('live', 'Synced · ' + getSupabaseConfig().groupSlug);
           render();
           return true;
         } catch (err) {
@@ -1261,7 +1278,10 @@
           const me = getPlayer();
           const course = getCourse();
           const ar = state.activeRound;
-          const { data: savedRow, error } = await supaClient.from('live_scores').upsert({
+          const saved = await rest('live_scores?on_conflict=group_slug,player_id&select=updated_at', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=representation' },
+            body: JSON.stringify({
             group_slug: cfg.groupSlug,
             player_id: me.id,
             player_name: me.name,
@@ -1271,10 +1291,10 @@
             started: ar.started !== false,
             round_type: ar.roundType || '18',
             current_hole: Number(ar.currentHole) || 1,
-            holes: ar.holes || {},
+            holes: Object.assign({}, ar.holes, ar.startedAt ? { _r: { startedAt: ar.startedAt } } : {}),
             updated_at: new Date().toISOString()
-          }, { onConflict: 'group_slug,player_id' }).select('updated_at').maybeSingle();
-          if (error) throw error;
+          }) });
+          const savedRow = saved[0];
           if (savedRow && savedRow.updated_at) {
             const st = Date.parse(savedRow.updated_at) || 0;
             if (st > 0) lastAppliedRemoteTs = Math.max(lastAppliedRemoteTs, st);
@@ -1547,7 +1567,7 @@
         if (isRoundWaiting()) {
           showToast('Checking phone…');
           if (supaClient) await pullFromCloud();
-          else initSupabase();
+          else await initSupabase();
           startGps();
           if (isRoundWaiting()) {
             showToast(syncStatus === 'local' ? 'Add key in Setup' : 'No active round', true);
@@ -1584,7 +1604,7 @@
         if (isRoundWaiting()) {
           showToast('Checking phone…');
           if (supaClient) await pullFromCloud();
-          else initSupabase();
+          else await initSupabase();
           if (isRoundWaiting()) {
             showToast(syncStatus === 'local' ? 'Add key in Setup' : 'No active round', true);
           }
@@ -1628,13 +1648,13 @@
 
       document.getElementById('save-setup-btn').addEventListener('click', () => {
         state.activeRound.courseId = document.getElementById('cfg-course').value || state.activeRound.courseId;
-        state.activePlayerId = document.getElementById('cfg-player').value || state.activePlayerId;
+        const pickedPlayer = document.getElementById('cfg-player').value || state.activePlayerId;
         saveSupabaseConfig(
           document.getElementById('cfg-url').value,
           document.getElementById('cfg-key').value,
           document.getElementById('cfg-slug').value
         );
-        saveLocalState();
+        setPlayer(pickedPlayer);
         initSupabase();
         closeDrawer();
         render();
@@ -1646,11 +1666,14 @@
         showToast('Refreshing GPS…');
       });
 
+      window.addEventListener('pageshow', () => { polling = false; if (supaClient) pollMyLiveScore(); });
+      window.addEventListener('focus', () => { if (supaClient) pollMyLiveScore(); });
       window.addEventListener('online', () => {
         if (supaClient) pullFromCloud();
       });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
+          polling = false;
           if (supaClient) pollMyLiveScore();
           if (!isRoundWaiting()) startGps();
         } else {
@@ -1663,9 +1686,45 @@
 
       // Boot
       loadLocalState();
+      try { wantedPlayer = new URLSearchParams(location.search).get('player') || null; } catch (_) {}
+      if (wantedPlayer) storageSet(WHO_KEY, wantedPlayer);
+      else wantedPlayer = storageGet(WHO_KEY) || storageGet(MY_PLAYER_KEY) || null;
+      if (wantedPlayer && wantedPlayer !== state.activePlayerId) {
+        state.activePlayerId = wantedPlayer;
+        state.activeRound = { courseId: '', tee: '', date: todayIso(), started: false, roundEnded: false, roundType: '18', currentHole: 1, holes: {} };
+      }
       render();
       if (!isRoundWaiting()) startGps();
       initSupabase();
+    })();
+  </script>
+  <script>
+    // Loads the newest version by itself when one has been published
+    (function () {
+      var VERSION = '2026.12.26.4';
+      var last = 0;
+      function busy() {
+        var m = document.getElementById('modal-root'), a = document.activeElement;
+        return (m && !m.classList.contains('hidden')) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+      }
+      function check() {
+        if (Date.now() - last < 60000 || !window.fetch) return;
+        last = Date.now();
+        fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+          if (!d || !d.version || d.version === VERSION || busy()) return;
+          try {
+            if (sessionStorage.getItem('fl_updated_to') === d.version) return;
+            sessionStorage.setItem('fl_updated_to', d.version);
+          } catch (_) { return; }
+          var u = new URL(location.href);
+          u.searchParams.set('v', d.version);
+          setTimeout(function () { location.replace(u.href); }, 1500);
+        }).catch(function () {});
+      }
+      check();
+      window.addEventListener('focus', check);
+      window.addEventListener('pageshow', check);
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
     })();
   </script>
 </body>
