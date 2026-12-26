@@ -1192,6 +1192,7 @@
           });
           // The group's saved list may predate newer built-in courses
           if (Array.isArray(state.courses)) SEED_COURSES.forEach(sc => { if (!state.courses.some(c => c && c.id === sc.id)) state.courses.push(flClone(sc)); });
+          if (state.activeRound && state.activeRound.courseId) flFixPars(state.courses.find(c => c.id === state.activeRound.courseId));
           if (!state.groupInviteCode || /^FL-NC-/i.test(String(state.groupInviteCode).trim())) {
             state.groupInviteCode = 'Par 4';
           }
@@ -7964,7 +7965,24 @@
         return { num: holeNum, par, yards };
       }
 
+      // If a scorecard is corrected mid-round, bring holes already started into line with it
+      function flFixPars(course) {
+        const ar = state.activeRound;
+        if (!ar || !ar.holes || !course || ar.courseId !== course.id || !Array.isArray(course.holesPar) || !course.holesPar.length) return;
+        Object.keys(ar.holes).forEach(k => {
+          const h = ar.holes[k], n = Number(k);
+          if (!h || !(n >= 1)) return;
+          const par = flPar(course, n), old = Number(h.par);
+          if (old === par) return;
+          const s = Number(h.score), p = Number(h.putts) || 0;
+          if (!h.logged && s === old) h.score = par;
+          else if (h.logged && !!h.gir === (s - p <= old - 2)) h.gir = s - p <= par - 2;
+          if (par === 3) h.fairway = 'na'; else if (h.fairway === 'na') h.fairway = 'hit';
+          h.par = par;
+        });
+      }
       function ensureActiveHole(holeNum, course) {
+        flFixPars(course);
         if (!state.activeRound || typeof state.activeRound !== 'object') {
           state.activeRound = { courseId: course.id, tee: course.tees[0].name, date: flToday(), currentHole: holeNum, holes: {} };
         }
@@ -8056,6 +8074,7 @@
       }
 
       function getActiveRoundSummary(course) {
+        flFixPars(course);
         const holesObj = (state.activeRound && state.activeRound.holes) || {};
         let loggedCount = 0, score = 0, parSum = 0, firHit = 0, firOpp = 0, gir = 0, putts = 0;
         let penalties = 0, sandShots = 0, chips = 0;
@@ -12368,7 +12387,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.9';
+      var VERSION = '2026.12.26.10';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
