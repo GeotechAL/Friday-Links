@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0F2D1F" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -141,6 +141,19 @@
     }
     html, body { overflow-x: clip; }
   </style>
+  <style>
+    /* No page zoom: iPhones zoom in on small boxes and quick double taps */
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: pan-x pan-y; }
+    body, button, a, label, summary, input, select, textarea, [role="button"] { touch-action: pan-x pan-y; }
+    @media (pointer: coarse) { input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px !important; } }
+  </style>
+  <script>
+    // Pinching still works on the hole map, which handles its own zoom
+    ['gesturestart', 'gesturechange'].forEach(function (n) {
+      document.addEventListener(n, function (e) { e.preventDefault(); }, { passive: false });
+    });
+    document.addEventListener('dblclick', function (e) { if (!(e.target.closest && e.target.closest('.leaflet-container'))) e.preventDefault(); }, { passive: false });
+  </script>
 </head>
 <body class="min-h-screen flex flex-col lg:flex-row">
 
@@ -12387,7 +12400,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.10';
+      var VERSION = '2026.12.26.11';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
