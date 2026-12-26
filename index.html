@@ -1470,7 +1470,7 @@
               started: !!ar.started,
               round_type: ar.roundType || '18',
               current_hole: Number(ar.currentHole) || 1,
-              holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { startedAt: ar.startedAt, nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 }, hcp: course ? getCourseHandicap(getPlayerIndex(me.id), course, ar.tee) : 0, ...(flRelay && Date.now() - flRelay.t < 30000 ? { gps: Object.assign({}, flRelay, { age: Date.now() - flRelay.t }) } : {}) } } : {}),
+              holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { ...(row && flRowRound(row).wgps ? { wgps: flRowRound(row).wgps } : {}), startedAt: ar.startedAt, nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 }, hcp: course ? getCourseHandicap(getPlayerIndex(me.id), course, ar.tee) : 0, ...(flRelay && Date.now() - flRelay.t < 30000 ? { gps: Object.assign({}, flRelay, { age: Date.now() - flRelay.t }) } : {}) } } : {}),
               updated_at: new Date().toISOString()
             };
             const res = row
@@ -6254,7 +6254,39 @@
         return !!(state.activeRound && state.activeRound.started);
       }
 
+      function flKeepDropped() {
+        try {
+          const ar = state.activeRound;
+          if (!ar || !Object.values(ar.holes || {}).some(h => h && h.logged)) return;
+          state.droppedRound = Object.assign(JSON.parse(JSON.stringify(ar)), { droppedAt: Date.now(), playerId: state.currentPlayerId });
+        } catch (_) {}
+      }
+      function flDropped() {
+        const d = state.droppedRound, ar = state.activeRound || {};
+        if (!d || d.playerId !== state.currentPlayerId || Date.now() - d.droppedAt > 864e5) return null;
+        if (ar.started && (ar.startedAt === d.startedAt || ar.courseId !== d.courseId)) return null;
+        const n = Object.keys(d.holes).filter(k => Number(k) >= 1 && d.holes[k] && d.holes[k].logged && !(ar.started && ar.holes && ar.holes[k] && ar.holes[k].logged)).length;
+        return n ? { round: d, count: n } : null;
+      }
+      function flRestoreDropped() {
+        const x = flDropped();
+        if (!x) return;
+        const d = x.round, ar = state.activeRound;
+        if (ar && ar.started) {
+          Object.keys(d.holes).forEach(k => {
+            if (Number(k) >= 1 && d.holes[k] && d.holes[k].logged && !(ar.holes[k] && ar.holes[k].logged)) ar.holes[k] = d.holes[k];
+          });
+        } else {
+          state.activeRound = Object.assign({}, d, { started: true, startedAt: new Date().toISOString(), date: flToday(), navAt: 0, navH: null });
+        }
+        state.droppedRound = null;
+        saveState();
+        pushLiveScoreNow();
+        renderAll();
+        showToast(`${x.count} hole${x.count === 1 ? '' : 's'} restored.`);
+      }
       function createFreshActiveRound(course) {
+        flKeepDropped();
         const c = course || getCourse(state.caddy && state.caddy.courseId);
         // Remember which round just ended, so a late watch update cannot restart it
         let endedStart = null;
@@ -7005,6 +7037,7 @@
           body.querySelector('#sr-launch-btn').addEventListener('click', () => {
             const c = getCourse(wizard.courseId);
             const finalStake = wizard.customBuyIn !== '' ? Math.max(0, parseFloat(wizard.customBuyIn) || 0) : Number(wizard.buyIn || 0);
+            flKeepDropped();
             state.activeRound = {
               started: true,
               startedAt: new Date().toISOString(),
@@ -7088,6 +7121,12 @@
         const me = getCurrentPlayer();
         const caddy = state.caddy;
         const api = state.apiSettings || { tileProvider: 'esri', mapboxToken: '', golfCourseApiKey: '' };
+        // During a round the map, distances and scores all belong to the round's course
+        if (isRoundActive() && caddy.courseId !== state.activeRound.courseId && state.courses.some(c => c.id === state.activeRound.courseId)) {
+          caddy.courseId = state.activeRound.courseId;
+          caddy.pinKey = null;
+          if (caddy.gpsBall && !caddy.gpsBall.isLive) caddy.gpsBall = null;
+        }
         const course = getCourse(caddy.courseId);
         const holes = flCaddyHoles(course);
         const inRound = isRoundActive() && state.activeRound.courseId === course.id;
@@ -7315,6 +7354,7 @@
 
             ${roundActive ? liveHudCardHtml : ""}
 
+            ${flDropped() ? `<div class="card-club rounded-2xl p-4 flex items-center justify-between gap-3"><p class="text-sm text-stone-700">Your last round had <strong>${flDropped().count} scored hole${flDropped().count === 1 ? '' : 's'}</strong> that were not saved.</p><button type="button" id="fl-restore" class="touch-target shrink-0 px-4 py-2 rounded-xl bg-gold-400 text-fairway-900 text-xs font-bold">Restore</button></div>` : ''}
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
               ${roundActive ? `
               <!-- Live Satellite Map Column (shown only after round starts) -->
@@ -7710,6 +7750,7 @@
         container.querySelector('#fl-course-setup')?.addEventListener('click', () => openCourseSetupModal(course.id));
         container.querySelector('#fl-more')?.addEventListener('toggle', e => { window._flMore = e.target.open; });
         container.querySelector('#fl-edit-map')?.addEventListener('click', () => { caddy.editMap = !caddy.editMap; caddy.tapMode = caddy.editMap ? 'pin' : 'target'; saveState(); renderCaddyTab(container); });
+        container.querySelector('#fl-restore')?.addEventListener('click', flRestoreDropped);
         container.querySelector('#fl-awake')?.addEventListener('click', () => { caddy.keepAwake = !caddy.keepAwake; saveState(); renderCaddyTab(container); showToast(caddy.keepAwake ? 'Screen stays on here and sends distances to your watch.' : 'Screen can sleep again.'); });
         container.querySelector('#fl-auto-hole')?.addEventListener('click', () => { caddy.autoHole = caddy.autoHole === false; saveState(); renderCaddyTab(container); });
         container.querySelector('#fl-save-green')?.addEventListener('click', () => {
@@ -8140,6 +8181,7 @@
         state.rounds.push(roundRec);
         state.scoreFilterPlayerId = me.id;
         state.activeRound = createFreshActiveRound(course);
+        state.droppedRound = null; // it was saved, so nothing was lost
         caddyQuickScoreOpen = false;
         state.activeTab = 'scores';
         saveState();
@@ -12462,7 +12504,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.12';
+      var VERSION = '2026.12.26.13';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

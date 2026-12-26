@@ -788,6 +788,7 @@
       let lastCoursePull = 0;
       let watchId = null;
       let relay = null;
+      let gpsWhy = null;
       let gpsAt = 0;
       let gpsTry = 0;
       const LOC_KEY = 'friday_links_watch_loc_v1';
@@ -1348,6 +1349,10 @@
           },
           (err) => {
             gpsError = err && err.code === 1 ? 'GPS blocked' : 'No signal';
+            const why = { e: (err && err.code) || 0, m: String((err && err.message) || '').slice(0, 80), t: Date.now() };
+            const firstTime = !gpsWhy || gpsWhy.e !== why.e;
+            gpsWhy = why;
+            if (firstTime) pushLiveScore();
             renderYardages();
           },
           { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
@@ -1654,7 +1659,7 @@
               headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
               body: JSON.stringify({
                 current_hole: Number(ar.currentHole) || 1,
-                holes: Object.assign({}, row.holes, ar.holes, { _r: Object.assign({}, flRowRound(row), { nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 } }) }),
+                holes: Object.assign({}, row.holes, ar.holes, { _r: Object.assign({}, flRowRound(row), gpsWhy ? { wgps: gpsWhy } : {}, { nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 } }) }),
                 updated_at: new Date().toISOString()
               })
             });
@@ -1741,7 +1746,7 @@
           back = '--';
           labelEl.textContent = 'Card Yds';
           if (gpsError) {
-            gpsEl.textContent = gpsError === 'No signal' ? gpsError : gpsError + ' · Open Caddy on phone';
+            gpsEl.textContent = gpsError === 'No signal' ? gpsError : gpsError + ' · Tap shortcut';
             gpsEl.className = 'gps-line warn';
           } else if (gpsPos) {
             gpsEl.textContent = green ? 'Off-course · Card' : 'Green not set · Card';
@@ -2105,7 +2110,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.12';
+      var VERSION = '2026.12.26.13';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
