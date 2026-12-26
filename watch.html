@@ -617,6 +617,7 @@
           </div>
         </div>
         <div id="gps-chip" class="gps-line">Start round on phone</div>
+        <div id="game-line" style="font-size:12px;line-height:1.25;font-weight:700;color:#fcd34d;text-align:center;padding:1px 4px 0"></div>
       </div>
 
       <div class="hero-actions">
@@ -767,6 +768,8 @@
       let lastLocalPushTs = 0;
       let syncStatus = 'local'; // local | syncing | live | offline | error
       let syncNote = 'Saved locally in this browser.';
+      const GROUP_KEY = 'friday_links_group_key_v1';
+      let groupKey = '';
       const WHO_KEY = 'friday_links_watch_who_v1';
       let wantedPlayer = null;
       let lastCoursePull = 0;
@@ -1016,11 +1019,269 @@
         return out;
       }
 
+      function flIsNine(course) {
+        if (!course) return false;
+        return Number(course.holesCount) === 9 || (Array.isArray(course.holesPar) && course.holesPar.length === 9);
+      }
+
+      function flPar(course, hole) {
+        const arr = course && Array.isArray(course.holesPar) && course.holesPar.length ? course.holesPar : null;
+        return arr ? (Number(arr[(hole - 1) % arr.length]) || 4) : 4;
+      }
+
+      function flHoleRanks(course) {
+        const n = flIsNine(course) ? 9 : 18;
+        const raw = course && Array.isArray(course.holesHcp) ? course.holesHcp.slice(0, n).map(Number) : [];
+        const ok = raw.length === n && raw.every(v => v >= 1 && v <= 18) && new Set(raw).size === n;
+        if (!ok) return Array.from({ length: n }, (_, i) => i + 1);
+        const sorted = raw.slice().sort((a, b) => a - b);
+        return raw.map(v => sorted.indexOf(v) + 1);
+      }
+
+      function flStrokesOnHole(course, hcp, hole) {
+        const ranks = flHoleRanks(course);
+        const n = ranks.length;
+        const rank = ranks[(hole - 1) % n];
+        const c = Math.round(Number(hcp) || 0);
+        if (c >= 0) return Math.floor(c / n) + (rank <= c % n ? 1 : 0);
+        const a = -c;
+        const back = Math.floor(a / n) + (rank > n - (a % n) ? 1 : 0);
+        return back ? -back : 0;
+      }
+
+      function flGameHoles(g) {
+        const s = g.holes === 'back9' ? 10 : 1;
+        const e = g.holes === 'front9' ? 9 : 18;
+        return Array.from({ length: e - s + 1 }, (_, i) => s + i);
+      }
+
+      function flOffLow(players, hcps) {
+        const vals = players.map(id => Math.round(Number(hcps && hcps[id]) || 0));
+        const low = vals.length ? Math.min(...vals) : 0;
+        const out = {};
+        players.forEach((id, i) => { out[id] = vals[i] - low; });
+        return out;
+      }
+
+      function flStablefordPoints(net, par) {
+        return Math.max(0, Math.min(6, 2 + par - net));
+      }
+
+      function flComputeGame(g, course, getScore) {
+        const holes = flGameHoles(g);
+        const players = g.players || [];
+        const strokes = g.basis === 'gross' ? Object.fromEntries(players.map(id => [id, 0])) : flOffLow(players, g.hcps);
+        const net = (id, h) => {
+          const s = getScore(id, h);
+          return s ? s - flStrokesOnHole(course, strokes[id], h) : null;
+        };
+        const stake = Math.max(0, Number(g.stake) || 0);
+        const doneHoles = holes.filter(h => players.length && players.every(id => getScore(id, h)));
+        const complete = doneHoles.length === holes.length;
+        const settled = doneHoles.length > 0 && (complete || !!g.closed);
+        const byPlayer = {};
+        players.forEach(id => { byPlayer[id] = { net: 0 }; });
+        const res = { holes, strokes, doneHoles, complete, settled, byPlayer, rows: [], stake, detail: {} };
+
+        const splitPot = (winnerIds) => {
+          if (!settled || !stake || !winnerIds.length || winnerIds.length === players.length) return;
+          const pot = stake * players.length;
+          players.forEach(id => { byPlayer[id].net = winnerIds.includes(id) ? +(pot / winnerIds.length - stake).toFixed(2) : -stake; });
+        };
+
+        if (g.type === 'bestball') {
+          const teams = {};
+          players.forEach(id => { const t = (g.teams && g.teams[id]) || 'A'; (teams[t] = teams[t] || []).push(id); });
+          const names = Object.keys(teams).sort();
+          const teamScore = (t, h) => {
+            const v = teams[t].map(id => net(id, h));
+            if (v.some(x => x === null)) return null;
+            const n = Math.min(Number(g.balls) || 1, v.length);
+            return v.sort((a, b) => a - b).slice(0, n).reduce((s, x) => s + x, 0);
+          };
+          const parFor = (t, h) => flPar(course, h) * Math.min(Number(g.balls) || 1, teams[t].length);
+          const common = holes.filter(h => names.every(t => teamScore(t, h) !== null));
+          if (g.format === 'match' && names.length === 2) {
+            let up = 0;
+            let played = 0;
+            let closedAt = null;
+            common.forEach(h => {
+              if (closedAt) return;
+              const a = teamScore(names[0], h), b = teamScore(names[1], h);
+              res.detail[h] = a < b ? names[0] : b < a ? names[1] : '–';
+              if (a < b) up++; else if (b < a) up--;
+              played++;
+              if (Math.abs(up) > holes.length - played) closedAt = { up: Math.abs(up), left: holes.length - played };
+            });
+            const label = v => v === 0 ? 'All square' : (v > 0 ? `${v} up` : `${-v} down`);
+            const fin = closedAt ? (closedAt.left ? `${closedAt.up}&${closedAt.left}` : `${closedAt.up} up`) : null;
+            res.rows = names.map((t, i) => {
+              const mine = i === 0 ? up : -up;
+              return { key: t, ids: teams[t], value: mine, text: closedAt ? (mine > 0 ? `Won ${fin}` : `Lost ${fin}`) : label(mine), thru: played };
+            }).sort((a, b) => b.value - a.value);
+            if (closedAt) { res.settled = true; }
+          } else {
+            res.rows = names.map(t => {
+              const mine = holes.filter(h => teamScore(t, h) !== null);
+              const tp = mine.reduce((s, h) => s + teamScore(t, h) - parFor(t, h), 0);
+              const cmp = common.reduce((s, h) => s + teamScore(t, h) - parFor(t, h), 0);
+              mine.forEach(h => { (res.detail[h] = res.detail[h] || {})[t] = teamScore(t, h); });
+              return { key: t, ids: teams[t], value: settled ? cmp : tp, text: (v => v === 0 ? 'E' : v > 0 ? `+${v}` : `${v}`)(settled ? cmp : tp), thru: settled ? common.length : mine.length };
+            }).sort((a, b) => (b.thru > 0) - (a.thru > 0) || a.value - b.value);
+          }
+          const isSettled = res.settled;
+          if (isSettled && names.length > 1) {
+            const best = res.rows[0].value;
+            const win = res.rows.filter(r => r.value === best);
+            if (win.length < res.rows.length) {
+              res.winners = win.flatMap(r => r.ids);
+              if (stake) {
+                const pot = stake * players.length;
+                players.forEach(id => { byPlayer[id].net = res.winners.includes(id) ? +(pot / res.winners.length - stake).toFixed(2) : -stake; });
+              }
+            }
+          }
+        } else if (g.type === 'stableford') {
+          res.rows = players.map(id => {
+            const mine = (settled ? doneHoles : holes.filter(h => getScore(id, h)));
+            let pts = 0;
+            mine.forEach(h => {
+              const p = flStablefordPoints(net(id, h), flPar(course, h));
+              pts += p;
+              (res.detail[h] = res.detail[h] || {})[id] = p;
+            });
+            return { key: id, ids: [id], value: pts, text: `${pts} pts`, thru: mine.length };
+          }).sort((a, b) => b.value - a.value);
+          if (settled) {
+            res.winners = res.rows.filter(r => r.value === res.rows[0].value).map(r => r.key);
+            splitPot(res.winners);
+          }
+        } else if (g.type === 'wolf') {
+          const pts = {};
+          players.forEach(id => { pts[id] = 0; });
+          let through16 = true;
+          holes.forEach((h, i) => {
+            const pick = g.picks && g.picks[h];
+            let wolf = players[i % players.length];
+            // Last two holes: the player in last place is the wolf
+            if (i >= holes.length - 2 && through16) {
+              const low = Math.min(...players.map(id => pts[id]));
+              wolf = players.find(id => pts[id] === low);
+            }
+            if (pick && players.includes(pick.wolf)) wolf = pick.wolf;
+            const d = { wolf, pick: pick ? pick.partner : null, points: null, result: null };
+            res.detail[h] = d;
+            const all = players.map(id => net(id, h));
+            if (!pick || !pick.partner || all.some(v => v === null)) { through16 = false; return; }
+            const side = pick.partner === 'lone' ? [wolf] : [wolf, pick.partner];
+            const others = players.filter(id => !side.includes(id));
+            const a = Math.min(...side.map(id => net(id, h)));
+            const b = Math.min(...others.map(id => net(id, h)));
+            d.points = {};
+            if (a < b) { const v = side.length === 1 ? 4 : 2; side.forEach(id => { pts[id] += v; d.points[id] = v; }); d.result = 'wolf'; }
+            else if (b < a) { const v = side.length === 1 ? 1 : 3; others.forEach(id => { pts[id] += v; d.points[id] = v; }); d.result = 'field'; }
+            else d.result = 'tie';
+          });
+          const scored = holes.filter(h => res.detail[h].result);
+          res.doneHoles = scored;
+          res.complete = scored.length === holes.length;
+          res.settled = scored.length > 0 && (res.complete || !!g.closed);
+          res.rows = players.map(id => ({ key: id, ids: [id], value: pts[id], text: `${pts[id]} pts`, thru: scored.length })).sort((a, b) => b.value - a.value);
+          if (res.settled) {
+            const total = players.reduce((s, id) => s + pts[id], 0);
+            players.forEach(id => { byPlayer[id].net = +(stake * (players.length * pts[id] - total)).toFixed(2); });
+          }
+        }
+        return res;
+      }
+
+      function flInPoly(pt, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const [yi, xi] = poly[i], [yj, xj] = poly[j];
+          if ((yi > pt.lat) !== (yj > pt.lat) && pt.lng < (xj - xi) * (pt.lat - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+      }
+
+      function flNextHoleReady(course, hole, start, end, pos) {
+        const next = hole >= end ? start : hole + 1;
+        const g = flGreen(course, hole), n = flGreen(course, next);
+        if (!g || !n || !n.tee || next === hole) return 0;
+        if ((pos.acc || 0) > 20) return 0;
+        const toTee = flDistYds(pos, n.tee), toGreen = flDistYds(pos, g.pin), fromMyTee = g.tee ? flDistYds(pos, g.tee) : 999;
+        const onGreen = g.poly && flInPoly(pos, g.poly);
+        return !onGreen && toTee < 35 && toTee < toGreen && toTee < fromMyTee ? next : 0;
+      }
+
+      // ================= GAMES ON THE WATCH =================
+      let games = [];
+      let liveRows = {};
+      let gamesAt = 0;
+      async function pollGames() {
+        if (isRoundWaiting() || Date.now() - gamesAt < 25000) return;
+        gamesAt = Date.now();
+        const slug = enc(getSupabaseConfig().groupSlug);
+        const g = await rest(`group_state?select=games:state->groupGames&group_slug=eq.${slug}`);
+        games = ((g[0] && g[0].games) || []).filter(x => x.date === todayIso() && !x.closed && x.players.includes(state.activePlayerId) && x.courseId === state.activeRound.courseId);
+        if (games.length) {
+          const rows = await rest(`live_scores?select=player_id,course_id,started,updated_at,holes&group_slug=eq.${slug}`);
+          liveRows = {};
+          rows.forEach(r => { liveRows[r.player_id] = r; });
+        }
+        renderGameLine();
+      }
+      function localDay(iso) { const d = new Date(iso); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+      function renderGameLine() {
+        const el = document.getElementById('game-line');
+        if (!el) return;
+        if (isRoundWaiting()) { el.textContent = ''; return; }
+        const course = getCourse(), me = state.activePlayerId, n = Number(state.activeRound.currentHole) || 1;
+        const score = (id, h, g) => {
+          const mine = id === me ? state.activeRound.holes : null, r = liveRows[id];
+          const src = mine || (r && r.course_id === g.courseId && r.started && localDay(r.updated_at) === g.date ? r.holes : null) || {};
+          return src[h] && src[h].logged ? Number(src[h].score) : Number(g.scores && g.scores[id] && g.scores[id][h]) || null;
+        };
+        const parts = [];
+        const first = games.find(g => g.basis !== 'gross');
+        const strokes = first ? flStrokesOnHole(course, flOffLow(first.players, first.hcps)[me], n) : flStrokesOnHole(course, state.activeRound.hcp || 0, n);
+        parts.push(strokes > 0 ? '● ' + strokes + (strokes > 1 ? ' strokes' : ' stroke') : 'No stroke');
+        games.slice(0, 2).forEach(g => {
+          const r = flComputeGame(g, course, (id, h) => score(id, h, g));
+          const at = r.rows.findIndex(x => x.ids.includes(me)), row = r.rows[at];
+          if (!row) return;
+          let s = row.text;
+          if (g.type === 'bestball' && g.format !== 'match') s = 'Team ' + row.text;
+          if (g.type !== 'bestball' && r.rows.some(x => x.value)) s += ' (' + (r.rows.filter(x => x.value > row.value).length + 1) + ' of ' + r.rows.length + ')';
+          if (g.type === 'wolf' && r.detail[n] && r.detail[n].wolf === me) s = '🐺 You · ' + s;
+          parts.push(s);
+        });
+        el.textContent = parts.join(' · ');
+      }
+
       function stopGps() {
         if (watchId !== null) {
           try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
           watchId = null;
         }
+      }
+
+      let holeHits = 0;
+      let holeHold = 0;
+      function autoHole() {
+        if (isRoundWaiting() || Date.now() < holeHold) return;
+        const b = getRoundBounds(), n = Number(state.activeRound.currentHole) || 1;
+        const next = flNextHoleReady(getCourse(), n, b.start, b.end, gpsPos);
+        holeHits = next ? holeHits + 1 : 0;
+        const played = Object.keys(state.activeRound.holes).filter(k => state.activeRound.holes[k] && state.activeRound.holes[k].logged).length;
+        if (!next || holeHits < 2 || (next === b.start && played >= b.end - b.start)) return;
+        holeHits = 0;
+        const missed = !(state.activeRound.holes[n] && state.activeRound.holes[n].logged);
+        state.activeRound.currentHole = next;
+        saveLocalState();
+        render();
+        showToast(missed ? `Hole ${next}. No score for ${n}` : `Hole ${next}`, missed);
+        pushLiveScore();
       }
 
       function startGps() {
@@ -1045,6 +1306,7 @@
               acc: Math.round(pos.coords.accuracy || 0)
             };
             gpsError = '';
+            autoHole();
             renderYardages();
           },
           (err) => {
@@ -1063,7 +1325,7 @@
         const timer = setTimeout(() => { if (ctl) ctl.abort(); }, 12000);
         try {
           const res = await fetch(cfg.url + '/rest/v1/' + path, Object.assign({ cache: 'no-store' }, opts, {
-            headers: Object.assign({ apikey: cfg.anonKey }, /^eyJ/.test(cfg.anonKey) ? { Authorization: 'Bearer ' + cfg.anonKey } : {}, (opts && opts.headers) || {}),
+            headers: Object.assign({ apikey: cfg.anonKey }, groupKey ? { 'x-group-key': groupKey } : {}, /^eyJ/.test(cfg.anonKey) ? { Authorization: 'Bearer ' + cfg.anonKey } : {}, (opts && opts.headers) || {}),
             signal: ctl ? ctl.signal : undefined
           }));
           if (!res.ok) throw new Error('Server ' + res.status);
@@ -1087,6 +1349,7 @@
           state.courses = state.courses.concat([{ id: ls.course_id, name: ls.course_name || 'Course', standIn: true, tees: [], holesPar: [] }]);
         }
         const rowStart = (ls.holes && ls.holes._r && ls.holes._r.startedAt) || null;
+        if (ls.holes && ls.holes._r && ls.holes._r.hcp != null) state.activeRound.hcp = ls.holes._r.hcp;
         if (ls.started === true && rowStart && rowStart !== state.activeRound.startedAt) {
           // A new round was started on the phone: clear the last one
           state.activeRound.holes = {};
@@ -1159,12 +1422,17 @@
       }
 
       let polling = false;
+      let needLink = false;
+      let lastNull = 0;
       async function pollMyLiveScore() {
         if (polling || !getSupabaseConfig().enabled) return;
         polling = true;
         try {
           const ls = await fetchMyRow();
+          // Nothing back can mean the group was locked: pullGroup finds out and says so
+          if (!ls && (needLink || Date.now() - lastNull > 30000)) { lastNull = Date.now(); needLink = true; await pullGroup(); needLink = false; }
           if (ls) {
+            needLink = false;
             const course = state.courses.find(c => c.id === ls.course_id);
             const needCourse = ls.started === true && ls.course_id && (!course || course.standIn);
             const needGreens = !isRoundWaiting() && !flGreen(getCourse(), Number(state.activeRound.currentHole) || 1);
@@ -1185,6 +1453,7 @@
           }
           setSyncUI('live', 'Synced · ' + getSupabaseConfig().groupSlug);
           if (isRoundWaiting()) render();
+          else await pollGames();
         } catch (err) {
           setSyncUI('error', err && err.message ? err.message : 'Poll error');
         } finally { polling = false; }
@@ -1193,6 +1462,11 @@
       async function pullGroup() {
         const rows = await rest(`group_state?select=state&group_slug=eq.${enc(getSupabaseConfig().groupSlug)}`);
         const gs = rows[0];
+        if (!gs) {
+          let ok = true;
+          try { ok = await rest('rpc/fl_key_ok', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: getSupabaseConfig().groupSlug }) }); } catch (_) {}
+          if (ok === false) throw new Error('Need new watch link');
+        }
         if (!gs || !gs.state) return;
         if (Array.isArray(gs.state.players) && gs.state.players.length) {
           state.players = gs.state.players;
@@ -1291,7 +1565,7 @@
             started: ar.started !== false,
             round_type: ar.roundType || '18',
             current_hole: Number(ar.currentHole) || 1,
-            holes: Object.assign({}, ar.holes, ar.startedAt ? { _r: { startedAt: ar.startedAt } } : {}),
+            holes: Object.assign({}, ar.holes, ar.startedAt ? { _r: { startedAt: ar.startedAt, hcp: ar.hcp || 0 } } : {}),
             updated_at: new Date().toISOString()
           }) });
           const savedRow = saved[0];
@@ -1377,6 +1651,7 @@
       }
 
       function render() {
+        renderGameLine();
         const waiting = isRoundWaiting();
         const player = getPlayer();
         const _wNick = (player && typeof player.nickname === 'string') ? player.nickname.trim() : '';
@@ -1545,6 +1820,7 @@
       // ================= EVENT HANDLERS =================
       document.getElementById('prev-hole-btn').addEventListener('click', () => {
         if (isRoundWaiting()) { showToast('Start round on phone', true); return; }
+        holeHold = Date.now() + 180000;
         const b = getRoundBounds();
         state.activeRound.currentHole = state.activeRound.currentHole > b.start ? state.activeRound.currentHole - 1 : b.start;
         saveLocalState();
@@ -1552,6 +1828,7 @@
       });
       document.getElementById('next-hole-btn').addEventListener('click', () => {
         if (isRoundWaiting()) { showToast('Start round on phone', true); return; }
+        holeHold = Date.now() + 180000;
         const b = getRoundBounds();
         state.activeRound.currentHole = state.activeRound.currentHole < b.end ? state.activeRound.currentHole + 1 : b.end;
         saveLocalState();
@@ -1686,6 +1963,9 @@
 
       // Boot
       loadLocalState();
+      const cleanKey = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      try { groupKey = cleanKey(new URLSearchParams(location.hash.slice(1)).get('k')); } catch (_) {}
+      if (groupKey) storageSet(GROUP_KEY, groupKey); else groupKey = cleanKey(storageGet(GROUP_KEY));
       try { wantedPlayer = new URLSearchParams(location.search).get('player') || null; } catch (_) {}
       if (wantedPlayer) storageSet(WHO_KEY, wantedPlayer);
       else wantedPlayer = storageGet(WHO_KEY) || storageGet(MY_PLAYER_KEY) || null;
@@ -1701,7 +1981,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.4';
+      var VERSION = '2026.12.26.5';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
@@ -1721,6 +2001,8 @@
           setTimeout(function () { location.replace(u.href); }, 1500);
         }).catch(function () {});
       }
+
+      if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
       check();
       window.addEventListener('focus', check);
       window.addEventListener('pageshow', check);

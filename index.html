@@ -1089,6 +1089,7 @@
       let supaLastLiveTs = 0;
       let supaLastLocalLiveTs = 0;
       let supaLivePollTimer = null;
+      let flLastGroupTs = null;
 
       function isValidSupabaseUrl(u) {
         const s = String(u || '').trim();
@@ -1301,6 +1302,8 @@
           ]);
           if (gsRes.error) throw gsRes.error;
           if (lsRes.error) throw lsRes.error;
+          if (!gsRes.data && await flCheckLocked()) return false;
+          flLastGroupTs = gsRes.data ? gsRes.data.updated_at : null;
 
           if (gsRes.data && gsRes.data.state) {
             const remState = gsRes.data.state;
@@ -1366,6 +1369,7 @@
               const { data: done, error } = await supaClient.from('group_state').update(row).eq('group_slug', cfg.groupSlug).eq('updated_at', cur.updated_at).select('updated_at');
               if (error) throw error;
               saved = Array.isArray(done) && done.length > 0;
+              if (saved) flLastGroupTs = done[0].updated_at;
             } else {
               const { error } = await supaClient.from('group_state').upsert(row, { onConflict: 'group_slug' });
               if (error) throw error;
@@ -1404,7 +1408,7 @@
             started: !!ar.started,
             round_type: ar.roundType || '18',
             current_hole: Number(ar.currentHole) || 1,
-            holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { startedAt: ar.startedAt } } : {}),
+            holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { startedAt: ar.startedAt, hcp: course ? getCourseHandicap(getPlayerIndex(me.id), course, ar.tee) : 0 } } : {}),
             updated_at: new Date().toISOString()
           }, { onConflict: 'group_slug,player_id' }).select('updated_at').maybeSingle();
           if (error) throw error;
@@ -1450,7 +1454,7 @@
           return;
         }
         try {
-          supaClient = window.supabase.createClient(cfg.url, cfg.anonKey);
+          supaClient = window.supabase.createClient(cfg.url, cfg.anonKey, flGroupKey() ? { global: { headers: { 'x-group-key': flGroupKey() } } } : undefined);
           pullCloudState(false);
 
           supaChannel = supaClient
@@ -1478,6 +1482,7 @@
               if (row && row.player_id) {
                 remoteLiveScores[row.player_id] = row;
                 const appliedMine = applyRemoteLiveRoundToPhone(row);
+                flCheckAlerts();
                 if (appliedMine || state.activeTab === 'leaderboard' || state.activeTab === 'outing') {
                   if (shouldRefreshOnRemoteUpdate()) renderAll();
                 }
@@ -1493,16 +1498,23 @@
             const me = getCurrentPlayer();
             if (!me) return;
             try {
-              const { data: row, error } = await supaClient
-                .from('live_scores')
-                .select('*')
-                .eq('group_slug', cfg.groupSlug)
-                .eq('player_id', me.id)
-                .maybeSingle();
-              if (!error && row) {
-                remoteLiveScores[row.player_id] = row;
-                if (applyRemoteLiveRoundToPhone(row) && shouldRefreshOnRemoteUpdate()) renderAll();
+              const [ls, gs] = await Promise.all([
+                supaClient.from('live_scores').select('*').eq('group_slug', cfg.groupSlug),
+                supaClient.from('group_state').select('updated_at').eq('group_slug', cfg.groupSlug).maybeSingle()
+              ]);
+              if (!gs.error && !gs.data && await flCheckLocked()) return;
+              if (!ls.error && Array.isArray(ls.data)) {
+                let changed = false;
+                ls.data.forEach(row => {
+                  const old = remoteLiveScores[row.player_id];
+                  if (!old || old.updated_at !== row.updated_at) { remoteLiveScores[row.player_id] = row; changed = true; }
+                });
+                const mine = ls.data.find(r => r.player_id === me.id);
+                const applied = mine ? applyRemoteLiveRoundToPhone(mine) : false;
+                if (changed) flCheckAlerts();
+                if ((applied || (changed && ['leaderboard', 'poker', 'outing'].includes(state.activeTab))) && shouldRefreshOnRemoteUpdate()) renderAll();
               }
+              if (!gs.error && gs.data && gs.data.updated_at !== flLastGroupTs && shouldRefreshOnRemoteUpdate()) await pullCloudState(false);
             } catch (_) {}
           }, 10000);
         } catch (err) {
@@ -1547,6 +1559,11 @@
               </div>
             </form>
 
+            <div class="pt-3 border-t border-cream-200 space-y-2">
+              <label class="block text-xs font-semibold text-stone-600">Group key<input id="fl-key-in" autocomplete="off" autocapitalize="characters" value="${escapeHtml(flGroupKey())}" class="mt-1 w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm font-bold tracking-wider"></label>
+              <div class="grid grid-cols-2 gap-2"><button type="button" id="fl-key-save" class="touch-target rounded-xl bg-fairway-700 text-white text-xs font-bold">Save key</button><button type="button" id="fl-key-link" class="touch-target rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Copy group link</button></div>
+              <p class="text-[11px] text-stone-500">The group link includes the key. Send it only to your players.</p>
+            </div>
             <div class="grid grid-cols-2 gap-2 pt-3 border-t border-cream-200">
               <button type="button" id="supa-push-btn" class="py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold">Push Local → Cloud</button>
               <button type="button" id="supa-pull-btn" class="py-2 rounded-xl border border-fairway-600 text-fairway-800 hover:bg-fairway-50 text-xs font-bold">Pull Cloud → Local</button>
@@ -1557,6 +1574,8 @@
             </div>
           </div>
         `, (body) => {
+          body.querySelector('#fl-key-save').addEventListener('click', () => { storageSet(FL_GROUP_KEY, flCleanKey(body.querySelector('#fl-key-in').value)); initSupabaseSync(); closeModal(); showToast('Group key saved'); });
+          body.querySelector('#fl-key-link').addEventListener('click', () => { if (!flGroupKey()) { showToast('Save the group key first.', 'gold'); return; } copyText(new URL('./', location.href).href + flShareHash()); });
           const keyInp = body.querySelector('#supa-anon-input');
           const toggleKeyBtn = body.querySelector('#supa-toggle-key-btn');
           if (keyInp && toggleKeyBtn) {
@@ -5376,6 +5395,8 @@
 
             <!-- Live On-Course Leaderboard (preserved) -->
             ${renderLiveOnCourseSectionHtml()}
+            <button type="button" id="fl-recap" class="touch-target w-full px-3 py-2.5 rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Make a round recap picture</button>
+            ${flSeasonHtml()}
 
             <!-- Customizable Weekly Side-Game Badges -->
             <section class="card-club rounded-2xl p-5">
@@ -5418,6 +5439,8 @@
           </div>
         `;
 
+        flBindSeason(container);
+        container.querySelector('#fl-recap')?.addEventListener('click', openRecapModal);
         container.querySelectorAll('[data-livelb-mode]').forEach(btn => {
           btn.addEventListener('click', () => {
             state.liveLbMode = btn.dataset.livelbMode;
@@ -6124,12 +6147,9 @@
               if (!Array.isArray(p.trackedShots)) p.trackedShots = [];
               p.trackedShots.push({ club: stateObj.club, distance: dist, courseId: course.id, hole: stateObj.holeNum, date: flToday() });
               if (p.trackedShots.length > 200) p.trackedShots = p.trackedShots.slice(-200);
-              const clubSamples = p.trackedShots.filter(s => s.club === stateObj.club).map(s => s.distance);
-              if (clubSamples.length >= 2) {
-                const avg = Math.round(clubSamples.reduce((a, b) => a + b, 0) / clubSamples.length);
-                const bagEntry = (p.bag || []).find(b => b.club === stateObj.club);
-                if (bagEntry) bagEntry.carry = avg;
-              }
+              const learned = flLearnClub(p.trackedShots.filter(s => s.club === stateObj.club).map(s => s.distance));
+              const bagEntry = (p.bag || []).find(b => b.club === stateObj.club);
+              if (learned && bagEntry) bagEntry.carry = learned.yards;
             }
             if (stateObj.currentPos) state.caddy.gpsBall = { lat: stateObj.currentPos.lat, lng: stateObj.currentPos.lng, isLive: true };
             stateObj.startPos = null;
@@ -7124,7 +7144,7 @@
                 </div>
               </div>
 
-              <div id="fl-yd-acc" class="mt-2 text-center text-[11px] font-semibold ${range.known ? 'text-emerald-300' : 'text-amber-300'}">${range.known ? (caddy.gpsBall.isLive ? 'Live GPS' : 'From the tee or your ball marker') + (range.est ? ' · front and back are estimates' : '') : range.card ? 'Scorecard yards. This green is not located yet.' : 'This green is not located yet. Tap Pin, then tap the green on the map.'}</div>
+              <div id="fl-yd-acc" class="mt-2 text-center text-[11px] font-semibold ${range.known ? 'text-emerald-300' : 'text-amber-300'}">${range.known ? (caddy.gpsBall.isLive ? 'Live GPS' : 'From the tee or your ball marker') + (range.est ? ' · front and back are estimates' : '') : range.card ? 'Scorecard yards. This green is not located yet.' : 'This green is not located yet. Tap Edit map, then tap the green.'}</div>
               <div class="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-bold">
                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Wind <span data-fl="wind">${windAdj >= 0 ? `+${windAdj}` : windAdj}</span>y</span>
                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Slope <span data-fl="elev">${elevAdj >= 0 ? `+${elevAdj}` : elevAdj}</span>y</span>
@@ -7217,7 +7237,7 @@
               <!-- Live Satellite Map Column (shown only after round starts) -->
               <section class="lg:col-span-7 card-club rounded-2xl overflow-hidden flex flex-col">
                 <div class="px-4 py-3 bg-white border-b border-cream-200 flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex items-center gap-1.5 flex-wrap">
+                  <div class="${caddy.editMap ? 'flex' : 'hidden'} items-center gap-1.5 flex-wrap">
                     <span class="text-[11px] font-semibold uppercase tracking-wider text-stone-500 mr-1">Tap sets:</span>
                     ${[
                       { id: 'ball', label: 'Ball', dot: 'bg-sky-500' },
@@ -7239,6 +7259,7 @@
                     `).join('')}
                   </div>
                   <div class="flex items-center gap-1.5">
+                    <button type="button" id="fl-edit-map" aria-pressed="${!!caddy.editMap}" class="touch-target px-3 py-1.5 rounded-lg border border-cream-300 text-xs font-semibold ${caddy.editMap ? 'bg-fairway-800 text-white' : 'bg-white text-fairway-800'}">${caddy.editMap ? 'Done editing' : 'Edit map'}</button>
                     <button id="use-gps-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold transition">
                       <i data-lucide="locate-fixed" class="w-3.5 h-3.5"></i> Use My GPS
                     </button>
@@ -7269,8 +7290,9 @@
 
                 <div class="px-4 py-2.5 bg-white border-t border-cream-200 flex flex-wrap items-center gap-2">
                   ${caddy.pinMoved ? `<button type="button" id="fl-save-green" class="touch-target px-3 py-2 rounded-xl bg-gold-400 text-fairway-900 text-xs font-bold">Save green for everyone</button>` : ''}
-                  <button type="button" id="fl-stand-green" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">I'm in the middle of this green</button>
-                  <button type="button" id="fl-course-setup" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Course setup</button>
+                  <button type="button" id="fl-stand-green" class="${caddy.editMap ? '' : 'hidden '}touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">I'm in the middle of this green</button>
+                  <button type="button" id="fl-auto-hole" aria-pressed="${caddy.autoHole !== false}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Auto hole change: ${caddy.autoHole !== false ? 'On' : 'Off'}</button>
+                  <button type="button" id="fl-course-setup" class="${caddy.editMap ? '' : 'hidden '}touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Course setup</button>
                 </div>
                 <div class="px-4 py-2.5 bg-cream-50 border-t border-cream-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
                   <span class="tabular-nums">Course GPS: ${Number(course.lat).toFixed(5)}, ${Number(course.lng).toFixed(5)}</span>
@@ -7296,6 +7318,7 @@
 
               <!-- Smart Club Engine + Prototype Green-Break Grid Column -->
               <div class="${roundActive ? 'lg:col-span-5' : 'lg:col-span-12'} space-y-4">
+                ${roundActive ? `<details class="space-y-4" id="fl-more" ${window._flMore ? 'open' : ''}><summary class="card-club touch-target rounded-2xl px-4 py-3 text-sm font-bold text-fairway-900">Wind, slope, lie and hole notes</summary><div class="space-y-4 mt-3">` : ''}
 
                 ${roundActive ? `
                 <section class="card-club rounded-2xl p-5 space-y-4">
@@ -7409,6 +7432,7 @@
                   </div>
                 </section>
                 ` : ''}
+                ${roundActive ? '</div></details>' : ''}
               </div>
             </div>
 
@@ -7526,6 +7550,7 @@
           // Tap map to drop active pin or hazard
           caddyMapInstance.on('click', (e) => {
             const { lat, lng } = e.latlng;
+            if (!caddy.editMap) caddy.tapMode = 'target';
             if (caddy.tapMode === 'ball') { caddy.gpsBall = { lat, lng, isLive: false }; caddy.followGps = false; }
             else if (caddy.tapMode === 'target') caddy.gpsTarget = { lat, lng };
             else if (caddy.tapMode === 'front') { caddy.gpsFront = { lat, lng }; caddy.pinMoved = true; }
@@ -7588,6 +7613,7 @@
           });
         });
         const flGoHole = step => {
+          flHoleHold = Date.now() + 180000; // a manual change wins for 3 minutes
           const b = inRound ? getRoundHoleBounds(state.activeRound) : { start: 1, end: 18 };
           const span = b.end - b.start + 1;
           const next = b.start + ((hole.num - b.start + step) % span + span) % span;
@@ -7597,6 +7623,9 @@
         if (roundActive) flStartRange(course, hole, container); else flStopRange();
         if (roundActive) flAutoGreens(course, container);
         container.querySelector('#fl-course-setup')?.addEventListener('click', () => openCourseSetupModal(course.id));
+        container.querySelector('#fl-more')?.addEventListener('toggle', e => { window._flMore = e.target.open; });
+        container.querySelector('#fl-edit-map')?.addEventListener('click', () => { caddy.editMap = !caddy.editMap; caddy.tapMode = caddy.editMap ? 'pin' : 'target'; saveState(); renderCaddyTab(container); });
+        container.querySelector('#fl-auto-hole')?.addEventListener('click', () => { caddy.autoHole = caddy.autoHole === false; saveState(); renderCaddyTab(container); });
         container.querySelector('#fl-save-green')?.addEventListener('click', () => {
           const keep = flGreen(course, hole.num);
           const poly = keep && keep.poly && flInPoly(caddy.gpsPin, keep.poly) && !caddy.gpsFront && !caddy.gpsBack ? keep.poly : null;
@@ -9181,7 +9210,11 @@
               <div class="grid grid-cols-3 gap-2">
                 ${Object.keys(FL_GAME_META).map(k => `<button type="button" data-flg-new="${k}" class="touch-target px-2 py-2.5 rounded-xl bg-fairway-700 text-white text-xs font-bold">${FL_GAME_META[k].icon}<br>${FL_GAME_META[k].name}</button>`).join('')}
               </div>
-              <button type="button" id="flg-board" class="touch-target w-full px-3 py-2 rounded-xl border border-fairway-300 bg-white text-fairway-800 text-xs font-bold">Live leaderboard</button>
+              <button type="button" id="flg-board" class="touch-target w-full px-3 py-2 rounded-xl border border-fairway-300 bg-white text-fairway-800 text-xs font-bold">Leaderboard and season standings</button>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" id="flg-recap" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Round recap</button>
+                <button type="button" id="flg-alerts" aria-pressed="${flAlertsOn()}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Alerts: ${flAlertsOn() ? 'On' : 'Off'}</button>
+              </div>
             </div>
             ${today.map(g => flGameCardHtml(g, canManage)).join('')}
             ${past.length ? `<details class="card-club rounded-2xl p-3.5"><summary class="text-xs font-extrabold text-fairway-900">Past games (${past.length})</summary><div class="mt-3 space-y-3">${past.map(g => `<div><div class="text-[11px] font-bold text-stone-500 mb-1">${escapeHtml(formatDateShort(g.date))}</div>${flGameCardHtml(g, canManage)}</div>`).join('')}</div></details>` : ''}
@@ -9210,6 +9243,14 @@
 
       function bindGroupGames(container) {
         const on = (sel, fn) => container.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => fn(b)));
+        on('#flg-recap', openRecapModal);
+        on('#flg-alerts', () => {
+          const turnOn = !flAlertsOn();
+          storageSet(FL_ALERT_KEY, turnOn ? 'on' : 'off');
+          if (turnOn && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (_) {} }
+          renderAll();
+          showToast(turnOn ? 'You will see birdies and lead changes while the app is open.' : 'Live alerts are off.');
+        });
         on('#flg-board', () => { state.activeTab = 'leaderboard'; saveState(); renderAll(); window.scrollTo(0, 0); });
         on('[data-flg-new]', b => openNewGameModal(b.dataset.flgNew));
         on('[data-flg-scores]', b => openGameScoresModal(b.dataset.flgScores));
@@ -9425,7 +9466,7 @@
               <div class="text-xs font-bold text-fairway-900">Greens for the range finder</div>
               <div id="cs-greens" class="flex flex-wrap gap-1"></div>
               <button type="button" id="cs-find" class="touch-target w-full px-3 py-2 rounded-xl bg-fairway-700 text-white text-xs font-bold">Find greens automatically</button>
-              <p class="text-[11px] text-stone-500">Green = found. To add a missing one, start a round, go to that hole, tap Pin, Front or Back, tap the map, then tap Save green.</p>
+              <p class="text-[11px] text-stone-500">Green = found. To add a missing one, start a round, go to that hole, tap Edit map, tap the green on the map, then tap Save green.</p>
             </div>
             <form id="cs-form" class="space-y-2">
               <table class="w-full text-xs"><thead><tr class="text-left text-stone-500"><th class="py-1">Hole</th><th>Par</th><th>Handicap</th><th>Yards</th></tr></thead><tbody>
@@ -9465,6 +9506,296 @@
         });
       }
 
+      // ================= AUTOMATIC HOLE CHANGES =================
+      // Moves on only when the player has left the green area and is standing by the next tee, on two readings in a row.
+      let flHoleHits = 0;
+      let flHoleHold = 0;
+      function flNextHoleReady(course, hole, start, end, pos) {
+        const next = hole >= end ? start : hole + 1;
+        const g = flGreen(course, hole), n = flGreen(course, next);
+        if (!g || !n || !n.tee || next === hole) return 0;
+        if ((pos.acc || 0) > 20) return 0;
+        const toTee = flDistYds(pos, n.tee), toGreen = flDistYds(pos, g.pin), fromMyTee = g.tee ? flDistYds(pos, g.tee) : 999;
+        const onGreen = g.poly && flInPoly(pos, g.poly);
+        return !onGreen && toTee < 35 && toTee < toGreen && toTee < fromMyTee ? next : 0;
+      }
+
+      // ================= LEARNED CLUB DISTANCES =================
+      function flLearnClub(shots) {
+        const v = (shots || []).map(Number).filter(d => d >= 10).slice(-20);
+        if (v.length < 3) return null;
+        const s = v.slice().sort((a, b) => a - b);
+        const strong = s[Math.floor((s.length - 1) * 0.8)];
+        // Leave out chips, punches and mishits
+        const full = s.filter(d => d >= strong * 0.75 && d <= strong * 1.25);
+        const m = Math.floor(full.length / 2);
+        return { yards: Math.round(full.length % 2 ? full[m] : (full[m - 1] + full[m]) / 2), count: full.length };
+      }
+      function flLearnedBagHtml(p) {
+        const by = {};
+        (p.trackedShots || []).forEach(s => { if (s.club !== 'Putter') (by[s.club] = by[s.club] || []).push(s.distance); });
+        const rows = Object.keys(by).map(c => ({ c, n: by[c].length, l: flLearnClub(by[c]) })).sort((a, b) => ((b.l && b.l.yards) || 0) - ((a.l && a.l.yards) || 0));
+        return `<section class="lg:col-span-12 card-club rounded-2xl p-4 space-y-2">
+          <h3 class="font-serif text-lg font-bold text-fairway-900">Your real distances</h3>
+          <p class="text-xs text-stone-600">Learned from Track Shot. After 3 shots with a club, your bag updates and club suggestions use it. Chips and mishits are left out.</p>
+          ${rows.length ? rows.map(r => `<div class="flex justify-between text-xs border-t border-cream-200 pt-1.5"><span class="font-bold">${escapeHtml(r.c)}</span><span class="tabular-nums">${r.l ? `<strong>${r.l.yards} yds</strong> from ${r.l.count} full shots` : `${r.n} of 3 shots tracked`}</span></div>`).join('') : '<p class="text-xs text-stone-500">No tracked shots yet. In a round, tap Track Shot on the Caddy screen.</p>'}
+        </section>`;
+      }
+
+      // ================= SEASON STANDINGS =================
+      const FL_POINTS = [10, 7, 5, 3];
+      function flSeason(year) {
+        const inYear = d => String(d || '').slice(0, 4) === String(year);
+        const T = {};
+        state.players.forEach(p => { T[p.id] = { id: p.id, pts: 0, rounds: 0, wins: 0, money: 0, h2h: {} }; });
+        const days = {};
+        (state.rounds || []).filter(r => inYear(r.date) && T[r.playerId] && flIsFullRound(r)).forEach(r => {
+          const k = r.date + '|' + r.courseId;
+          (days[k] = days[k] || {})[r.playerId] = r;
+        });
+        Object.keys(days).sort().forEach(k => {
+          const list = Object.values(days[k]).map(r => {
+            const c = getCourse(r.courseId);
+            // Handicap as it stood before that day
+            const idx = calcIndexFromRounds(getPlayerRounds(r.playerId).filter(x => x.date < r.date), getPlayer(r.playerId).startIndex);
+            return { id: r.playerId, net: Number(r.gross) - getCourseHandicap(idx, c, r.tee) - flCoursePar(c) };
+          }).sort((a, b) => a.net - b.net);
+          list.forEach(x => {
+            T[x.id].rounds++;
+            if (list.length < 2) return;
+            // Tied players share the average of the places they cover
+            const first = list.findIndex(y => y.net === x.net), same = list.filter(y => y.net === x.net).length;
+            let sum = 0;
+            for (let i = first; i < first + same; i++) sum += FL_POINTS[i] || 1;
+            T[x.id].pts += sum / same;
+            if (first === 0) T[x.id].wins++;
+            list.forEach(y => {
+              if (y.id === x.id) return;
+              const h = T[x.id].h2h[y.id] = T[x.id].h2h[y.id] || { w: 0, l: 0, t: 0 };
+              if (x.net < y.net) h.w++; else if (x.net > y.net) h.l++; else h.t++;
+            });
+          });
+        });
+        flGames().filter(g => inYear(g.date)).forEach(g => {
+          const r = flGameResult(g);
+          if (r.settled) Object.keys(r.byPlayer).forEach(id => { if (T[id]) T[id].money += r.byPlayer[id].net; });
+        });
+        return Object.values(T).filter(x => x.rounds || x.money).sort((a, b) => b.pts - a.pts || b.money - a.money);
+      }
+      function flSeasonHtml() {
+        const years = [...new Set((state.rounds || []).map(r => r.date).concat(flGames().map(g => g.date)).map(d => String(d || '').slice(0, 4)).filter(y => /^20\d\d$/.test(y)))].sort().reverse();
+        const thisYear = flToday().slice(0, 4);
+        if (!years.includes(thisYear)) years.unshift(thisYear);
+        const year = years.includes(window._flYear) ? window._flYear : (flSeason(thisYear).length ? thisYear : years[1] || thisYear);
+        const rows = flSeason(year), open = window._flSeasonOpen;
+        const num = v => String(Math.round(v * 10) / 10);
+        return `<section class="card-club rounded-2xl p-4 space-y-3" id="fl-season">
+          <div class="flex items-center justify-between gap-2"><h3 class="font-serif text-lg font-bold text-fairway-900">Season Standings</h3>
+          <select id="fl-season-year" aria-label="Season" class="px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-sm">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+          <p class="text-xs text-stone-500">Best net each day earns 10, 7, 5 and 3 points, then 1 for playing. It takes at least 2 players with full rounds at the same course. Money is from Group Games. Tap a name for head-to-head.</p>
+          ${rows.length ? `<table class="w-full text-xs tabular-nums"><thead><tr class="text-left text-stone-500"><th class="py-1">#</th><th>Player</th><th class="text-right">Pts</th><th class="text-right">Rds</th><th class="text-right">Wins</th><th class="text-right">Money</th></tr></thead><tbody>
+          ${rows.map((r, i) => `<tr data-fl-season="${escapeHtml(r.id)}" class="border-t border-cream-200 cursor-pointer"><td class="py-2.5">${i + 1}</td><td class="font-bold text-fairway-900">${escapeHtml(flNick(r.id))}</td><td class="text-right font-extrabold">${num(r.pts)}</td><td class="text-right">${r.rounds}</td><td class="text-right">${r.wins}</td><td class="text-right ${r.money > 0 ? 'text-emerald-700' : r.money < 0 ? 'text-red-700' : ''}">${flMoney(r.money)}</td></tr>
+          ${open === r.id ? `<tr><td></td><td colspan="5" class="pb-2 text-[11px] text-stone-600">${Object.keys(r.h2h).length ? Object.keys(r.h2h).map(o => `vs ${escapeHtml(flNick(o))}: <strong>${r.h2h[o].w}-${r.h2h[o].l}${r.h2h[o].t ? '-' + r.h2h[o].t : ''}</strong>`).join(' · ') : 'No head-to-head rounds yet.'}</td></tr>` : ''}`).join('')}
+          </tbody></table>` : '<p class="text-xs text-stone-500">No full rounds saved this season yet.</p>'}
+        </section>`;
+      }
+      function flBindSeason(container) {
+        container.querySelector('#fl-season-year')?.addEventListener('change', e => { window._flYear = e.target.value; renderAll(); });
+        container.querySelectorAll('[data-fl-season]').forEach(tr => tr.addEventListener('click', () => { window._flSeasonOpen = window._flSeasonOpen === tr.dataset.flSeason ? null : tr.dataset.flSeason; renderAll(); }));
+      }
+
+      // ================= ROUND RECAP PICTURE =================
+      function flRecapDates() {
+        const d = new Set((state.rounds || []).filter(r => r.holesData).map(r => r.date).concat(flGames().map(g => g.date)));
+        if (state.players.some(p => flScoresFor(p.id).holes.length)) d.add(flToday());
+        return [...d].filter(Boolean).sort().reverse().slice(0, 20);
+      }
+      function flRecapData(date) {
+        const rows = state.players.map(p => {
+          const s = flScoresFor(p.id, date);
+          if (!s.holes.length) return null;
+          const c = getCourse(s.courseId), ch = getCourseHandicap(getPlayerIndex(p.id), c, s.tee);
+          const hs = s.holes.map(h => ({ hole: Number(h.hole), score: Number(h.score), par: flPar(c, Number(h.hole)) }));
+          const gross = hs.reduce((a, h) => a + h.score, 0), par = hs.reduce((a, h) => a + h.par, 0);
+          return { id: p.id, course: c.name, thru: hs.length, gross, net: gross - par - hs.reduce((a, h) => a + flStrokesOnHole(c, ch, h.hole), 0), hs, birdies: hs.filter(h => h.score < h.par).length };
+        }).filter(Boolean).sort((a, b) => b.thru - a.thru || a.net - b.net);
+        const all = rows.flatMap(r => r.hs.map(h => ({ id: r.id, hole: h.hole, score: h.score, d: h.score - h.par })));
+        const best = all.slice().sort((a, b) => a.d - b.d)[0], worst = all.slice().sort((a, b) => b.d - a.d)[0];
+        const games = flGames().filter(g => g.date === date).map(g => ({ g, r: flGameResult(g) })).filter(x => x.r.settled);
+        const net = {};
+        games.forEach(({ r }) => Object.keys(r.byPlayer).forEach(id => { net[id] = { net: ((net[id] && net[id].net) || 0) + r.byPlayer[id].net }; }));
+        return { date, rows, best: best && best.d < 0 ? best : null, worst: worst && worst.d > 1 ? worst : null, games, owes: computeSixesSettlements(Object.keys(net), net) };
+      }
+      function flRecapCanvas(d) {
+        const W = 1080, P = 64, lines = [];
+        const shown = d.rows.slice(0, 10);
+        const H = Math.max(1080, 420 + shown.length * 74 + (d.best || d.worst ? 190 : 0) + (d.games.length ? 90 + d.games.length * 58 : 0) + (d.owes.length ? 90 + d.owes.length * 54 : 0) + 90);
+        const cv = document.createElement('canvas');
+        cv.width = W; cv.height = H;
+        const x = cv.getContext('2d');
+        const text = (s, px, py, size, color, weight, align, max, serif) => {
+          x.font = `${weight || 600} ${size}px ${serif ? '"Playfair Display", Georgia, serif' : 'Inter, system-ui, sans-serif'}`;
+          x.fillStyle = color; x.textAlign = align || 'left';
+          let t = String(s);
+          if (max) while (t.length > 2 && x.measureText(t).width > max) t = t.slice(0, -2).trimEnd() + '…';
+          x.fillText(t, px, py);
+        };
+        const vs = v => v === 0 ? 'E' : v > 0 ? '+' + v : String(v);
+        x.fillStyle = '#0f2e20'; x.fillRect(0, 0, W, H);
+        x.fillStyle = '#c5a258'; x.fillRect(0, 0, W, 12);
+        text('Friday Links', P, 120, 68, '#f5ecd7', 700, 'left', 0, true);
+        text(formatDateShort(d.date), W - P, 116, 34, '#d6ba7c', 600, 'right');
+        text((d.rows[0] && d.rows[0].course) || '', P, 178, 36, '#b1d0bf', 500, 'left', W - P * 2);
+        let y = 260;
+        text('NET', W - P - 150, y, 26, '#81b299', 700, 'right'); text('GROSS', W - P, y, 26, '#81b299', 700, 'right');
+        y += 24;
+        shown.forEach((r, i) => {
+          if (i === 0) { x.fillStyle = '#1c523b'; x.fillRect(P - 24, y + 4, W - P * 2 + 48, 68); }
+          text(i + 1, P, y + 50, 36, i ? '#81b299' : '#d6ba7c', 700);
+          text(flNick(r.id) + (r.thru < 18 ? `  (${r.thru} holes)` : ''), P + 62, y + 50, 40, '#fdfcf9', 700, 'left', 580);
+          text(vs(r.net), W - P - 150, y + 50, 40, '#fdfcf9', 700, 'right'); text(r.gross, W - P, y + 50, 40, '#d7e7de', 600, 'right');
+          y += 74;
+        });
+        y += 40;
+        const head = s => { text(s, P, y + 34, 38, '#d6ba7c', 700, 'left', 0, true); y += 62; };
+        if (d.best || d.worst) {
+          if (d.best) { text(`Best hole: ${flNick(d.best.id)} made ${d.best.score} on ${d.best.hole}`, P, y + 30, 36, '#f5ecd7', 600, 'left', W - P * 2); y += 58; }
+          if (d.worst) { text(`Blow-up: ${flNick(d.worst.id)} made ${d.worst.score} on ${d.worst.hole}`, P, y + 30, 36, '#f5ecd7', 600, 'left', W - P * 2); y += 58; }
+          y += 30;
+        }
+        if (d.games.length) {
+          head('Games');
+          d.games.forEach(({ g, r }) => { text(FL_GAME_META[g.type].name + ': ' + (r.winners || (r.rows[0] && r.rows[0].value > (r.rows[1] || {}).value ? r.rows[0].ids : [])).map(flNick).join(' + ') || 'Tied', P, y + 30, 36, '#fdfcf9', 600, 'left', W - P * 2); y += 58; });
+          y += 24;
+        }
+        if (d.owes.length) {
+          head('Settle up');
+          d.owes.forEach(t => { text(`${flNick(t.fromId)} owes ${flNick(t.toId)}`, P, y + 30, 36, '#fdfcf9', 600, 'left', 720); text('$' + t.amount.toFixed(2), W - P, y + 30, 36, '#d6ba7c', 700, 'right'); y += 54; });
+        }
+        return cv;
+      }
+      function openRecapModal() {
+        const dates = flRecapDates();
+        if (!dates.length) { showToast('Save a round first, then make a recap.', 'gold'); return; }
+        openModal('Round recap', `<div class="space-y-3"><select id="rc-date" aria-label="Day" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm">${dates.map(d => `<option value="${d}">${escapeHtml(formatDateShort(d))}</option>`).join('')}</select><div id="rc-view"></div><button type="button" id="rc-share" class="touch-target w-full py-2.5 rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Share picture</button></div>`, async body => {
+          let file = null;
+          const draw = () => {
+            const cv = flRecapCanvas(flRecapData(body.querySelector('#rc-date').value));
+            cv.style.width = '100%'; cv.style.borderRadius = '12px';
+            body.querySelector('#rc-view').replaceChildren(cv);
+            // Made ahead of time: phones only allow sharing straight after a tap
+            file = null;
+            cv.toBlob(b => { if (b) file = new File([b], 'friday-links-recap.png', { type: 'image/png' }); }, 'image/png');
+          };
+          body.querySelector('#rc-date').addEventListener('change', draw);
+          body.querySelector('#rc-share').addEventListener('click', async () => {
+            if (!file) { showToast('One moment, still drawing.', 'gold'); return; }
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+              try { await navigator.share({ files: [file] }); } catch (err) { if (err && err.name !== 'AbortError') showToast('Could not share. Press and hold the picture to save it.', 'error'); }
+              return;
+            }
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+          });
+          try { if (document.fonts) await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1200))]); } catch (_) {}
+          draw();
+        });
+      }
+
+      // ================= LIVE ALERTS =================
+      const FL_ALERT_KEY = 'friday_links_alerts_v1';
+      const flSeen = {};
+      let flLeader = null;
+      function flAlertsOn() { return storageGet(FL_ALERT_KEY) !== 'off'; }
+      function flNotify(msg) {
+        if (!flAlertsOn()) return;
+        showToast(msg);
+        try {
+          if (document.hidden && window.Notification && Notification.permission === 'granted' && navigator.serviceWorker) {
+            navigator.serviceWorker.ready.then(r => r.showNotification('Friday Links', { body: msg, tag: 'fl-live' })).catch(() => {});
+          }
+        } catch (_) {}
+      }
+      function flCheckAlerts() {
+        const news = [];
+        state.players.forEach(p => {
+          const s = flScoresFor(p.id);
+          if (!s.live) return;
+          const c = getCourse(s.courseId);
+          const first = !flSeen[p.id] || flSeen[p.id].course !== s.courseId;
+          const seen = first ? (flSeen[p.id] = { course: s.courseId, h: {} }) : flSeen[p.id];
+          s.holes.forEach(h => {
+            const n = Number(h.hole), d = Number(h.score) - flPar(c, n);
+            if (seen.h[n]) return;
+            seen.h[n] = 1;
+            if (first || p.id === state.currentPlayerId || d >= 0) return;
+            news.push(`${flNick(p.id)} ${Number(h.score) === 1 ? 'made a hole-in-one on' : d === -1 ? 'birdied' : d === -2 ? 'eagled' : 'made an albatross on'} ${n}!`);
+          });
+        });
+        const live = computeLiveStandings('net').filter(r => r.thru >= 3 && flScoresFor(r.player.id).live);
+        if (live.length >= 2) {
+          const top = Math.min(...live.map(r => r.netVsPar)), lead = live.filter(r => r.netVsPar === top);
+          if (lead.length === 1) {
+            const id = lead[0].player.id;
+            if (flLeader && flLeader !== id) news.push(`${id === state.currentPlayerId ? 'You take' : flNick(id) + ' takes'} the net lead at ${top === 0 ? 'even' : top > 0 ? '+' + top : top}.`);
+            flLeader = id;
+          }
+        }
+        if (news.length) flNotify(news.slice(0, 2).join(' '));
+      }
+
+      // ================= GROUP KEY (KEEPS STRANGERS OUT) =================
+      const FL_GROUP_KEY = 'friday_links_group_key_v1';
+      let flLocked = false;
+      function flCleanKey(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+      function flGroupKey() { return flCleanKey(storageGet(FL_GROUP_KEY)); }
+      function flTakeKeyFromLink() {
+        try {
+          const u = new URL(location.href);
+          const k = flCleanKey(new URLSearchParams(u.hash.slice(1)).get('k'));
+          if (!k) return;
+          storageSet(FL_GROUP_KEY, k);
+          u.hash = '';
+          history.replaceState(null, '', u.href.replace(/#$/, ''));
+        } catch (_) {}
+      }
+      function flShareHash() { const k = flGroupKey(); return k ? '#k=' + k : ''; }
+      // An empty answer can mean "new group" or "wrong key". Ask the database which one it is.
+      async function flCheckLocked() {
+        try {
+          const { data, error } = await supaClient.rpc('fl_key_ok', { slug: getSupabaseConfig().groupSlug });
+          flLocked = !error && data === false;
+        } catch (_) { flLocked = false; }
+        if (flLocked) flAskKey();
+        return flLocked;
+      }
+      function flAskKey() {
+        setSyncStatus('error', 'Group key needed');
+        if (document.getElementById('fl-key-panel')) return;
+        const d = document.createElement('div');
+        d.id = 'fl-key-panel';
+        d.className = 'fixed inset-0 z-[120] bg-fairway-900/95 flex items-center justify-center p-4';
+        d.innerHTML = `<form class="w-full max-w-sm rounded-2xl bg-cream-50 p-5 space-y-3">
+          <h2 class="font-serif text-xl font-bold text-fairway-900">Enter the group key</h2>
+          <p class="text-xs text-stone-600">Your captain can text it to you. You only need to do this once on each device.</p>
+          <input name="k" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Group key" placeholder="XXXX-XXXX-XXXX" class="w-full px-3 py-3 rounded-xl border border-cream-300 bg-white text-lg font-bold tracking-wider text-center">
+          <p role="alert" class="text-xs font-semibold text-red-700">${flGroupKey() ? 'The saved key is not right for this group.' : ''}</p>
+          <button class="touch-target w-full py-3 rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Continue</button>
+          <button type="button" data-later class="touch-target w-full py-2 text-xs font-semibold text-stone-600">Use this phone without syncing</button></form>`;
+        d.querySelector('[data-later]').addEventListener('click', () => d.remove());
+        d.querySelector('form').addEventListener('submit', async e => {
+          e.preventDefault();
+          const k = flCleanKey(new FormData(e.target).get('k'));
+          if (!k) return;
+          storageSet(FL_GROUP_KEY, k);
+          d.remove();
+          flLocked = false;
+          initSupabaseSync();
+        });
+        document.body.appendChild(d);
+      }
+
       // ================= LIVE RANGE FINDER (PHONE) =================
       let flGpsWatch = null;
       let flLiveClub = null;
@@ -9497,6 +9828,23 @@
           const here = { lat: pos.coords.latitude, lng: pos.coords.longitude, isLive: true, acc: Math.round(pos.coords.accuracy || 0) };
           if (state.activeTab !== 'caddy' || !document.getElementById('fl-yd-center')) { flStopRange(); return; }
           if (flDistYds(here, { lat: Number(course.lat), lng: Number(course.lng) }) > 5500) return;
+          const ar = state.activeRound;
+          if (state.caddy.autoHole !== false && ar && ar.started && ar.courseId === course.id && Date.now() > flHoleHold && !caddyQuickScoreOpen && document.getElementById('modal-root').classList.contains('hidden')) {
+            const b = getRoundHoleBounds(ar);
+            const next = flNextHoleReady(course, hole.num, b.start, b.end, here);
+            flHoleHits = next ? flHoleHits + 1 : 0;
+            const played = Object.values(ar.holes || {}).filter(h => h && h.logged).length;
+            if (next && flHoleHits >= 2 && (next !== b.start || played < b.total - 1)) {
+              const missed = !(ar.holes[hole.num] && ar.holes[hole.num].logged);
+              flHoleHits = 0;
+              ar.currentHole = next;
+              state.caddy.gpsBall = here;
+              saveState();
+              renderCaddyTab(container);
+              showToast(missed ? `Now on hole ${next}. Hole ${hole.num} has no score yet.` : `Now on hole ${next}`, missed ? 'gold' : 'success');
+              return;
+            }
+          }
           const wasLive = state.caddy.gpsBall && state.caddy.gpsBall.isLive;
           state.caddy.gpsBall = here;
           if (!wasLive && !caddyQuickScoreOpen) { renderCaddyTab(container); return; }
@@ -9921,6 +10269,7 @@
               <p class="text-xs text-stone-600">Use this link in your watch shortcut. It opens the watch page as ${escapeHtml(me.name)}, so it always follows this phone's round.</p>
               <button type="button" id="fl-watch-link" class="touch-target px-4 py-2 rounded-xl bg-fairway-700 text-white text-xs font-bold">Copy my watch link</button>
             </section>
+            ${flLearnedBagHtml(me)}
             <section id="bag-editor-section" class="lg:col-span-7 card-club rounded-2xl p-5 space-y-4">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
@@ -10031,7 +10380,7 @@
         const _profSwitchBtn = container.querySelector('#profile-switch-welcome-btn');
         if (_profSwitchBtn) _profSwitchBtn.addEventListener('click', () => openFirstTimeWelcomeOverlay(true));
         container.querySelector('#fl-watch-link')?.addEventListener('click', () => {
-          copyText(new URL('watch.html?player=' + encodeURIComponent(getCurrentPlayer().id), location.href).href);
+          copyText(new URL('watch.html?player=' + encodeURIComponent(getCurrentPlayer().id), location.href).href.split('#')[0] + flShareHash());
         });
         container.querySelector('#profile-edit-form').addEventListener('submit', (e) => {
           e.preventDefault();
@@ -11763,6 +12112,7 @@
 
       // Initial boot with graceful recovery guard
       try {
+        flTakeKeyFromLink();
         renderAll();
         initSupabaseSync();
         if (!getClaimedPlayerId()) {
@@ -11810,7 +12160,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.4';
+      var VERSION = '2026.12.26.5';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
@@ -11830,6 +12180,8 @@
           setTimeout(function () { location.replace(u.href); }, 1500);
         }).catch(function () {});
       }
+
+      if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
       check();
       window.addEventListener('focus', check);
       window.addEventListener('pageshow', check);
