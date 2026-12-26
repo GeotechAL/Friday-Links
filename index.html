@@ -6376,15 +6376,22 @@
           buyIn: 0,
           customBuyIn: ''
         };
-        const initCourse = getCourse(wizard.courseId);
-        wizard.tee = (initCourse.tees && initCourse.tees[0] && initCourse.tees[0].name) || 'Standard';
 
-        function syncDefaultTee() {
-          const c = getCourse(wizard.courseId);
-          if (!c.tees.some(t => t.name === wizard.tee)) {
-            wizard.tee = (c.tees[0] && c.tees[0].name) || 'Standard';
-          }
+        // Includes courses just found by GPS that are not saved to the group yet
+        function wizardCourse() {
+          return state.courses.find(c => c.id === wizard.courseId) || (wizard.liveNearby || []).find(c => c.id === wizard.courseId) || getCourse(wizard.courseId);
         }
+
+        // Start from the tee this player used here last time. Otherwise leave it for them to choose.
+        function syncDefaultTee() {
+          const c = wizardCourse();
+          const tees = c.tees || [];
+          if (tees.some(t => t.name === wizard.tee) && wizard.teeCourseId === c.id) return;
+          const last = getPlayerRounds(me.id).filter(r => r.courseId === c.id && tees.some(t => t.name === r.tee)).pop();
+          wizard.teeCourseId = c.id;
+          wizard.tee = last ? last.tee : (tees.length === 1 ? tees[0].name : '');
+        }
+        syncDefaultTee();
 
         function runGeolocation(bodyRef, forceSelect) {
           wizard.geoStatus = 'loading';
@@ -6448,7 +6455,7 @@
 
         function renderStep(body) {
           if (!body || !document.body.contains(body)) return;
-          const course = getCourse(wizard.courseId);
+          const course = wizardCourse();
           const q = wizard.searchQuery.trim().toLowerCase();
           const allItems = wizard.nearest.length
             ? wizard.nearest.map(n => n)
@@ -6474,12 +6481,13 @@
           };
 
           if (wizard.step === 1) {
+            const listTop = (body.querySelector('#sr-course-list') || {}).scrollTop || 0;
             body.innerHTML = `
               <div class="space-y-4">
                 <div class="flex items-center gap-2">
-                  ${stepPill(1, 'Course')}
-                  ${stepPill(2, 'Nines &amp; Tees')}
-                  ${stepPill(3, 'Games &amp; Tee Off')}
+                  ${stepPill(1, 'Course &amp; Tees')}
+                  ${stepPill(2, 'Holes')}
+                  ${stepPill(3, 'Games')}
                 </div>
 
                 <!-- Detect Closest Course (GPS) Button & Status -->
@@ -6500,7 +6508,7 @@
                 </div>
 
                 <!-- Course List -->
-                <div class="space-y-2 max-h-60 overflow-y-auto scroll-clean pr-0.5">
+                <div id="sr-course-list" class="space-y-2 max-h-60 overflow-y-auto scroll-clean pr-0.5">
                   ${displayItems.length === 0 ? `
                     <div class="p-4 text-center text-xs text-stone-400 border border-dashed border-cream-300 rounded-xl">No courses match "${escapeHtml(wizard.searchQuery)}". Try GolfCourseAPI to import a course.</div>
                   ` : displayItems.map((item, idx) => {
@@ -6529,6 +6537,36 @@
                   }).join('')}
                 </div>
 
+                <!-- Tee Box Selection -->
+                <div id="sr-tee-section" class="rounded-2xl border ${wizard.tee ? 'border-cream-200' : 'border-gold-400'} bg-cream-50 p-3">
+                  <div class="text-sm font-bold text-fairway-900 mb-1.5">${escapeHtml(course.name)}</div>
+                  <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <span class="text-xs font-bold uppercase tracking-wider text-stone-700">Choose your tee box</span>
+                    <span class="text-[11px] font-extrabold text-fairway-800">${escapeHtml(wizard.tee || 'Not chosen')}</span>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    ${(course.tees || []).map(t => {
+                      const sel = wizard.tee === t.name;
+                      const cm = getTeeColorMeta(t.name);
+                      return `
+                        <button type="button" data-sr-tee="${escapeHtml(t.name)}" aria-pressed="${sel}" class="min-h-[50px] text-left px-3.5 py-2.5 rounded-xl border transition flex items-center gap-3 ${sel ? 'bg-fairway-800 text-white border-fairway-900 ring-2 ring-gold-400 shadow-sm' : 'border-cream-300 bg-white hover:border-gold-400 text-fairway-900'}">
+                          <span class="w-4 h-4 rounded-full shrink-0 border-2" style="background:${cm.dot};border-color:${sel ? '#fde047' : cm.border};"></span>
+                          <div class="min-w-0 flex-1">
+                            <div class="flex items-center justify-between gap-2">
+                              <span class="text-xs font-extrabold truncate">${escapeHtml(t.name)}</span>
+                              <span class="text-[11px] font-bold tabular-nums shrink-0 ${sel ? 'text-gold-300' : 'text-fairway-700'}">${t.yards ? `${t.yards}y` : ''}</span>
+                            </div>
+                            <div class="text-[10px] tabular-nums ${sel ? 'text-fairway-200' : 'text-stone-500'}">${t.rating != null ? `Rating ${t.rating}` : ''}${t.slope != null ? ` · Slope ${t.slope}` : ''}</div>
+                          </div>
+                          ${sel ? '<span class="text-gold-300 font-black text-sm shrink-0">✓</span>' : ''}
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                  ${course.estimatedTees ? `<p class="mt-2 text-[11px] text-amber-800">Yardage, rating and slope are estimates for this course.</p>` : ''}
+                  <p id="sr-tee-err" role="alert" class="text-xs font-semibold text-red-700"></p>
+                </div>
+
                 <div class="flex items-center justify-between pt-3 border-t border-cream-200">
                   <button type="button" id="sr-cancel" class="px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold text-stone-600 hover:bg-cream-100">Cancel</button>
                   <button type="button" id="sr-next-1" class="px-5 py-2.5 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-extrabold shadow-sm transition">Next: Round Setup →</button>
@@ -6536,6 +6574,14 @@
               </div>
             `;
 
+            body.querySelector('#sr-course-list').scrollTop = listTop;
+            body.querySelectorAll('[data-sr-tee]').forEach(btn => {
+              btn.addEventListener('click', () => {
+                wizard.tee = btn.dataset.srTee;
+                wizard.userPickedCourse = true; // a late GPS fix must not switch the course now
+                renderStep(body);
+              });
+            });
             body.querySelector('#sr-retry-gps').addEventListener('click', () => runGeolocation(body, true));
             body.querySelector('#sr-search').addEventListener('input', (e) => {
               wizard.searchQuery = e.target.value;
@@ -6562,10 +6608,16 @@
                 wizard.userPickedCourse = true;
                 syncDefaultTee();
                 renderStep(body);
+                body.querySelector('#sr-tee-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
               });
             });
             body.querySelector('#sr-cancel').addEventListener('click', closeModal);
             body.querySelector('#sr-next-1').addEventListener('click', () => {
+              if (!wizard.tee) {
+                body.querySelector('#sr-tee-err').textContent = 'Choose a tee box to continue.';
+                body.querySelector('#sr-tee-section').scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+              }
               if (!state.courses.some(c => c.id === wizard.courseId) && Array.isArray(wizard.liveNearby)) {
                 const autoOsm = wizard.liveNearby.find(c => c.id === wizard.courseId);
                 if (autoOsm) { state.courses.push(autoOsm); saveState(); }
@@ -6597,9 +6649,9 @@
 
           const stepPillsHtml = `
             <div class="flex flex-wrap items-center gap-1.5">
-              ${stepPill(1, 'Course')}
-              ${stepPill(2, 'Nines &amp; Tees')}
-              ${stepPill(3, 'Games &amp; Tee Off')}
+              ${stepPill(1, 'Course &amp; Tees')}
+              ${stepPill(2, 'Holes')}
+              ${stepPill(3, 'Games')}
             </div>
           `;
 
@@ -6613,7 +6665,7 @@
                   <div class="min-w-0">
                     <div class="text-[10px] uppercase tracking-wider text-gold-300 font-bold">Confirmed Course</div>
                     <div class="font-serif text-lg font-bold text-white truncate">${escapeHtml(course.name)}</div>
-                    <div class="text-[11px] text-fairway-200 truncate">${escapeHtml(course.city)} · Par ${course.par}</div>
+                    <div class="text-[11px] text-fairway-200 truncate">Par ${course.par} · <strong class="text-gold-300">${escapeHtml(wizard.tee)} tees</strong></div>
                   </div>
                   <button type="button" id="sr-change-course" class="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold text-cream-50 shrink-0">Change</button>
                 </div>
@@ -6676,33 +6728,6 @@
                   </div>
                 `}
 
-                <!-- Tee Box Selection -->
-                <div>
-                  <div class="flex items-center justify-between gap-2 mb-1.5">
-                    <label class="text-xs font-bold uppercase tracking-wider text-stone-700">Select Tee Box</label>
-                    <span class="text-[11px] font-extrabold text-fairway-800">${escapeHtml(wizard.tee || '')}</span>
-                  </div>
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    ${(course.tees || []).map(t => {
-                      const sel = wizard.tee === t.name;
-                      const cm = getTeeColorMeta(t.name);
-                      return `
-                        <button type="button" data-sr-tee="${escapeHtml(t.name)}" class="min-h-[50px] text-left px-3.5 py-2.5 rounded-xl border transition flex items-center gap-3 ${sel ? 'bg-fairway-800 text-white border-fairway-900 ring-2 ring-gold-400 shadow-sm' : 'border-cream-300 bg-white hover:border-gold-400 text-fairway-900'}">
-                          <span class="w-4 h-4 rounded-full shrink-0 border-2" style="background:${cm.dot};border-color:${sel ? '#fde047' : cm.border};"></span>
-                          <div class="min-w-0 flex-1">
-                            <div class="flex items-center justify-between gap-2">
-                              <span class="text-xs font-extrabold truncate">${escapeHtml(t.name)}</span>
-                              <span class="text-[11px] font-bold tabular-nums shrink-0 ${sel ? 'text-gold-300' : 'text-fairway-700'}">${t.yards ? `${t.yards}y` : ''}</span>
-                            </div>
-                            <div class="text-[10px] tabular-nums ${sel ? 'text-fairway-200' : 'text-stone-500'}">${t.rating != null ? `Rating ${t.rating}` : ''}${t.slope != null ? ` · Slope ${t.slope}` : ''}</div>
-                          </div>
-                          ${sel ? '<span class="text-gold-300 font-black text-sm shrink-0">✓</span>' : ''}
-                        </button>
-                      `;
-                    }).join('')}
-                  </div>
-                </div>
-
                 <div class="flex items-center justify-between pt-2 border-t border-cream-200">
                   <button type="button" id="sr-back-2" class="px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold text-stone-600 hover:bg-cream-100">← Back</button>
                   <button type="button" id="sr-to-step-3" class="px-5 py-2.5 rounded-xl bg-fairway-800 hover:bg-fairway-700 text-gold-200 text-xs font-extrabold shadow-md transition">
@@ -6734,9 +6759,6 @@
                 wizard.backNine = picked;
                 renderStep(body);
               });
-            });
-            body.querySelectorAll('[data-sr-tee]').forEach(btn => {
-              btn.addEventListener('click', () => { wizard.tee = btn.dataset.srTee; renderStep(body); });
             });
             body.querySelectorAll('[data-sr-type]').forEach(btn => {
               btn.addEventListener('click', () => {
@@ -7268,6 +7290,7 @@
               <!-- Smart Club Engine + Prototype Green-Break Grid Column -->
               <div class="${roundActive ? 'lg:col-span-5' : 'lg:col-span-12'} space-y-4">
 
+                ${roundActive ? `
                 <section class="card-club rounded-2xl p-5 space-y-4">
                   <div class="flex items-start justify-between gap-2">
                     <div>
@@ -7340,6 +7363,7 @@
                   </div>
                   ${crosswindTip ? `<div class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-semibold text-amber-900">${escapeHtml(crosswindTip)}</div>` : ''}
                 </section>
+                ` : ''}
 
                 ${roundActive ? `
                 <!-- Hole Strategy + Simulated Green-Break Grid Prototype (shown only after round starts) -->
