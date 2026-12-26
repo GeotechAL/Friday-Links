@@ -859,7 +859,7 @@
             threePuttPenalty: true,
             splitDeck: true,
             locked: false,
-            date: new Date().toISOString().slice(0, 10),
+            date: flToday(),
             manualOverrides: {},
             dealtFront: {},
             dealtBack: {}
@@ -871,6 +871,7 @@
             holes: []
           },
           ctpHistory: [],
+          groupGames: [],
           sixes: {
             buyIn: 0,
             mode: 'bestball',
@@ -883,7 +884,7 @@
             startedAt: null,
             courseId: 'tobacco-road',
             tee: 'Disc',
-            date: new Date().toISOString().slice(0, 10),
+            date: flToday(),
             startingHole: 1,
             currentHole: 1,
             roundType: '18',
@@ -974,7 +975,7 @@
               if (!parsed.drillFilter) parsed.drillFilter = 'priority';
               if (!parsed.drillProgress || typeof parsed.drillProgress !== 'object') parsed.drillProgress = {};
               if (!parsed.poker || typeof parsed.poker !== 'object') {
-                parsed.poker = { buyInPer9: 5, rulePreset: 'classic', threePuttPenalty: true, splitDeck: true, locked: false, date: new Date().toISOString().slice(0, 10), manualOverrides: {}, dealtFront: {}, dealtBack: {} };
+                parsed.poker = { buyInPer9: 5, rulePreset: 'classic', threePuttPenalty: true, splitDeck: true, locked: false, date: flToday(), manualOverrides: {}, dealtFront: {}, dealtBack: {} };
               }
               if (parsed.poker.buyInFront == null || isNaN(Number(parsed.poker.buyInFront))) parsed.poker.buyInFront = parsed.poker.buyInPer9 != null ? Number(parsed.poker.buyInPer9) : 1;
               if (parsed.poker.buyInBack == null || isNaN(Number(parsed.poker.buyInBack))) parsed.poker.buyInBack = parsed.poker.buyInPer9 != null ? Number(parsed.poker.buyInPer9) : 1;
@@ -987,12 +988,13 @@
               if (parsed.ctp.mustHitGreen == null) parsed.ctp.mustHitGreen = true;
               if (!Array.isArray(parsed.ctp.holes)) parsed.ctp.holes = [];
               if (!Array.isArray(parsed.ctpHistory)) parsed.ctpHistory = [];
+              if (!Array.isArray(parsed.groupGames)) parsed.groupGames = [];
               if (!parsed.sixes || typeof parsed.sixes !== 'object') parsed.sixes = { buyIn: 0, mode: 'bestball', scoreBasis: 'gross', players: [], results: {} };
               if (parsed.sixes.buyIn == null || isNaN(Number(parsed.sixes.buyIn))) parsed.sixes.buyIn = 0;
               if (!Array.isArray(parsed.sixes.players)) parsed.sixes.players = [];
               if (!parsed.sixes.results || typeof parsed.sixes.results !== 'object') parsed.sixes.results = {};
               if (!parsed.activeRound || typeof parsed.activeRound !== 'object') {
-                parsed.activeRound = { courseId: 'tobacco-road', tee: 'Disc', date: new Date().toISOString().slice(0, 10), currentHole: 1, holes: {} };
+                parsed.activeRound = { courseId: 'tobacco-road', tee: 'Disc', date: flToday(), currentHole: 1, holes: {} };
               }
               if (!parsed.activeRound.holes || typeof parsed.activeRound.holes !== 'object') parsed.activeRound.holes = {};
               if (parsed.activeRound.started == null) {
@@ -1071,7 +1073,7 @@
         'players', 'courses', 'rounds', 'outings', 'messages',
         'pairingsMode', 'includeMaybeInPairings', 'badges',
         'groupInviteCode', 'invites',
-        'poker', 'pokerHistory', 'ctp', 'ctpHistory', 'sixes'
+        'poker', 'pokerHistory', 'ctp', 'ctpHistory', 'sixes', 'groupGames'
       ];
       let remoteLiveScores = {}; // { [playerId]: live_scores row }
       let supaClient = null;
@@ -1145,6 +1147,39 @@
           if (state[k] !== undefined) snap[k] = state[k];
         });
         return snap;
+      }
+
+      const SYNC_BASE_KEY = 'friday_links_sync_base_v1';
+      let supaBase = null;
+      let supaBaseGroup = null;
+      function flClone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
+      function flGetBase() {
+        const slug = getSupabaseConfig().groupSlug;
+        if (supaBaseGroup !== slug) {
+          supaBaseGroup = slug;
+          supaBase = null;
+          try { const b = JSON.parse(storageGet(SYNC_BASE_KEY) || 'null'); if (b && b.slug === slug) supaBase = b.state; } catch (_) {}
+        }
+        return supaBase;
+      }
+      function flSetBase(snap) {
+        supaBaseGroup = getSupabaseConfig().groupSlug;
+        supaBase = flClone(snap);
+        storageSet(SYNC_BASE_KEY, JSON.stringify({ slug: supaBaseGroup, state: supaBase }));
+      }
+      // Combine the cloud copy with changes on this phone that have not been sent yet.
+      // Returns true when this phone still has something to send.
+      function flReconcile(remote) {
+        if (!remote || typeof remote !== 'object') return false;
+        let base = flGetBase();
+        const local = flClone(buildSharedSnapshot());
+        const n = s => (s && Array.isArray(s.players) ? s.players.length : 0);
+        // A phone that lost its data must take the group's copy, never erase it
+        if (base && n(local) <= 1 && n(remote) > 1) base = null;
+        const merged = base ? flMerge3(base, local, remote) : Object.assign({}, remote);
+        applySharedSnapshot(flClone(merged));
+        flSetBase(remote);
+        return !!base && !flSame(merged, remote);
       }
 
       function applySharedSnapshot(snap) {
@@ -1265,7 +1300,7 @@
             const remState = gsRes.data.state;
             if (Array.isArray(remState.players)) supaLastRemotePlayers = remState.players.length;
             if (Array.isArray(remState.outings)) supaLastRemoteOutings = remState.outings.length;
-            applySharedSnapshot(remState);
+            if (flReconcile(remState)) setTimeout(scheduleCloudPush, 0);
           }
           supaInitialPullDone = true;
           const nextRemote = {};
@@ -1311,13 +1346,29 @@
         setSyncStatus('syncing', 'Saving to cloud…');
         try {
           const me = getCurrentPlayer();
-          const { error } = await supaClient.from('group_state').upsert({
-            group_slug: cfg.groupSlug,
-            state: buildSharedSnapshot(),
-            updated_by: me ? me.name : 'Unknown',
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'group_slug' });
-          if (error) throw error;
+          let saved = false;
+          for (let attempt = 0; attempt < 5 && !saved; attempt++) {
+            const { data: cur, error: readErr } = await supaClient.from('group_state').select('state, updated_at').eq('group_slug', cfg.groupSlug).maybeSingle();
+            if (readErr) throw readErr;
+            if (cur && cur.state) {
+              if (!flReconcile(cur.state) && flSame(flClone(buildSharedSnapshot()), cur.state)) { saved = true; break; }
+            }
+            const snap = flClone(buildSharedSnapshot());
+            const row = { group_slug: cfg.groupSlug, state: snap, updated_by: me ? me.name : 'Unknown', updated_at: new Date().toISOString() };
+            if (cur) {
+              // Only save if nobody else saved since we read. Otherwise combine again.
+              const { data: done, error } = await supaClient.from('group_state').update(row).eq('group_slug', cfg.groupSlug).eq('updated_at', cur.updated_at).select('updated_at');
+              if (error) throw error;
+              saved = Array.isArray(done) && done.length > 0;
+            } else {
+              const { error } = await supaClient.from('group_state').upsert(row, { onConflict: 'group_slug' });
+              if (error) throw error;
+              saved = true;
+            }
+            if (saved) flSetBase(snap);
+            else await new Promise(r => setTimeout(r, 150 + Math.random() * 350));
+          }
+          if (!saved) throw new Error('The group is busy saving. Trying again shortly.');
           setSyncStatus('live', `Synced · ${cfg.groupSlug}`);
           if (showMsg) showToast('Pushed local group state to Supabase!');
           return true;
@@ -1406,7 +1457,7 @@
             }, (payload) => {
               const row = payload && payload.new;
               if (row && row.state && shouldRefreshOnRemoteUpdate()) {
-                applySharedSnapshot(row.state);
+                if (flReconcile(row.state)) scheduleCloudPush();
                 setSyncStatus('live', `Live update · ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`);
                 renderAll();
               }
@@ -1769,8 +1820,20 @@
       function calcDifferential(round) {
         const course = getCourse(round.courseId);
         const tee = getTee(course, round.tee);
-        const diff = (113 / tee.slope) * (round.gross - tee.rating);
-        return Math.round(diff * 10) / 10;
+        const slope = Number(tee.slope) || 113;
+        const rating = flTeeRating(course, tee) * (flIsNine(course) ? 2 : 1);
+        const holes = flRoundHoles(round);
+        let gross = Number(round.gross);
+        if (holes && holes.length < 18) {
+          // Under 9 holes never counts. For 9 to 17, unplayed holes are filled in at net par.
+          if (holes.length < 9) return null;
+          const p = getPlayer(round.playerId);
+          const ch = getCourseHandicap(Number((p && p.startIndex) ?? 18), course, round.tee);
+          const played = new Set(holes.map(h => Number(h.hole)));
+          for (let h = 1; h <= 18; h++) if (!played.has(h)) gross += flPar(course, h) + flStrokesOnHole(course, ch, h);
+        }
+        if (!isFinite(gross) || gross <= 0) return null;
+        return Math.round((113 / slope) * (gross - rating) * 10) / 10;
       }
 
       function getPlayerRounds(playerId) {
@@ -1781,17 +1844,23 @@
 
       function calcIndexFromRounds(rounds, startIndex) {
         if (!rounds.length) return Number(startIndex || 18.0);
-        const diffs = rounds.slice(-20).map(calcDifferential).sort((a, b) => a - b);
+        const diffs = rounds.map(calcDifferential).filter(d => d !== null).slice(-20).sort((a, b) => a - b);
         const n = diffs.length;
+        if (!n) return Number(startIndex ?? 18.0);
         let used = 1;
         let adj = 0;
+        // World Handicap System table for fewer than 20 rounds
         if (n >= 20) used = 8;
-        else if (n >= 15) used = 6;
-        else if (n >= 10) used = 4;
-        else if (n >= 6) used = 3;
-        else if (n >= 4) used = 2;
-        else if (n === 3) { used = 1; adj = -1.0; }
-        else { used = 1; adj = -1.5; }
+        else if (n === 19) used = 7;
+        else if (n >= 17) used = 6;
+        else if (n >= 15) used = 5;
+        else if (n >= 12) used = 4;
+        else if (n >= 9) used = 3;
+        else if (n >= 7) used = 2;
+        else if (n === 6) { used = 2; adj = -1.0; }
+        else if (n === 5) used = 1;
+        else if (n === 4) { used = 1; adj = -1.0; }
+        else { used = 1; adj = -2.0; }
         const avg = diffs.slice(0, used).reduce((s, v) => s + v, 0) / used;
         let raw = avg + adj;
         // Blend slightly with starting index for very small sample sizes (1-2 rounds)
@@ -1808,7 +1877,7 @@
 
       function getCourseHandicap(index, course, teeName) {
         const tee = getTee(course, teeName);
-        return Math.round(index * (tee.slope / 113) + (tee.rating - course.par));
+        return Math.round((flIsNine(course) ? index / 2 : index) * ((Number(tee.slope) || 113) / 113) + (flTeeRating(course, tee) - flCoursePar(course)));
       }
 
       function getPlayerStats(playerId) {
@@ -1827,15 +1896,18 @@
         let totalEagles = 0;
         let totalPars = 0;
         let netScores = [];
+        let fullRounds = 0;
         rds.forEach(r => {
           const c = getCourse(r.courseId);
-          const ch = getCourseHandicap(currentIndex, c, r.tee);
-          const net = r.gross - ch;
-          netScores.push(net);
-          totalGross += Number(r.gross || 0);
-          if (lowGross === null || r.gross < lowGross) lowGross = r.gross;
-          if (highGross === null || r.gross > highGross) highGross = r.gross;
-          if (lowNet === null || net < lowNet) { lowNet = net; lowNetRound = r; }
+          if (flIsFullRound(r)) {
+            const net = r.gross - getCourseHandicap(currentIndex, c, r.tee);
+            fullRounds++;
+            netScores.push(net);
+            totalGross += Number(r.gross || 0);
+            if (lowGross === null || r.gross < lowGross) lowGross = r.gross;
+            if (highGross === null || r.gross > highGross) highGross = r.gross;
+            if (lowNet === null || net < lowNet) { lowNet = net; lowNetRound = r; }
+          }
           if (r.putts !== undefined && r.putts !== null && r.putts !== '' && Number(r.putts) > 0) {
             totalPutts += Number(r.putts);
             puttsRounds++;
@@ -1855,7 +1927,7 @@
           improvement,
           lowGross,
           highGross,
-          avgGross: rds.length ? Math.round((totalGross / rds.length) * 10) / 10 : null,
+          avgGross: fullRounds ? Math.round((totalGross / fullRounds) * 10) / 10 : null,
           lowNet,
           lowNetRound,
           avgPutts: puttsRounds ? Math.round((totalPutts / puttsRounds) * 10) / 10 : null,
@@ -1929,7 +2001,7 @@
         let lowGross = null, lowGrossRound = null;
         let highGross = null, highGrossRound = null;
         let lowNet = null, lowNetRound = null;
-        let grossSum = 0;
+        let grossSum = 0, fullRounds = 0;
         let puttsSum = 0, puttsCount = 0;
         let girHitTotal = 0, girOppTotal = 0, girRounds = 0;
         let firHitTotal = 0, firOppTotal = 0, firRounds = 0;
@@ -1947,14 +2019,15 @@
 
           const g = Number(r.gross || 0);
           grossArr.push(g);
-          grossSum += g;
-
-          const ch = getCourseHandicap(currentIndex, c, r.tee);
-          const net = g - ch;
-          netScores.push(net);
-          if (lowGross === null || g < lowGross) { lowGross = g; lowGrossRound = r; }
-          if (highGross === null || g > highGross) { highGross = g; highGrossRound = r; }
-          if (lowNet === null || net < lowNet) { lowNet = net; lowNetRound = r; }
+          if (flIsFullRound(r)) {
+            const net = g - getCourseHandicap(currentIndex, c, r.tee);
+            fullRounds++;
+            grossSum += g;
+            netScores.push(net);
+            if (lowGross === null || g < lowGross) { lowGross = g; lowGrossRound = r; }
+            if (highGross === null || g > highGross) { highGross = g; highGrossRound = r; }
+            if (lowNet === null || net < lowNet) { lowNet = net; lowNetRound = r; }
+          }
 
           indexHistory.push(calcIndexFromRounds(rds.slice(0, idx + 1), startIndex));
 
@@ -2066,7 +2139,7 @@
         indexDelta = Math.round((currentIndex - baselineIndex) * 10) / 10;
         const improvement = Math.round((startIndex - currentIndex) * 10) / 10;
 
-        const avgGross = rds.length ? Math.round((grossSum / rds.length) * 10) / 10 : null;
+        const avgGross = fullRounds ? Math.round((grossSum / fullRounds) * 10) / 10 : null;
         const avgPutts = puttsCount ? Math.round((puttsSum / puttsCount) * 10) / 10 : null;
         const avgGirPct = girOppTotal ? Math.round((girHitTotal / girOppTotal) * 100) : null;
         const avgFirPct = firOppTotal ? Math.round((firHitTotal / firOppTotal) * 100) : null;
@@ -2446,7 +2519,7 @@
         { id: 'leaderboard', label: 'Awards', fullTitle: 'Leaderboard & Awards', subtitle: 'Most improved, net leaders & weekly badges', icon: 'trophy' },
         { id: 'caddy', label: 'Caddy', fullTitle: 'On-Course Caddy', subtitle: 'Live satellite GPS, shot tracker & club engine', icon: 'compass' },
         { id: 'gamelab', label: 'Game Lab', fullTitle: 'Game Lab & Drills', subtitle: 'SwingU-Pro strokes gained, club tracker & practice videos', icon: 'bar-chart-3' },
-        { id: 'poker', label: 'Side Games', fullTitle: 'Side Games Hub', subtitle: 'Putting Poker, Closest to the Pin & Sixes (6-6-6)', icon: 'spade' },
+        { id: 'poker', label: 'Side Games', fullTitle: 'Side Games Hub', subtitle: 'Best Ball, Stableford, Wolf, Sixes, Poker & Closest to the Pin', icon: 'spade' },
         { id: 'profile', label: 'Profile', fullTitle: 'Player & Bag', subtitle: 'Customize your profile & club carry distances', icon: 'user-cog' }
       ];
 
@@ -2469,12 +2542,13 @@
         const MOBILE_TABS = [
           { id: 'outing', label: 'Times', icon: 'calendar-check' },
           { id: 'caddy', label: 'Caddy', icon: 'crosshair' },
+          { id: 'poker', label: 'Games', icon: 'trophy' },
           { id: 'scores', label: 'Scores', icon: 'clipboard-list' },
           { id: 'pairings', label: 'Groups', icon: 'users' },
           { id: 'profile', label: 'Profile', icon: 'user-cog' }
         ];
         const mNav = document.getElementById('mobile-nav');
-        mNav.className = 'lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-cream-200 px-1.5 py-1.5 grid grid-cols-5 gap-1 shadow-[0_-4px_16px_rgba(20,61,43,0.06)]';
+        mNav.className = 'lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-cream-200 px-1.5 py-1.5 grid grid-cols-6 gap-0.5 shadow-[0_-4px_16px_rgba(20,61,43,0.06)]';
         mNav.innerHTML = MOBILE_TABS.map(item => {
           const active = state.activeTab === item.id;
           return `
@@ -4948,34 +5022,17 @@
 
       function computeLiveStandings(mode) {
         const rows = state.players.map(p => {
-          const isMe = p.id === state.currentPlayerId;
-          let holes = [];
-          // Pull live activeRound holes for current player, or latest hole-tracked round for any player
-          if (isMe && state.activeRound && state.activeRound.holes) {
-            const vals = Object.values(state.activeRound.holes).filter(h => h && h.logged && Number(h.score) > 0);
-            if (vals.length) holes = vals.sort((a, b) => a.hole - b.hole);
-          }
-          if (!holes.length && remoteLiveScores && remoteLiveScores[p.id] && remoteLiveScores[p.id].holes) {
-            const rVals = Object.values(remoteLiveScores[p.id].holes).filter(h => h && h.logged && Number(h.score) > 0);
-            if (rVals.length) holes = rVals.sort((a, b) => (Number(a.hole) || 0) - (Number(b.hole) || 0));
-          }
-          if (!holes.length) {
-            const rList = (state.rounds || []).filter(r => r.playerId === p.id && getHoleList(r.holesData).length > 0);
-            if (rList.length) {
-              holes = getHoleList(rList[rList.length - 1].holesData)
-                .filter(h => h && Number(h.score) > 0)
-                .sort((a, b) => (Number(a.hole) || 0) - (Number(b.hole) || 0));
-            }
-          }
+          const src = flScoresFor(p.id);
+          const course = src.courseId ? getCourse(src.courseId) : null;
+          const holes = src.holes.map(h => course ? Object.assign({}, h, { par: flPar(course, Number(h.hole)) }) : h);
           const thru = holes.length;
           const parSum = holes.reduce((s, h) => s + (Number(h.par) || 4), 0);
           const grossSum = holes.reduce((s, h) => s + (Number(h.score) || 0), 0);
           const puttsSum = holes.reduce((s, h) => s + (Number(h.putts) || 0), 0);
           const birdies = holes.filter(h => Number(h.score) <= (Number(h.par) || 4) - 1).length;
           const eagles = holes.filter(h => Number(h.score) <= (Number(h.par) || 4) - 2).length;
-          const hcp = getPlayerIndex(p.id);
-          const courseStrokes = Math.round(hcp);
-          const strokesThru = thru ? Math.round((courseStrokes * thru) / 18) : 0;
+          const courseHcp = course ? getCourseHandicap(getPlayerIndex(p.id), course, src.tee) : 0;
+          const strokesThru = course ? holes.reduce((s, h) => s + flStrokesOnHole(course, courseHcp, Number(h.hole)), 0) : 0;
           const grossVsPar = thru ? grossSum - parSum : null;
           const netVsPar = thru ? (grossSum - strokesThru) - parSum : null;
           return {
@@ -5059,15 +5116,15 @@
                   <h3 class="font-serif text-lg font-bold text-fairway-900">Live On-Course Leaderboard</h3>
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-100 text-emerald-800"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>Live</span>
                 </div>
-                <p class="text-[11px] text-stone-500">Tap any player row for their mini hole-by-hole scorecard (local mode — connect Supabase/Firebase later for multi-phone sync)</p>
+                <p class="text-[11px] text-stone-500">Today's rounds only. Net uses each player's course handicap, hole by hole. Tap a player for the scorecard.</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <div class="inline-flex p-1 rounded-xl bg-cream-100 border border-cream-200">
-                  ${[['net', 'Net'], ['gross', 'Gross'], ['skins', 'Skins / Birdies']].map(([k, lbl]) => `
+                  ${[['net', 'Net'], ['gross', 'Gross'], ['skins', 'Birdies']].map(([k, lbl]) => `
                     <button type="button" data-livelb-mode="${k}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${mode === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600 hover:text-fairway-900'}">${lbl}</button>
                   `).join('')}
                 </div>
-                <button type="button" id="lb-jump-poker" class="px-3 py-1.5 rounded-xl border border-gold-300 bg-gold-50 hover:bg-gold-100 text-fairway-900 text-[11px] font-bold">♠ Putting Poker</button>
+                <button type="button" id="lb-jump-poker" class="px-3 py-1.5 rounded-xl border border-gold-300 bg-gold-50 hover:bg-gold-100 text-fairway-900 text-[11px] font-bold">Games</button>
               </div>
             </div>
 
@@ -5623,7 +5680,13 @@
         return Math.round(meters * 1.09361);
       }
 
-      function getDefaultHolePins(course, holeYards) {
+      function getDefaultHolePins(course, holeYards, holeNum) {
+        const g = flGreen(course, holeNum);
+        if (g) {
+          const yds = Number(holeYards) || 380;
+          const tee = g.tee || { lat: g.pin.lat - (yds / 1.09361) / 111320, lng: g.pin.lng };
+          return { ball: { lat: tee.lat, lng: tee.lng, isLive: false }, target: { lat: (tee.lat + g.pin.lat) / 2, lng: (tee.lng + g.pin.lng) / 2 }, pin: { lat: g.pin.lat, lng: g.pin.lng } };
+        }
         const baseLat = Number(course.lat) || 35.397399;
         const baseLng = Number(course.lng) || -79.213672;
         const yards = Number(holeYards) || 380;
@@ -5784,41 +5847,51 @@
                 `;
               }).join('');
               resBox.querySelectorAll('[data-import-gc]').forEach(btn => {
-                btn.addEventListener('click', () => {
+                btn.addEventListener('click', async () => {
                   const c = courses[parseInt(btn.dataset.importGc, 10)];
                   const loc = c.location || {};
-                  const maleTees = (c.tees && Array.isArray(c.tees.male) && c.tees.male.length) ? c.tees.male : [];
-                  const tees = maleTees.length
-                    ? maleTees.map(t => ({
-                        name: t.tee_name || 'Standard',
-                        yards: t.total_yards || 6300,
-                        rating: t.course_rating || 71.0,
-                        slope: t.slope_rating || 130
-                      }))
-                    : [{ name: 'Standard', yards: 6300, rating: 71.0, slope: 130 }];
-                  const par = (maleTees[0] && maleTees[0].par_total) || 72;
-                  const newId = 'gcapi-' + (c.id || Date.now());
-                  if (!state.courses.some(existing => existing.id === newId)) {
-                    state.courses.push({
-                      id: newId,
-                      name: c.course_name || c.club_name || 'Imported Course',
-                      city: [loc.city, loc.state].filter(Boolean).join(', ') || 'NC/SC',
-                      state: (loc.state || 'NC').slice(0, 2).toUpperCase(),
-                      lat: loc.latitude || 35.2,
-                      lng: loc.longitude || -79.4,
-                      par,
-                      architect: 'Imported via GolfCourseAPI',
-                      tees,
-                      holesPar: Array(18).fill(4),
-                      holesHcp: Array.from({ length: 18 }, (_, i) => i + 1),
-                      caddyHoles: [{
-                        num: 1, par: 4, yards: 390, hcp: 5, shape: 'straight',
-                        bunkerSide: 'both', waterSide: 'none',
-                        note: 'Live course imported via GolfCourseAPI. Tap the satellite map to place pins and measure yardage.',
-                        greenSlope: 'back-to-front'
-                      }]
-                    });
+                  btn.disabled = true;
+                  btn.textContent = 'Importing…';
+                  let info = flMapApiCourse(c);
+                  if (!info.holesPar && c.id) {
+                    try {
+                      const full = await fetch(`https://api.golfcourseapi.com/v1/courses/${encodeURIComponent(c.id)}`, { headers: { 'Authorization': `Bearer ${key.trim().replace(/^Bearer\s+/i, '').replace(/\.+$/, '')}` } });
+                      if (full.ok) { const fj = await full.json(); info = flMapApiCourse(fj.course || fj); }
+                    } catch (_) {}
                   }
+                  const apiName = [c.club_name, c.course_name].filter(Boolean).filter((v, k, a) => a.indexOf(v) === k).join(' - ') || 'Imported Course';
+                  const keyA = normalizeCourseKey(c.course_name || ''), keyB = normalizeCourseKey(c.club_name || ''), keyC = normalizeCourseKey(apiName);
+                  // Update a course the group already has instead of adding a second copy
+                  const known = state.courses.find(x => x.id === 'gcapi-' + c.id) || state.courses.find(x => {
+                    const k = normalizeCourseKey(x.name);
+                    const close = !loc.latitude || flDistYds({ lat: Number(x.lat), lng: Number(x.lng) }, { lat: Number(loc.latitude), lng: Number(loc.longitude) }) < 9000;
+                    return k && close && (k === keyC || k === keyA || (k === keyB && keyA === keyB));
+                  });
+                  const target = known || {
+                    id: 'gcapi-' + (c.id || Date.now()),
+                    name: apiName,
+                    city: [loc.city, loc.state].filter(Boolean).join(', ') || 'NC/SC',
+                    state: (loc.state || 'NC').slice(0, 2).toUpperCase(),
+                    lat: Number(loc.latitude) || 35.2,
+                    lng: Number(loc.longitude) || -79.4,
+                    par: 72,
+                    architect: 'Imported via GolfCourseAPI',
+                    tees: [{ name: 'Standard', yards: 6300, rating: 71.0, slope: 130 }],
+                    holesPar: Array(18).fill(4),
+                    holesHcp: Array.from({ length: 18 }, (_, i) => i + 1),
+                    caddyHoles: []
+                  };
+                  if (info.tees.length) { target.tees = info.tees; target.estimatedTees = false; }
+                  if (info.holesPar) {
+                    target.holesPar = info.holesPar;
+                    target.par = info.holesPar.reduce((a, b) => a + b, 0);
+                    target.holesCount = info.holesPar.length;
+                    if (info.holesHcp) target.holesHcp = info.holesHcp;
+                    if (info.holesYards) target.holesYards = info.holesYards; else delete target.holesYards;
+                  }
+                  if (info.holesPar && info.holesHcp) target.cardVerified = 'api';
+                  const newId = target.id;
+                  if (!known) state.courses.push(target);
                   state.caddy.courseId = newId;
                   state.caddy.holeIndex = 0;
                   state.caddy.gpsBall = null;
@@ -5827,7 +5900,8 @@
                   saveState();
                   closeModal();
                   renderAll();
-                  showToast(`Imported ${c.course_name || c.club_name}!`);
+                  if (target.cardVerified === 'api') showToast(`${known ? 'Updated' : 'Imported'} ${target.name} with its full scorecard!`);
+                  else { showToast('Imported, but hole pars or handicaps are missing. Please check them.', 'gold'); openCourseSetupModal(newId); }
                 });
               });
             } catch (err) {
@@ -5858,6 +5932,7 @@
         Promise.all([
           fetchLiveWeatherForCoords(lat, lng, course.id),
           (typeof fetchElevationDeltaFt === 'function')
+            && (state.caddy.pinMoved || flGreen(course, (state.caddy.holeIndex || 0) + 1))
             ? fetchElevationDeltaFt(state.caddy.gpsBall, state.caddy.gpsPin)
             : Promise.resolve({ ok: false })
         ]).then(([wx, elev]) => {
@@ -6041,7 +6116,7 @@
             const p = getCurrentPlayer();
             if (p && dist >= 10) {
               if (!Array.isArray(p.trackedShots)) p.trackedShots = [];
-              p.trackedShots.push({ club: stateObj.club, distance: dist, courseId: course.id, hole: stateObj.holeNum, date: new Date().toISOString().slice(0, 10) });
+              p.trackedShots.push({ club: stateObj.club, distance: dist, courseId: course.id, hole: stateObj.holeNum, date: flToday() });
               if (p.trackedShots.length > 200) p.trackedShots = p.trackedShots.slice(-200);
               const clubSamples = p.trackedShots.filter(s => s.club === stateObj.club).map(s => s.distance);
               if (clubSamples.length >= 2) {
@@ -6081,7 +6156,7 @@
           startedAt: null,
           courseId: c.id,
           tee: (c.tees && c.tees[0] && c.tees[0].name) || 'Standard',
-          date: new Date().toISOString().slice(0, 10),
+          date: flToday(),
           startingHole: 1,
           currentHole: 1,
           roundType: '18',
@@ -6804,7 +6879,7 @@
               startedAt: new Date().toISOString(),
               courseId: c.id,
               tee: wizard.tee || (c.tees[0] && c.tees[0].name) || 'Standard',
-              date: new Date().toISOString().slice(0, 10),
+              date: flToday(),
               startingHole: wizard.startingHole,
               currentHole: wizard.startingHole,
               roundType: wizard.roundType,
@@ -6838,9 +6913,9 @@
               state.sixes.results = {};
             }
             state.caddy.courseId = c.id;
-            const cHoles = Array.isArray(c.caddyHoles) ? c.caddyHoles : [];
-            const matchIdx = cHoles.findIndex(h => Number(h.num) === wizard.startingHole);
-            state.caddy.holeIndex = matchIdx >= 0 ? matchIdx : 0;
+            state.caddy.holeIndex = Math.max(0, (Number(wizard.startingHole) || 1) - 1);
+            state.caddy.pinKey = null;
+            state.caddy.followGps = true;
             state.caddy.gpsBall = null;
             state.caddy.gpsTarget = null;
             state.caddy.gpsPin = null;
@@ -6882,19 +6957,29 @@
         const caddy = state.caddy;
         const api = state.apiSettings || { tileProvider: 'esri', mapboxToken: '', golfCourseApiKey: '' };
         const course = getCourse(caddy.courseId);
-        const holes = course.caddyHoles && course.caddyHoles.length ? course.caddyHoles : [{
-          num: 1, par: 4, yards: 390, hcp: 7, shape: 'straight', bunkerSide: 'right', waterSide: 'none', note: 'Custom hole view.', greenSlope: 'back-to-front'
-        }];
-        const hIdx = Math.min(caddy.holeIndex || 0, holes.length - 1);
+        const holes = flCaddyHoles(course);
+        const inRound = isRoundActive() && state.activeRound.courseId === course.id;
+        if (inRound) caddy.holeIndex = Math.max(1, Math.min(18, Number(state.activeRound.currentHole) || 1)) - 1;
+        const hIdx = Math.max(0, Math.min(caddy.holeIndex || 0, holes.length - 1));
         const hole = holes[hIdx];
 
-        // Ensure default GPS pins exist on the selected course
-        const defaults = getDefaultHolePins(course, hole.yards);
+        // Each hole starts from its own green and tee. Moving to a new hole clears the old pins.
+        const pinKey = `${course.id}:${hole.num}`;
+        const pinSig = JSON.stringify((flGreen(course, hole.num) || {}).pin || null);
+        if (caddy.pinKey !== pinKey || (caddy.pinSig !== pinSig && !caddy.pinMoved)) {
+          caddy.pinKey = pinKey;
+          caddy.pinSig = pinSig;
+          caddy.pinMoved = false;
+          caddy.gpsPin = caddy.gpsTarget = caddy.gpsFront = caddy.gpsBack = null;
+          if (!caddy.gpsBall || !caddy.gpsBall.isLive) caddy.gpsBall = null;
+        }
+        const defaults = getDefaultHolePins(course, hole.yards, hole.num);
         if (!caddy.gpsBall) caddy.gpsBall = defaults.ball;
-        if (!caddy.gpsTarget) caddy.gpsTarget = defaults.target;
         if (!caddy.gpsPin) caddy.gpsPin = defaults.pin;
+        if (!caddy.gpsTarget) caddy.gpsTarget = caddy.gpsBall.isLive ? { lat: (caddy.gpsBall.lat + caddy.gpsPin.lat) / 2, lng: (caddy.gpsBall.lng + caddy.gpsPin.lng) / 2 } : defaults.target;
 
-        const ballToPin = haversineYards(caddy.gpsBall, caddy.gpsPin);
+        const range = flRange(course, hole, caddy);
+        const ballToPin = range.center != null ? range.center : (Number(hole.yards) || 0);
         const ballToTarget = haversineYards(caddy.gpsBall, caddy.gpsTarget);
         const targetToPin = haversineYards(caddy.gpsTarget, caddy.gpsPin);
 
@@ -6929,8 +7014,19 @@
         const tempAdj = pl.tempAdj;
         const lieAdj = pl.lieAdj;
         const playsLike = pl.playsLike;
-        const rec = recommendClub(me.bag || DEFAULT_BAG, playsLike);
-        const fcb = computeFCB(caddy.gpsBall, caddy.gpsPin, caddy.gpsFront, caddy.gpsBack);
+        let rec = recommendClub(me.bag || DEFAULT_BAG, playsLike);
+        // Keeps the plays-like number and club in step with live GPS between full redraws
+        flLiveClub = yds => {
+          const now = computePlaysLikeBreakdown(yds, windDecomp.headwindMph, activeElevFt, activeTempF, caddy.lie);
+          rec = recommendClub(me.bag || DEFAULT_BAG, now.playsLike);
+          const put = (k, v) => container.querySelectorAll(`[data-fl="${k}"]`).forEach(el => { el.textContent = v; });
+          put('plays', now.playsLike); put('yds', yds); put('club', rec.primary.club); put('carry', rec.primary.carry);
+          put('alt', rec.alt ? rec.alt.club : ''); put('altcarry', rec.alt ? rec.alt.carry : '');
+          put('wind', (now.windAdj >= 0 ? '+' : '') + now.windAdj); put('elev', (now.elevAdj >= 0 ? '+' : '') + now.elevAdj);
+          put('temp', (now.tempAdj >= 0 ? '+' : '') + now.tempAdj); put('lie', '+' + now.lieAdj);
+        };
+        const dash = v => v == null ? '—' : v;
+        const fcb = { front: dash(range.front), center: dash(range.center), back: dash(range.back), isCustomFront: !range.est && range.known, isCustomBack: !range.est && range.known };
         const holeHazards = getHoleHazards(course.id, hole.num)
           .map(hz => {
             const carry = haversineYards(caddy.gpsBall, hz);
@@ -6974,34 +7070,35 @@
                 </div>
                 <div class="text-right shrink-0">
                   <div class="text-[9px] uppercase tracking-wider text-gold-300 font-bold">Bag Rec</div>
-                  <div class="font-serif text-xl sm:text-2xl font-bold text-white leading-none">${escapeHtml(rec.primary.club)}</div>
-                  <div class="text-[10px] text-fairway-200">${rec.primary.carry}y carry${rec.alt ? ` · alt ${escapeHtml(rec.alt.club)}` : ''}</div>
+                  <div class="font-serif text-xl sm:text-2xl font-bold text-white leading-none" data-fl="club">${escapeHtml(rec.primary.club)}</div>
+                  <div class="text-[10px] text-fairway-200"><span data-fl="carry">${rec.primary.carry}</span>y carry${rec.alt ? ` · alt <span data-fl="alt">${escapeHtml(rec.alt.club)}</span>` : ''}</div>
                 </div>
               </div>
 
               <div class="grid grid-cols-3 items-center gap-2 text-center tabular-nums">
                 <div class="rounded-xl bg-white/10 border border-white/15 py-2.5 px-2">
                   <div class="text-[10px] uppercase tracking-widest text-emerald-300 font-bold">Front${fcb.isCustomFront ? ' ✓' : ''}</div>
-                  <div class="text-2xl sm:text-3xl font-bold text-white leading-tight">${fcb.front}</div>
+                  <div class="text-2xl sm:text-3xl font-bold text-white leading-tight" id="fl-yd-front">${fcb.front}</div>
                   <div class="text-[9px] text-fairway-200">yds</div>
                 </div>
                 <div class="rounded-xl bg-black/30 border-2 border-gold-400 py-2.5 px-2 shadow-inner">
-                  <div class="text-[10px] uppercase tracking-widest text-gold-300 font-bold">Center / Pin</div>
-                  <div class="text-4xl sm:text-5xl font-extrabold text-white leading-none tracking-tight">${fcb.center}</div>
+                  <div class="text-[10px] uppercase tracking-widest text-gold-300 font-bold">Middle</div>
+                  <div class="text-4xl sm:text-5xl font-extrabold text-white leading-none tracking-tight" id="fl-yd-center">${fcb.center}</div>
                   <div class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gold-400 text-fairway-900 text-[10px] font-extrabold">
-                    PLAYS ${playsLike}y
+                    PLAYS&nbsp;<span data-fl="plays">${playsLike}</span>y
                   </div>
                 </div>
                 <div class="rounded-xl bg-white/10 border border-white/15 py-2.5 px-2">
                   <div class="text-[10px] uppercase tracking-widest text-amber-300 font-bold">Back${fcb.isCustomBack ? ' ✓' : ''}</div>
-                  <div class="text-2xl sm:text-3xl font-bold text-white leading-tight">${fcb.back}</div>
+                  <div class="text-2xl sm:text-3xl font-bold text-white leading-tight" id="fl-yd-back">${fcb.back}</div>
                   <div class="text-[9px] text-fairway-200">yds</div>
                 </div>
               </div>
 
+              <div id="fl-yd-acc" class="mt-2 text-center text-[11px] font-semibold ${range.known ? 'text-emerald-300' : 'text-amber-300'}">${range.known ? (caddy.gpsBall.isLive ? 'Live GPS' : 'From the tee or your ball marker') + (range.est ? ' · front and back are estimates' : '') : range.card ? 'Scorecard yards. This green is not located yet.' : 'This green is not located yet. Tap Pin, then tap the green on the map.'}</div>
               <div class="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-bold">
-                <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Wind ${windAdj >= 0 ? `+${windAdj}` : windAdj}y</span>
-                <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Slope ${elevAdj >= 0 ? `+${elevAdj}` : elevAdj}y</span>
+                <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Wind <span data-fl="wind">${windAdj >= 0 ? `+${windAdj}` : windAdj}</span>y</span>
+                <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Slope <span data-fl="elev">${elevAdj >= 0 ? `+${elevAdj}` : elevAdj}</span>y</span>
                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">${activeTempF}°F (${tempAdj >= 0 ? `+${tempAdj}` : tempAdj}y)</span>
                 ${caddy.liveElev && caddy.liveElev.ok && isFinite(caddy.liveElev.ballFt) ? `<span class="px-2 py-0.5 rounded-full bg-white/10 text-sky-200">Alt ${Math.round(caddy.liveElev.ballFt)} ft</span>` : ''}
                 ${usingLiveWx ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200">${degToCompass(liveWx.windDirDeg)} ${liveWx.windMph} mph</span>` : '<span class="px-2 py-0.5 rounded-full bg-amber-400/25 text-amber-200">Manual Wx</span>'}
@@ -7010,7 +7107,7 @@
 
               <div class="mt-3 pt-2.5 border-t border-white/15 flex items-center gap-2">
                 <button type="button" id="caddy-track-shot-btn" class="flex-1 touch-target inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-extrabold shadow-sm transition">
-                  <i data-lucide="radar" class="w-4 h-4"></i> Track Shot (${escapeHtml(rec.primary.club)})
+                  <i data-lucide="radar" class="w-4 h-4"></i> Track Shot (<span data-fl="club">${escapeHtml(rec.primary.club)}</span>)
                 </button>
                 <button type="button" id="hud-quick-gps" class="touch-target inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold shrink-0 transition" title="Center on My GPS">
                   <i data-lucide="locate-fixed" class="w-4 h-4"></i> GPS
@@ -7074,6 +7171,7 @@
                   <button type="button" id="hud-jump-leaderboard" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">Leaderboard</button>
                 </div>
                 <div class="flex items-center gap-2 text-[11px] font-semibold">
+                  <button type="button" id="fl-course-setup" class="touch-target text-fairway-700 hover:text-fairway-900 underline decoration-cream-300 underline-offset-2">Course setup</button>
                   <button type="button" id="caddy-edit-bag-btn" class="text-fairway-700 hover:text-fairway-900 underline decoration-cream-300 underline-offset-2">Edit Bag (${normalizeBag(me.bag).length})</button>
                   ${(me && (me.role === 'captain' || me.isAdmin)) ? `
                     <span class="text-cream-400">·</span>
@@ -7082,6 +7180,8 @@
                 </div>
               </div>
             ` : ''}
+
+            ${roundActive ? liveHudCardHtml : ""}
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
               ${roundActive ? `
@@ -7124,11 +7224,11 @@
                     <div class="flex flex-wrap gap-1.5 pointer-events-auto">
                       <div class="bg-fairway-900/92 backdrop-blur border border-gold-400/50 rounded-xl px-3 py-1.5 text-cream-50">
                         <div class="text-[9px] uppercase tracking-wider text-gold-300 font-semibold">Ball → Pin</div>
-                        <div class="text-lg font-bold tabular-nums leading-tight">${ballToPin} <span class="text-[11px] font-normal">yds</span></div>
+                        <div class="text-lg font-bold tabular-nums leading-tight"><span id="fl-yd-ballpin">${ballToPin}</span> <span class="text-[11px] font-normal">yds</span></div>
                       </div>
                       <div class="bg-fairway-900/88 backdrop-blur border border-cream-300/40 rounded-xl px-3 py-1.5 text-cream-50">
                         <div class="text-[9px] uppercase tracking-wider text-sky-300 font-semibold">Ball → Target</div>
-                        <div class="text-base font-bold tabular-nums leading-tight">${ballToTarget} <span class="text-[10px] font-normal">yds</span></div>
+                        <div class="text-base font-bold tabular-nums leading-tight"><span id="fl-yd-target">${ballToTarget}</span> <span class="text-[10px] font-normal">yds</span></div>
                       </div>
                       <div class="bg-fairway-900/88 backdrop-blur border border-cream-300/40 rounded-xl px-3 py-1.5 text-cream-50">
                         <div class="text-[9px] uppercase tracking-wider text-amber-300 font-semibold">Target → Pin</div>
@@ -7138,6 +7238,11 @@
                   </div>
                 </div>
 
+                <div class="px-4 py-2.5 bg-white border-t border-cream-200 flex flex-wrap items-center gap-2">
+                  ${caddy.pinMoved ? `<button type="button" id="fl-save-green" class="touch-target px-3 py-2 rounded-xl bg-gold-400 text-fairway-900 text-xs font-bold">Save green for everyone</button>` : ''}
+                  <button type="button" id="fl-stand-green" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">I'm in the middle of this green</button>
+                  <button type="button" id="fl-course-setup" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Course setup</button>
+                </div>
                 <div class="px-4 py-2.5 bg-cream-50 border-t border-cream-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
                   <span class="tabular-nums">Course GPS: ${Number(course.lat).toFixed(5)}, ${Number(course.lng).toFixed(5)}</span>
                   <span>${caddy.gpsBall && caddy.gpsBall.isLive ? '<strong class="text-emerald-700">● Live GPS active</strong>' : 'Tap map to drop pins or hazards'}</span>
@@ -7162,13 +7267,12 @@
 
               <!-- Smart Club Engine + Prototype Green-Break Grid Column -->
               <div class="${roundActive ? 'lg:col-span-5' : 'lg:col-span-12'} space-y-4">
-                ${roundActive ? liveHudCardHtml : ''}
 
                 <section class="card-club rounded-2xl p-5 space-y-4">
                   <div class="flex items-start justify-between gap-2">
                     <div>
                       <h3 class="font-serif text-lg font-bold text-fairway-800">Club Recommendation</h3>
-                      <p class="text-xs text-stone-500">Driven by live Ball → Pin distance (${activeMeasuredYds} yds)</p>
+                      <p class="text-xs text-stone-500">Driven by live Ball → Pin distance (<span data-fl="yds">${activeMeasuredYds}</span> yds)</p>
                     </div>
                     <button id="edit-bag-shortcut" class="text-xs font-semibold text-fairway-700 hover:underline shrink-0">Edit Bag</button>
                   </div>
@@ -7176,12 +7280,12 @@
                   <div class="rounded-2xl bg-fairway-800 text-cream-50 p-4 flex items-center justify-between gap-3">
                     <div>
                       <div class="text-[10px] uppercase tracking-wider text-gold-300 font-semibold">Recommended</div>
-                      <div class="font-serif text-3xl font-bold text-white mt-0.5">${escapeHtml(rec.primary.club)}</div>
-                      <div class="text-[11px] text-fairway-200 mt-1">Carry: ${rec.primary.carry}y · Alt: <strong class="text-gold-200">${escapeHtml(rec.alt.club)}</strong> (${rec.alt.carry}y)</div>
+                      <div class="font-serif text-3xl font-bold text-white mt-0.5" data-fl="club">${escapeHtml(rec.primary.club)}</div>
+                      <div class="text-[11px] text-fairway-200 mt-1">Carry: <span data-fl="carry">${rec.primary.carry}</span>y · Alt: <strong class="text-gold-200" data-fl="alt">${escapeHtml(rec.alt.club)}</strong> (<span data-fl="altcarry">${rec.alt.carry}</span>y)</div>
                     </div>
                     <div class="text-right bg-fairway-900/60 border border-gold-400/40 rounded-xl px-3.5 py-2 shrink-0">
                       <div class="text-[10px] uppercase tracking-wider text-gold-300 font-semibold">Plays Like</div>
-                      <div class="text-2xl font-bold text-gold-200 tabular-nums">${playsLike}</div>
+                      <div class="text-2xl font-bold text-gold-200 tabular-nums" data-fl="plays">${playsLike}</div>
                       <div class="text-[10px] text-fairway-200">yds adj.</div>
                     </div>
                   </div>
@@ -7227,12 +7331,12 @@
                   </div>
 
                   <div class="flex flex-wrap items-center gap-1.5 text-[11px] bg-cream-100 rounded-xl px-3 py-2 text-stone-600 tabular-nums">
-                    <span>GPS <strong>${activeMeasuredYds}y</strong></span><span>•</span>
-                    <span>Wind <strong>${windAdj >= 0 ? `+${windAdj}` : windAdj}y</strong></span><span>•</span>
-                    <span>Elev <strong>${elevAdj >= 0 ? `+${elevAdj}` : elevAdj}y</strong></span><span>•</span>
-                    <span>Temp <strong>${tempAdj >= 0 ? `+${tempAdj}` : tempAdj}y</strong></span><span>•</span>
-                    <span>Lie <strong>+${lieAdj}y</strong></span>
-                    <span class="ml-auto font-bold text-fairway-900">= ${playsLike}y</span>
+                    <span>GPS <strong><span data-fl="yds">${activeMeasuredYds}</span>y</strong></span><span>•</span>
+                    <span>Wind <strong><span data-fl="wind">${windAdj >= 0 ? `+${windAdj}` : windAdj}</span>y</strong></span><span>•</span>
+                    <span>Elev <strong><span data-fl="elev">${elevAdj >= 0 ? `+${elevAdj}` : elevAdj}</span>y</strong></span><span>•</span>
+                    <span>Temp <strong><span data-fl="temp">${tempAdj >= 0 ? `+${tempAdj}` : tempAdj}</span>y</strong></span><span>•</span>
+                    <span>Lie <strong><span data-fl="lie">+${lieAdj}</span>y</strong></span>
+                    <span class="ml-auto font-bold text-fairway-900">= <span data-fl="plays">${playsLike}</span>y</span>
                   </div>
                   ${crosswindTip ? `<div class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-semibold text-amber-900">${escapeHtml(crosswindTip)}</div>` : ''}
                 </section>
@@ -7287,6 +7391,7 @@
         // Initialize Leaflet live satellite map
         const mapEl = container.querySelector('#caddy-leaflet-map');
         if (caddyMapInstance) {
+          caddyMapInstance.stop();
           caddyMapInstance.remove();
           caddyMapInstance = null;
           caddyLayerGroup = null;
@@ -7307,7 +7412,7 @@
           try {
             const fitPts = [[caddy.gpsBall.lat, caddy.gpsBall.lng], [caddy.gpsPin.lat, caddy.gpsPin.lng]];
             if (caddy.gpsTarget) fitPts.push([caddy.gpsTarget.lat, caddy.gpsTarget.lng]);
-            caddyMapInstance.fitBounds(L.latLngBounds(fitPts), { paddingTopLeft: [36, 36], paddingBottomRight: [36, 96], maxZoom: 17 });
+            caddyMapInstance.fitBounds(L.latLngBounds(fitPts), { paddingTopLeft: [36, 36], paddingBottomRight: [36, 96], maxZoom: 17, animate: false });
           } catch (_) {}
 
           const esriLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
@@ -7355,9 +7460,11 @@
           addMidLabel(caddy.gpsTarget, caddy.gpsPin, `${targetToPin}y`);
 
           // Markers
-          L.marker([caddy.gpsBall.lat, caddy.gpsBall.lng], {
+          window._flBallMarker = L.marker([caddy.gpsBall.lat, caddy.gpsBall.lng], {
             icon: L.divIcon({ className: '', html: `<div class="fl-pin-badge" style="width:24px;height:24px;background:#0ea5e9;color:#fff;">B</div>`, iconSize: [24, 24], iconAnchor: [12, 12] })
           }).addTo(caddyLayerGroup).bindTooltip(caddy.gpsBall.isLive ? 'Your Live GPS Ball' : 'Ball Location');
+          const flG = flGreen(course, hole.num);
+          if (flG && flG.poly) L.polygon(flG.poly, { color: '#34d399', weight: 2, fillOpacity: 0.18, interactive: false }).addTo(caddyLayerGroup);
 
           L.marker([caddy.gpsTarget.lat, caddy.gpsTarget.lng], {
             icon: L.divIcon({ className: '', html: `<div class="fl-pin-badge" style="width:22px;height:22px;background:#c5a258;color:#143d2b;">T</div>`, iconSize: [22, 22], iconAnchor: [11, 11] })
@@ -7388,10 +7495,10 @@
           // Tap map to drop active pin or hazard
           caddyMapInstance.on('click', (e) => {
             const { lat, lng } = e.latlng;
-            if (caddy.tapMode === 'ball') caddy.gpsBall = { lat, lng, isLive: false };
+            if (caddy.tapMode === 'ball') { caddy.gpsBall = { lat, lng, isLive: false }; caddy.followGps = false; }
             else if (caddy.tapMode === 'target') caddy.gpsTarget = { lat, lng };
-            else if (caddy.tapMode === 'front') caddy.gpsFront = { lat, lng };
-            else if (caddy.tapMode === 'back') caddy.gpsBack = { lat, lng };
+            else if (caddy.tapMode === 'front') { caddy.gpsFront = { lat, lng }; caddy.pinMoved = true; }
+            else if (caddy.tapMode === 'back') { caddy.gpsBack = { lat, lng }; caddy.pinMoved = true; }
             else if (caddy.tapMode && caddy.tapMode.startsWith('hz-')) {
               const type = caddy.tapMode.slice(3);
               const list = getHoleHazards(course.id, hole.num);
@@ -7399,6 +7506,7 @@
               showToast(`Added ${HAZARD_TYPES[type] ? HAZARD_TYPES[type].label : 'Hazard'} marker`);
             } else {
               caddy.gpsPin = { lat, lng };
+              caddy.pinMoved = true;
             }
             saveState();
             renderCaddyTab(container);
@@ -7448,16 +7556,43 @@
             renderCaddyTab(container);
           });
         });
+        const flGoHole = step => {
+          const b = inRound ? getRoundHoleBounds(state.activeRound) : { start: 1, end: 18 };
+          const span = b.end - b.start + 1;
+          const next = b.start + ((hole.num - b.start + step) % span + span) % span;
+          state.caddy.holeIndex = next - 1;
+          if (inRound) state.activeRound.currentHole = next;
+        };
+        if (roundActive) flStartRange(course, hole, container); else flStopRange();
+        if (roundActive) flAutoGreens(course, container);
+        container.querySelector('#fl-course-setup')?.addEventListener('click', () => openCourseSetupModal(course.id));
+        container.querySelector('#fl-save-green')?.addEventListener('click', () => {
+          const keep = flGreen(course, hole.num);
+          const poly = keep && keep.poly && flInPoly(caddy.gpsPin, keep.poly) && !caddy.gpsFront && !caddy.gpsBack ? keep.poly : null;
+          flSaveGreen(course, hole.num, { pin: { lat: caddy.gpsPin.lat, lng: caddy.gpsPin.lng }, ...(caddy.gpsFront ? { front: caddy.gpsFront } : {}), ...(caddy.gpsBack ? { back: caddy.gpsBack } : {}), ...(poly ? { poly } : {}) });
+          renderCaddyTab(container);
+          showToast(`Hole ${hole.num} green saved for the group!`);
+        });
+        container.querySelector('#fl-stand-green')?.addEventListener('click', () => {
+          if (!navigator.geolocation) { showToast('GPS is not available here.', 'error'); return; }
+          showToast('Reading your position…');
+          navigator.geolocation.getCurrentPosition(pos => {
+            if (pos.coords.accuracy > 15) { showToast(`GPS is only accurate to ${Math.round(pos.coords.accuracy * 1.094)} yards right now. Wait a few seconds and try again.`, 'gold'); return; }
+            const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            if (flDistYds(here, { lat: Number(course.lat), lng: Number(course.lng) }) > 5500) { showToast('You are not at this course.', 'error'); return; }
+            flSaveGreen(course, hole.num, { pin: here });
+            renderCaddyTab(container);
+            showToast(`Hole ${hole.num} green saved for the group!`);
+          }, () => showToast('Could not read your GPS. Check location permission.', 'error'), { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
+        });
         const hudPrev = container.querySelector('#hud-prev-hole');
         if (hudPrev) hudPrev.addEventListener('click', () => {
-          state.caddy.holeIndex = (hIdx - 1 + holes.length) % holes.length;
-          state.caddy.gpsBall = null; state.caddy.gpsTarget = null; state.caddy.gpsPin = null; state.caddy.gpsFront = null; state.caddy.gpsBack = null;
+          flGoHole(-1);
           saveState(); renderCaddyTab(container);
         });
         const hudNext = container.querySelector('#hud-next-hole');
         if (hudNext) hudNext.addEventListener('click', () => {
-          state.caddy.holeIndex = (hIdx + 1) % holes.length;
-          state.caddy.gpsBall = null; state.caddy.gpsTarget = null; state.caddy.gpsPin = null; state.caddy.gpsFront = null; state.caddy.gpsBack = null;
+          flGoHole(1);
           saveState(); renderCaddyTab(container);
         });
         const trackShotBtn = container.querySelector('#caddy-track-shot-btn');
@@ -7505,10 +7640,9 @@
           });
         });
         container.querySelector('#reset-pins-btn')?.addEventListener('click', () => {
-          const d = getDefaultHolePins(course, hole.yards);
-          state.caddy.gpsBall = d.ball;
-          state.caddy.gpsTarget = d.target;
-          state.caddy.gpsPin = d.pin;
+          state.caddy.pinKey = null;
+          state.caddy.gpsBall = null;
+          state.caddy.followGps = true;
           saveState();
           renderCaddyTab(container);
         });
@@ -7521,6 +7655,7 @@
           navigator.geolocation.getCurrentPosition(
             (pos) => {
               state.caddy.gpsBall = { lat: pos.coords.latitude, lng: pos.coords.longitude, isLive: true };
+              state.caddy.followGps = true;
               saveState();
               renderCaddyTab(container);
               showToast('Ball pin updated to your live GPS!');
@@ -7749,15 +7884,17 @@
 
       // ================= PRO HOLE SHOT TRACKER HELPERS =================
       function getHoleMeta(course, holeNum) {
-        const idx = Math.max(0, Math.min(17, holeNum - 1));
-        const par = (course.holesPar && course.holesPar[idx]) || 4;
-        const yards = (course.holesYards && course.holesYards[idx]) || (par === 3 ? 165 : par === 5 ? 510 : 385);
+        const par = flPar(course, holeNum);
+        const teeName = state.activeRound && state.activeRound.courseId === course.id ? state.activeRound.tee : null;
+        const tee = teeName && Array.isArray(course.tees) ? course.tees.find(t => t.name === teeName) : null;
+        const list = (tee && tee.holesYards) || course.holesYards || [];
+        const yards = Number(list.length ? list[(holeNum - 1) % list.length] : 0) || (par === 3 ? 165 : par === 5 ? 510 : 385);
         return { num: holeNum, par, yards };
       }
 
       function ensureActiveHole(holeNum, course) {
         if (!state.activeRound || typeof state.activeRound !== 'object') {
-          state.activeRound = { courseId: course.id, tee: course.tees[0].name, date: new Date().toISOString().slice(0, 10), currentHole: holeNum, holes: {} };
+          state.activeRound = { courseId: course.id, tee: course.tees[0].name, date: flToday(), currentHole: holeNum, holes: {} };
         }
         if (!state.activeRound.holes) state.activeRound.holes = {};
         if (!state.activeRound.holes[holeNum]) {
@@ -7815,7 +7952,7 @@
         const roundRec = {
           id: 'r' + Date.now(),
           playerId: me.id,
-          date: ar.date || new Date().toISOString().slice(0, 10),
+          date: ar.date || flToday(),
           courseId: course.id,
           tee: ar.tee || (course.tees && course.tees[0] && course.tees[0].name) || 'Standard',
           frontNine: ar.frontNine || null,
@@ -8412,6 +8549,945 @@
           renderAll();
           showToast(`Saved ${saved.sum.loggedCount}-hole round to Scores & Trends and Leaderboard!`);
         });
+      }
+
+      // ================= GROUP PLAY ENGINE: STROKES, LIVE SCORES, GAMES =================
+      function flToday(d) {
+        const t = d || new Date();
+        return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+      }
+
+      function flIsNine(course) {
+        if (!course) return false;
+        return Number(course.holesCount) === 9 || (Array.isArray(course.holesPar) && course.holesPar.length === 9);
+      }
+
+      function flPar(course, hole) {
+        const arr = course && Array.isArray(course.holesPar) && course.holesPar.length ? course.holesPar : null;
+        return arr ? (Number(arr[(hole - 1) % arr.length]) || 4) : 4;
+      }
+
+      function flCoursePar(course) {
+        const nine = flIsNine(course);
+        let sum = 0;
+        for (let h = 1; h <= (nine ? 9 : 18); h++) sum += flPar(course, h);
+        const p = Number(course && course.par) || 0;
+        if (course && course.cardVerified) return sum;
+        if (!p || p > 80) return sum;
+        return nine && p > 45 ? Math.round(p / 2) : p;
+      }
+
+      // Stroke index list: 9 or 18 long, always a clean ranking
+      function flHoleRanks(course) {
+        const n = flIsNine(course) ? 9 : 18;
+        const raw = course && Array.isArray(course.holesHcp) ? course.holesHcp.slice(0, n).map(Number) : [];
+        const ok = raw.length === n && raw.every(v => v >= 1 && v <= 18) && new Set(raw).size === n;
+        if (!ok) return Array.from({ length: n }, (_, i) => i + 1);
+        const sorted = raw.slice().sort((a, b) => a - b);
+        return raw.map(v => sorted.indexOf(v) + 1);
+      }
+
+      // Strokes given on one hole. Negative handicaps (plus players) give strokes back on the easiest holes.
+      function flStrokesOnHole(course, hcp, hole) {
+        const ranks = flHoleRanks(course);
+        const n = ranks.length;
+        const rank = ranks[(hole - 1) % n];
+        const c = Math.round(Number(hcp) || 0);
+        if (c >= 0) return Math.floor(c / n) + (rank <= c % n ? 1 : 0);
+        const a = -c;
+        const back = Math.floor(a / n) + (rank > n - (a % n) ? 1 : 0);
+        return back ? -back : 0;
+      }
+
+      function flTeeRating(course, tee) {
+        const r = Number(tee && tee.rating) || flCoursePar(course);
+        return flIsNine(course) && r > 45 ? r / 2 : r;
+      }
+
+      function flIsCardEstimated(course) {
+        if (!course || course.cardVerified) return false;
+        if (course.estimatedTees || course.isLiveOsm || /^(custom|gcapi|osm)-/.test(String(course.id))) return true;
+        const hc = course.holesHcp;
+        return !Array.isArray(hc) || hc.every((v, i) => Number(v) === i + 1);
+      }
+
+      function flRoundHoles(r) {
+        if (!r || !r.holesData) return null;
+        const list = getHoleList(r.holesData).filter(h => h.logged !== false && Number(h.score) > 0);
+        return list.length ? list : null;
+      }
+      function flIsFullRound(r) {
+        const l = flRoundHoles(r);
+        return !l || l.length >= 18;
+      }
+
+      // One player's hole scores for a date: live round first, then a saved round from that date
+      function flScoresFor(pid, date) {
+        const day = date || flToday();
+        const pick = holes => getHoleList(holes)
+          .filter(h => h && h.logged && Number(h.score) > 0 && Number(h.hole) >= 1 && Number(h.hole) <= 18)
+          .sort((a, b) => Number(a.hole) - Number(b.hole));
+        if (pid === state.currentPlayerId && state.activeRound && state.activeRound.date === day) {
+          const holes = pick(state.activeRound.holes);
+          if (holes.length) return { holes, courseId: state.activeRound.courseId, tee: state.activeRound.tee, live: true };
+        }
+        const row = remoteLiveScores && remoteLiveScores[pid];
+        if (row && row.started && row.updated_at && flToday(new Date(row.updated_at)) === day) {
+          const holes = pick(row.holes);
+          if (holes.length) return { holes, courseId: row.course_id, tee: row.tee, live: true };
+        }
+        const saved = (state.rounds || []).filter(r => r.playerId === pid && r.date === day && r.holesData);
+        if (saved.length) {
+          const r = saved[saved.length - 1];
+          const holes = pick(r.holesData);
+          if (holes.length) return { holes, courseId: r.courseId, tee: r.tee, live: false };
+        }
+        return { holes: [], courseId: null, tee: null, live: false };
+      }
+
+      const FL_GAME_META = {
+        bestball: { icon: '🤝', name: 'Team Best Ball' },
+        stableford: { icon: '⭐', name: 'Stableford' },
+        wolf: { icon: '🐺', name: 'Wolf' }
+      };
+
+      function flGameHoles(g) {
+        const s = g.holes === 'back9' ? 10 : 1;
+        const e = g.holes === 'front9' ? 9 : 18;
+        return Array.from({ length: e - s + 1 }, (_, i) => s + i);
+      }
+
+      // Strokes each player gets, off the low man in the game
+      function flOffLow(players, hcps) {
+        const vals = players.map(id => Math.round(Number(hcps && hcps[id]) || 0));
+        const low = vals.length ? Math.min(...vals) : 0;
+        const out = {};
+        players.forEach((id, i) => { out[id] = vals[i] - low; });
+        return out;
+      }
+
+      function flStablefordPoints(net, par) {
+        return Math.max(0, Math.min(6, 2 + par - net));
+      }
+
+      // Pure calculation. getScore(pid, hole) returns a gross score or null.
+      function flComputeGame(g, course, getScore) {
+        const holes = flGameHoles(g);
+        const players = g.players || [];
+        const strokes = g.basis === 'gross' ? Object.fromEntries(players.map(id => [id, 0])) : flOffLow(players, g.hcps);
+        const net = (id, h) => {
+          const s = getScore(id, h);
+          return s ? s - flStrokesOnHole(course, strokes[id], h) : null;
+        };
+        const stake = Math.max(0, Number(g.stake) || 0);
+        const doneHoles = holes.filter(h => players.length && players.every(id => getScore(id, h)));
+        const complete = doneHoles.length === holes.length;
+        const settled = doneHoles.length > 0 && (complete || !!g.closed);
+        const byPlayer = {};
+        players.forEach(id => { byPlayer[id] = { net: 0 }; });
+        const res = { holes, strokes, doneHoles, complete, settled, byPlayer, rows: [], stake, detail: {} };
+
+        const splitPot = (winnerIds) => {
+          if (!settled || !stake || !winnerIds.length || winnerIds.length === players.length) return;
+          const pot = stake * players.length;
+          players.forEach(id => { byPlayer[id].net = winnerIds.includes(id) ? +(pot / winnerIds.length - stake).toFixed(2) : -stake; });
+        };
+
+        if (g.type === 'bestball') {
+          const teams = {};
+          players.forEach(id => { const t = (g.teams && g.teams[id]) || 'A'; (teams[t] = teams[t] || []).push(id); });
+          const names = Object.keys(teams).sort();
+          const teamScore = (t, h) => {
+            const v = teams[t].map(id => net(id, h));
+            if (v.some(x => x === null)) return null;
+            const n = Math.min(Number(g.balls) || 1, v.length);
+            return v.sort((a, b) => a - b).slice(0, n).reduce((s, x) => s + x, 0);
+          };
+          const parFor = (t, h) => flPar(course, h) * Math.min(Number(g.balls) || 1, teams[t].length);
+          const common = holes.filter(h => names.every(t => teamScore(t, h) !== null));
+          if (g.format === 'match' && names.length === 2) {
+            let up = 0;
+            let played = 0;
+            let closedAt = null;
+            common.forEach(h => {
+              if (closedAt) return;
+              const a = teamScore(names[0], h), b = teamScore(names[1], h);
+              res.detail[h] = a < b ? names[0] : b < a ? names[1] : '–';
+              if (a < b) up++; else if (b < a) up--;
+              played++;
+              if (Math.abs(up) > holes.length - played) closedAt = { up: Math.abs(up), left: holes.length - played };
+            });
+            const label = v => v === 0 ? 'All square' : (v > 0 ? `${v} up` : `${-v} down`);
+            const fin = closedAt ? (closedAt.left ? `${closedAt.up}&${closedAt.left}` : `${closedAt.up} up`) : null;
+            res.rows = names.map((t, i) => {
+              const mine = i === 0 ? up : -up;
+              return { key: t, ids: teams[t], value: mine, text: closedAt ? (mine > 0 ? `Won ${fin}` : `Lost ${fin}`) : label(mine), thru: played };
+            }).sort((a, b) => b.value - a.value);
+            if (closedAt) { res.settled = true; }
+          } else {
+            res.rows = names.map(t => {
+              const mine = holes.filter(h => teamScore(t, h) !== null);
+              const tp = mine.reduce((s, h) => s + teamScore(t, h) - parFor(t, h), 0);
+              const cmp = common.reduce((s, h) => s + teamScore(t, h) - parFor(t, h), 0);
+              mine.forEach(h => { (res.detail[h] = res.detail[h] || {})[t] = teamScore(t, h); });
+              return { key: t, ids: teams[t], value: settled ? cmp : tp, text: (v => v === 0 ? 'E' : v > 0 ? `+${v}` : `${v}`)(settled ? cmp : tp), thru: settled ? common.length : mine.length };
+            }).sort((a, b) => (b.thru > 0) - (a.thru > 0) || a.value - b.value);
+          }
+          const isSettled = res.settled;
+          if (isSettled && names.length > 1) {
+            const best = res.rows[0].value;
+            const win = res.rows.filter(r => r.value === best);
+            if (win.length < res.rows.length) {
+              res.winners = win.flatMap(r => r.ids);
+              if (stake) {
+                const pot = stake * players.length;
+                players.forEach(id => { byPlayer[id].net = res.winners.includes(id) ? +(pot / res.winners.length - stake).toFixed(2) : -stake; });
+              }
+            }
+          }
+        } else if (g.type === 'stableford') {
+          res.rows = players.map(id => {
+            const mine = (settled ? doneHoles : holes.filter(h => getScore(id, h)));
+            let pts = 0;
+            mine.forEach(h => {
+              const p = flStablefordPoints(net(id, h), flPar(course, h));
+              pts += p;
+              (res.detail[h] = res.detail[h] || {})[id] = p;
+            });
+            return { key: id, ids: [id], value: pts, text: `${pts} pts`, thru: mine.length };
+          }).sort((a, b) => b.value - a.value);
+          if (settled) {
+            res.winners = res.rows.filter(r => r.value === res.rows[0].value).map(r => r.key);
+            splitPot(res.winners);
+          }
+        } else if (g.type === 'wolf') {
+          const pts = {};
+          players.forEach(id => { pts[id] = 0; });
+          let through16 = true;
+          holes.forEach((h, i) => {
+            const pick = g.picks && g.picks[h];
+            let wolf = players[i % players.length];
+            // Last two holes: the player in last place is the wolf
+            if (i >= holes.length - 2 && through16) {
+              const low = Math.min(...players.map(id => pts[id]));
+              wolf = players.find(id => pts[id] === low);
+            }
+            if (pick && players.includes(pick.wolf)) wolf = pick.wolf;
+            const d = { wolf, pick: pick ? pick.partner : null, points: null, result: null };
+            res.detail[h] = d;
+            const all = players.map(id => net(id, h));
+            if (!pick || !pick.partner || all.some(v => v === null)) { through16 = false; return; }
+            const side = pick.partner === 'lone' ? [wolf] : [wolf, pick.partner];
+            const others = players.filter(id => !side.includes(id));
+            const a = Math.min(...side.map(id => net(id, h)));
+            const b = Math.min(...others.map(id => net(id, h)));
+            d.points = {};
+            if (a < b) { const v = side.length === 1 ? 4 : 2; side.forEach(id => { pts[id] += v; d.points[id] = v; }); d.result = 'wolf'; }
+            else if (b < a) { const v = side.length === 1 ? 1 : 3; others.forEach(id => { pts[id] += v; d.points[id] = v; }); d.result = 'field'; }
+            else d.result = 'tie';
+          });
+          const scored = holes.filter(h => res.detail[h].result);
+          res.doneHoles = scored;
+          res.complete = scored.length === holes.length;
+          res.settled = scored.length > 0 && (res.complete || !!g.closed);
+          res.rows = players.map(id => ({ key: id, ids: [id], value: pts[id], text: `${pts[id]} pts`, thru: scored.length })).sort((a, b) => b.value - a.value);
+          if (res.settled) {
+            const total = players.reduce((s, id) => s + pts[id], 0);
+            players.forEach(id => { byPlayer[id].net = +(stake * (players.length * pts[id] - total)).toFixed(2); });
+          }
+        }
+        return res;
+      }
+
+      function flGameScoreGetter(g) {
+        const cache = {};
+        (g.players || []).forEach(id => {
+          const m = {};
+          const src = flScoresFor(id, g.date);
+          if (!src.courseId || src.courseId === g.courseId) src.holes.forEach(h => { m[Number(h.hole)] = Number(h.score); });
+          cache[id] = m;
+        });
+        const manual = g.scores || {};
+        const fn = (id, h) => (cache[id] && cache[id][h]) || Number(manual[id] && manual[id][h]) || null;
+        fn.isLive = (id, h) => !!(cache[id] && cache[id][h]);
+        return fn;
+      }
+
+      function flGameResult(g) {
+        if (g.closed && g.frozen) {
+          return flComputeGame(g, g.frozen.course, (id, h) => Number(g.frozen.scores[id] && g.frozen.scores[id][h]) || null);
+        }
+        return flComputeGame(g, getCourse(g.courseId), flGameScoreGetter(g));
+      }
+
+      // ================= GREEN GEOMETRY (FRONT / MIDDLE / BACK) =================
+      function flGreen(course, hole) {
+        const g = course && course.holesGps && course.holesGps[hole];
+        return g && g.pin && isFinite(g.pin.lat) && isFinite(g.pin.lng) ? g : null;
+      }
+
+      function flDistYds(a, b) {
+        const R = 6371000, r = Math.PI / 180;
+        const s1 = Math.sin((b.lat - a.lat) * r / 2), s2 = Math.sin((b.lng - a.lng) * r / 2);
+        const h = s1 * s1 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * s2 * s2;
+        return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)) * 1.0936133;
+      }
+
+      // Front and back edges are measured along the player's own line to the middle of the green
+      function flGreenYards(pos, g) {
+        if (!pos || !g) return null;
+        const center = flDistYds(pos, g.pin);
+        const out = { center: Math.round(center), front: null, back: null, est: true };
+        if (g.poly && g.poly.length >= 3) {
+          const kx = 111195 * Math.cos(g.pin.lat * Math.PI / 180) * 1.0936133, ky = 111195 * 1.0936133;
+          const P = g.poly.map(p => [(p[1] - g.pin.lng) * kx, (p[0] - g.pin.lat) * ky]);
+          const o = [(pos.lng - g.pin.lng) * kx, (pos.lat - g.pin.lat) * ky];
+          const L = Math.hypot(o[0], o[1]);
+          if (L < 1) return { center: 0, front: 0, back: 0, est: false, onGreen: true };
+          const u = [-o[0] / L, -o[1] / L];
+          const hits = [];
+          for (let i = 0; i < P.length; i++) {
+            const a = P[i], b = P[(i + 1) % P.length];
+            const ex = b[0] - a[0], ey = b[1] - a[1];
+            const den = u[0] * ey - u[1] * ex;
+            if (Math.abs(den) < 1e-9) continue;
+            const wx = a[0] - o[0], wy = a[1] - o[1];
+            const t = (wx * ey - wy * ex) / den;
+            const s = (wx * u[1] - wy * u[0]) / den;
+            if (s >= -1e-9 && s <= 1 + 1e-9) hits.push(t);
+          }
+          if (hits.length >= 2) {
+            const lo = Math.min(...hits), hi = Math.max(...hits);
+            out.front = Math.max(0, Math.round(lo));
+            out.back = Math.max(0, Math.round(hi));
+            out.onGreen = lo <= 0 && hi >= 0;
+            out.est = false;
+            return out;
+          }
+        }
+        out.front = g.front ? Math.round(flDistYds(pos, g.front)) : Math.max(0, out.center - 14);
+        out.back = g.back ? Math.round(flDistYds(pos, g.back)) : out.center + 14;
+        out.est = !(g.front && g.back);
+        return out;
+      }
+
+      function flPolyCenter(pts) {
+        let a = 0, x = 0, y = 0;
+        const [oy, ox] = pts[0];
+        for (let i = 0; i < pts.length; i++) {
+          const p = [pts[i][1] - ox, pts[i][0] - oy], q0 = pts[(i + 1) % pts.length], q = [q0[1] - ox, q0[0] - oy];
+          const c = p[0] * q[1] - q[0] * p[1];
+          a += c; x += (p[0] + q[0]) * c; y += (p[1] + q[1]) * c;
+        }
+        if (Math.abs(a) < 1e-16) return { lat: pts.reduce((s, p) => s + p[0], 0) / pts.length, lng: pts.reduce((s, p) => s + p[1], 0) / pts.length };
+        return { lat: oy + y / (3 * a), lng: ox + x / (3 * a) };
+      }
+
+      function flInPoly(pt, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const [yi, xi] = poly[i], [yj, xj] = poly[j];
+          if ((yi > pt.lat) !== (yj > pt.lat) && pt.lng < (xj - xi) * (pt.lat - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+      }
+
+      // Turn OpenStreetMap elements into { holesGps, pars, hcps, ambiguous }
+      function flParseOsmGolf(els, course) {
+        const toPts = e => (e.geometry || []).filter(Boolean).map(p => [p.lat, p.lon]);
+        const key = normalizeCourseKey(course.name);
+        const words = key.split(' ').filter(w => w.length > 2);
+        const matchScore = nm => { const k = normalizeCourseKey(nm); return words.filter(w => k.includes(w)).length / (words.length || 1); };
+        let holes = els.filter(e => e.tags && e.tags.golf === 'hole' && (e.geometry || []).length >= 2);
+        let greens = els.filter(e => e.tags && e.tags.golf === 'green' && (e.geometry || []).length >= 4).map(e => {
+          let poly = toPts(e);
+          const f = poly[0], l = poly[poly.length - 1];
+          if (f[0] === l[0] && f[1] === l[1]) poly = poly.slice(0, -1);
+          return { poly, c: flPolyCenter(poly), ref: e.tags.ref };
+        });
+        const sites = els.filter(e => e.tags && e.tags.leisure === 'golf_course' && e.type === 'way' && (e.geometry || []).length >= 4)
+          .map(e => ({ poly: toPts(e), score: matchScore(e.tags.name || '') })).filter(s => s.score >= 0.5).sort((a, b) => b.score - a.score);
+        if (sites.length) {
+          const inSite = holes.filter(e => { const m = e.geometry[Math.floor(e.geometry.length / 2)]; return flInPoly({ lat: m.lat, lng: m.lon }, sites[0].poly); });
+          if (inSite.length >= 6) holes = inSite;
+        }
+        const byRef = {};
+        holes.forEach(e => {
+          const n = parseInt(e.tags.ref, 10);
+          if (n >= 1 && n <= 18) (byRef[n] = byRef[n] || []).push(e);
+        });
+        const out = { holesGps: {}, pars: {}, hcps: {}, ambiguous: [] };
+        Object.keys(byRef).forEach(k => {
+          let list = byRef[k];
+          if (list.length > 1) {
+            const named = list.map(e => ({ e, s: matchScore([e.tags.name, e.tags['golf:course:name'], e.tags['golf:course']].filter(Boolean).join(' ')) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
+            if (named.length && (named.length === 1 || named[0].s > named[1].s)) list = [named[0].e];
+            else { out.ambiguous.push(Number(k)); return; }
+          }
+          const e = list[0], pts = toPts(e);
+          const near = p => greens.map(g => ({ g, d: flInPoly({ lat: p[0], lng: p[1] }, g.poly) ? 0 : flDistYds({ lat: p[0], lng: p[1] }, g.c) })).sort((a, b) => a.d - b.d)[0];
+          let tee = pts[0], end = pts[pts.length - 1];
+          let hit = near(end);
+          if (!hit || hit.d > 45) {
+            const rev = near(tee);
+            if (rev && rev.d <= 25) { hit = rev; const t = tee; tee = end; end = t; }
+            else hit = null;
+          }
+          const rnd = v => Math.round(v * 1e6) / 1e6;
+          const rec = { src: 'osm', tee: { lat: rnd(tee[0]), lng: rnd(tee[1]) } };
+          if (hit) {
+            let poly = hit.g.poly;
+            if (poly.length > 24) { const st = poly.length / 24; poly = Array.from({ length: 24 }, (_, i) => poly[Math.floor(i * st)]); }
+            rec.pin = { lat: rnd(hit.g.c.lat), lng: rnd(hit.g.c.lng) };
+            rec.poly = poly.map(p => [rnd(p[0]), rnd(p[1])]);
+          } else {
+            rec.pin = { lat: rnd(end[0]), lng: rnd(end[1]) };
+          }
+          out.holesGps[k] = rec;
+          const par = parseInt(e.tags.par, 10), hc = parseInt(e.tags.handicap, 10);
+          if (par >= 3 && par <= 6) out.pars[k] = par;
+          if (hc >= 1 && hc <= 18) out.hcps[k] = hc;
+        });
+        return out;
+      }
+
+      async function flFetchGreens(course) {
+        const at = `(around:2200,${Number(course.lat)},${Number(course.lng)})`;
+        const q = `[out:json][timeout:25];(way["golf"="hole"]${at};way["golf"="green"]${at};way["leisure"="golf_course"]${at};);out tags geom;`;
+        let lastErr = null;
+        for (const url of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+          try {
+            const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: 'data=' + encodeURIComponent(q) });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            return flParseOsmGolf(data.elements || [], course);
+          } catch (err) { lastErr = err; }
+        }
+        throw lastErr || new Error('Map lookup failed');
+      }
+
+      // Hand-marked greens are kept; map data fills in everything else
+      function flApplyGreens(course, found) {
+        if (!course.holesGps || typeof course.holesGps !== 'object' || Array.isArray(course.holesGps)) course.holesGps = {};
+        let n = 0;
+        Object.keys(found.holesGps).forEach(k => {
+          const cur = course.holesGps[k];
+          if (cur && cur.src === 'manual') return;
+          course.holesGps[k] = found.holesGps[k];
+          n++;
+        });
+        const count = flIsNine(course) ? 9 : 18;
+        const hs = Array.from({ length: count }, (_, i) => i + 1);
+        if (flIsCardEstimated(course) && hs.every(h => found.pars[h]) && hs.every(h => found.hcps[h]) && new Set(hs.map(h => found.hcps[h])).size === count) {
+          course.holesPar = hs.map(h => found.pars[h]);
+          course.holesHcp = hs.map(h => found.hcps[h]);
+          course.par = course.holesPar.reduce((a, b) => a + b, 0);
+          course.cardVerified = 'osm';
+        }
+        course.greensCheckedAt = new Date().toISOString();
+        return n;
+      }
+
+      // ================= GOLFCOURSEAPI IMPORT =================
+      function flMapApiCourse(c) {
+        const teesOf = (list, suffix) => (Array.isArray(list) ? list : []).map(t => {
+          const holes = Array.isArray(t.holes) ? t.holes : [];
+          return {
+            holes,
+            tee: {
+              name: String(t.tee_name || 'Standard') + suffix,
+              yards: Number(t.total_yards) || 0,
+              rating: Number(t.course_rating) || 0,
+              slope: Number(t.slope_rating) || 113,
+              ...(holes.length && holes.every(h => Number(h.yardage) > 0) ? { holesYards: holes.map(h => Number(h.yardage)) } : {})
+            }
+          };
+        }).filter(t => t.tee.rating > 0);
+        const men = teesOf(c.tees && c.tees.male, ''), women = teesOf(c.tees && c.tees.female, ' (W)');
+        const all = men.concat(women);
+        const good = all.find(t => (t.holes.length === 18 || t.holes.length === 9) && t.holes.every(h => Number(h.par) >= 3 && Number(h.par) <= 6));
+        const hc = good ? good.holes.map(h => Number(h.handicap)) : [];
+        const hcOk = good && hc.every(v => v >= 1 && v <= 18) && new Set(hc).size === hc.length;
+        return {
+          tees: all.map(t => t.tee),
+          holesPar: good ? good.holes.map(h => Number(h.par)) : null,
+          holesHcp: hcOk ? hc : null,
+          holesYards: good && good.tee.holesYards ? good.tee.holesYards : null
+        };
+      }
+
+      // ================= THREE-WAY MERGE (keeps everyone's changes) =================
+      function flSame(a, b) {
+        if (a === b) return true;
+        if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+        if (Array.isArray(a) !== Array.isArray(b)) return false;
+        const ka = Object.keys(a).filter(k => a[k] !== undefined), kb = Object.keys(b).filter(k => b[k] !== undefined);
+        return ka.length === kb.length && ka.every(k => flSame(a[k], b[k]));
+      }
+      function flMerge3(base, local, remote) {
+        if (flSame(local, remote)) return local;
+        if (flSame(base, local)) return remote;
+        if (flSame(base, remote)) return local;
+        const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
+        const idList = a => Array.isArray(a) && a.every(x => isObj(x) && x.id != null);
+        if (idList(local) && idList(remote)) {
+          const m = a => new Map((idList(a) ? a : []).map(x => [String(x.id), x]));
+          const B = m(base), L = m(local), R = m(remote);
+          const out = [];
+          const put = (id) => {
+            const l = L.get(id), r = R.get(id), b = B.get(id);
+            if (l && r) out.push(flMerge3(b, l, r));
+            else if (l && (!b || !flSame(b, l))) out.push(l);
+            else if (r && (!b || !flSame(b, r))) out.push(r);
+          };
+          remote.forEach(x => put(String(x.id)));
+          local.forEach(x => { if (!R.has(String(x.id))) put(String(x.id)); });
+          return out;
+        }
+        if (isObj(local) && isObj(remote) && !('pin' in local) && !('pin' in remote)) {
+          const b = isObj(base) ? base : {};
+          const out = {};
+          new Set([...Object.keys(remote), ...Object.keys(local)]).forEach(k => {
+            const v = flMerge3(b[k], local[k], remote[k]);
+            if (v !== undefined) out[k] = v;
+          });
+          return out;
+        }
+        return local;
+      }
+
+      // ================= GROUP GAMES UI (BEST BALL, STABLEFORD, WOLF) =================
+      function flGames() {
+        if (!Array.isArray(state.groupGames)) state.groupGames = [];
+        return state.groupGames;
+      }
+      const flMoney = v => (v > 0 ? '+$' : v < 0 ? '-$' : '$') + Math.abs(Number(v) || 0).toFixed(2).replace(/\.00$/, '');
+      const flNick = id => { const p = state.players.find(x => x.id === id); return p ? (getPlayerNick(p) || String(p.name).split(' ')[0]) : 'Former player'; };
+
+      function flTodayGamesNet(ids) {
+        const out = Object.fromEntries(ids.map(id => [id, 0]));
+        flGames().filter(g => g.date === flToday()).forEach(g => {
+          const r = flGameResult(g);
+          Object.keys(r.byPlayer).forEach(id => { if (out[id] != null) out[id] += r.byPlayer[id].net; });
+        });
+        return out;
+      }
+
+      function flGameCardHtml(g, canManage) {
+        const meta = FL_GAME_META[g.type] || FL_GAME_META.bestball;
+        const r = flGameResult(g);
+        const course = getCourse(g.courseId);
+        const mine = canManage || (g.players || []).includes(state.currentPlayerId) || g.createdBy === state.currentPlayerId;
+        const holesTxt = g.holes === 'front9' ? 'Front 9' : g.holes === 'back9' ? 'Back 9' : '18 holes';
+        const fmt = g.type === 'bestball' ? `${g.balls || 1} best ball${Number(g.balls) > 1 ? 's' : ''} · ${g.format === 'match' ? 'Match play' : 'Stroke play'}` : g.type === 'wolf' ? 'Points per hole' : 'Most points wins';
+        const stakeTxt = r.stake ? (g.type === 'wolf' ? `$${r.stake}/point` : `$${r.stake} buy-in`) : 'No money';
+        const status = r.settled ? 'Final' : (r.doneHoles.length || r.rows.some(x => x.thru)) ? 'Live' : 'Not started';
+        const transfers = r.settled && r.stake ? computeSixesSettlements(g.players, r.byPlayer) : [];
+        const getter = g.closed && g.frozen ? null : flGameScoreGetter(g);
+        const strokesTxt = g.basis === 'gross' ? 'Gross, no strokes' : 'Strokes: ' + g.players.map(id => `${escapeHtml(flNick(id))} ${r.strokes[id]}`).join(' · ');
+        let wolfHtml = '';
+        if (g.type === 'wolf' && !g.closed) {
+          const next = r.holes.find(h => !r.detail[h].result) || r.holes[r.holes.length - 1];
+          const cur = Number((window._flWolfHole || {})[g.id]) || next;
+          const d = r.detail[cur] || r.detail[next];
+          const resTxt = d.result === 'tie' ? 'Tied, no points' : d.points ? Object.keys(d.points).map(id => `${escapeHtml(flNick(id))} +${d.points[id]}`).join(', ') : '';
+          wolfHtml = `
+            <div class="rounded-xl bg-fairway-50 border border-fairway-200 p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" data-flg-wolfnav="${g.id}:${Math.max(r.holes[0], cur - 1)}" class="touch-target px-3 rounded-lg border border-cream-300 bg-white font-bold" aria-label="Previous hole">‹</button>
+                <div class="text-center text-xs"><div class="font-bold text-fairway-900">Hole ${cur} · ${escapeHtml(flNick(d.wolf))} is the wolf</div><div class="text-stone-500">${resTxt || (d.pick ? 'Waiting for scores' : 'Pick a partner, or go alone')}</div></div>
+                <button type="button" data-flg-wolfnav="${g.id}:${Math.min(r.holes[r.holes.length - 1], cur + 1)}" class="touch-target px-3 rounded-lg border border-cream-300 bg-white font-bold" aria-label="Next hole">›</button>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${g.players.filter(id => id !== d.wolf).map(id => [id, flNick(id)]).concat([['lone', 'Lone wolf']]).map(([v, l]) => `<button type="button" ${mine ? '' : 'disabled'} data-flg-wolfpick="${g.id}|${cur}|${d.wolf}|${v}" class="touch-target px-2 py-2 rounded-lg border text-xs font-bold ${d.pick === v ? 'bg-fairway-800 text-white border-fairway-900' : 'bg-white text-fairway-900 border-cream-300'}">${escapeHtml(l)}</button>`).join('')}
+              </div>
+            </div>`;
+        }
+        return `
+          <div class="card-club rounded-2xl p-4 space-y-3" data-flg-card="${g.id}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-serif text-base font-bold text-fairway-900">${meta.icon} ${meta.name}</div>
+                <div class="text-[11px] text-stone-500">${escapeHtml(course ? course.name : '')} · ${holesTxt} · ${fmt} · ${stakeTxt}</div>
+              </div>
+              <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${status === 'Final' ? 'bg-gold-400 text-fairway-900' : status === 'Live' ? 'bg-emerald-100 text-emerald-800' : 'bg-cream-100 text-stone-500'}">${status}</span>
+            </div>
+            <div class="divide-y divide-cream-200 rounded-xl border border-cream-200 overflow-hidden">
+              ${r.rows.map((row, i) => {
+                const win = r.winners && row.ids.some(id => r.winners.includes(id));
+                const money = r.settled && r.stake ? row.ids.reduce((s, id) => s + r.byPlayer[id].net, 0) / row.ids.length : null;
+                return `<div class="flex items-center justify-between gap-2 px-3 py-2 text-xs ${win ? 'bg-gold-50 bg-gold-100/50' : 'bg-white'}">
+                  <div class="min-w-0"><div class="font-bold text-fairway-900">${win ? '🏆 ' : ''}${row.ids.map(id => escapeHtml(flNick(id))).join(' + ')}</div>
+                  <div class="text-[10px] text-stone-500">${g.type === 'bestball' ? `Team ${escapeHtml(row.key)} · ` : ''}Thru ${row.thru}</div></div>
+                  <div class="text-right shrink-0"><div class="text-sm font-extrabold tabular-nums text-fairway-900">${row.text}</div>${money !== null ? `<div class="text-[11px] font-bold tabular-nums ${money > 0 ? 'text-emerald-700' : money < 0 ? 'text-red-700' : 'text-stone-500'}">${flMoney(money)}${row.ids.length > 1 ? ' each' : ''}</div>` : ''}</div>
+                </div>`;
+              }).join('')}
+            </div>
+            ${wolfHtml}
+            <div class="text-[11px] text-stone-600">${strokesTxt}</div>
+            ${g.basis !== 'gross' && flIsCardEstimated(course) ? `<div class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900"><strong>Check the scorecard.</strong> This course's pars and hole handicaps are estimates, so strokes may land on the wrong holes. <button type="button" data-flg-card-setup="${escapeHtml(g.courseId)}" class="underline font-bold">Fix it</button></div>` : ''}
+            ${transfers.length ? `<div class="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs space-y-1">${transfers.map(t => `<div class="flex justify-between gap-2"><span><strong>${escapeHtml(flNick(t.fromId))}</strong> owes <strong>${escapeHtml(flNick(t.toId))}</strong></span><strong class="tabular-nums">$${t.amount.toFixed(2)}</strong></div>`).join('')}</div>` : ''}
+            ${mine ? `<div class="flex flex-wrap gap-2">
+              ${g.closed ? `<button type="button" data-flg-reopen="${g.id}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-stone-700">Reopen</button>` : `
+                <button type="button" data-flg-scores="${g.id}" class="touch-target px-3 py-2 rounded-xl border border-fairway-300 bg-white text-xs font-bold text-fairway-800">Enter scores</button>
+                <button type="button" data-flg-finish="${g.id}" class="touch-target px-3 py-2 rounded-xl bg-gold-400 text-xs font-bold text-fairway-900">Finish game</button>`}
+              <button type="button" data-flg-delete="${g.id}" class="touch-target px-3 py-2 rounded-xl text-xs font-semibold text-red-700">Delete</button>
+            </div>` : ''}
+          </div>`;
+      }
+
+      function renderGroupGamesHtml(canManage) {
+        const games = flGames().slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        const today = games.filter(g => g.date === flToday() || (!g.closed && g.date > flToday()));
+        const past = games.filter(g => !today.includes(g)).slice(0, 12);
+        return `
+          <section class="space-y-3" id="fl-group-games">
+            <div class="card-club rounded-2xl p-4 space-y-3">
+              <div>
+                <h2 class="font-serif text-xl font-bold text-fairway-900">Group Games</h2>
+                <p class="text-xs text-stone-500">Scores fill in from everyone's phones and watches. Strokes come off the low man.</p>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                ${Object.keys(FL_GAME_META).map(k => `<button type="button" data-flg-new="${k}" class="touch-target px-2 py-2.5 rounded-xl bg-fairway-700 text-white text-xs font-bold">${FL_GAME_META[k].icon}<br>${FL_GAME_META[k].name}</button>`).join('')}
+              </div>
+              <button type="button" id="flg-board" class="touch-target w-full px-3 py-2 rounded-xl border border-fairway-300 bg-white text-fairway-800 text-xs font-bold">Live leaderboard</button>
+            </div>
+            ${today.map(g => flGameCardHtml(g, canManage)).join('')}
+            ${past.length ? `<details class="card-club rounded-2xl p-3.5"><summary class="text-xs font-extrabold text-fairway-900">Past games (${past.length})</summary><div class="mt-3 space-y-3">${past.map(g => `<div><div class="text-[11px] font-bold text-stone-500 mb-1">${escapeHtml(formatDateShort(g.date))}</div>${flGameCardHtml(g, canManage)}</div>`).join('')}</div></details>` : ''}
+          </section>`;
+      }
+
+      function flUpdateGame(id, fn) {
+        const g = flGames().find(x => x.id === id);
+        if (!g) return;
+        fn(g);
+        saveState();
+        renderAll();
+      }
+
+      function flFinishGame(g) {
+        const course = getCourse(g.courseId);
+        const get = flGameScoreGetter(g);
+        const scores = {};
+        g.players.forEach(id => {
+          scores[id] = {};
+          flGameHoles(g).forEach(h => { const s = get(id, h); if (s) scores[id][h] = s; });
+        });
+        g.frozen = { scores, course: { id: course.id, par: course.par, holesPar: course.holesPar, holesHcp: course.holesHcp, holesCount: course.holesCount, cardVerified: course.cardVerified } };
+        g.closed = true;
+      }
+
+      function bindGroupGames(container) {
+        const on = (sel, fn) => container.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => fn(b)));
+        on('#flg-board', () => { state.activeTab = 'leaderboard'; saveState(); renderAll(); window.scrollTo(0, 0); });
+        on('[data-flg-new]', b => openNewGameModal(b.dataset.flgNew));
+        on('[data-flg-scores]', b => openGameScoresModal(b.dataset.flgScores));
+        on('[data-flg-card-setup]', b => openCourseSetupModal(b.dataset.flgCardSetup));
+        on('[data-flg-reopen]', b => flUpdateGame(b.dataset.flgReopen, g => {
+          // Keep the recorded scores so reopening an old game never loses them
+          if (g.frozen) g.scores = flMerge3({}, g.scores || {}, g.frozen.scores);
+          g.closed = false; delete g.frozen;
+        }));
+        on('[data-flg-wolfnav]', b => { const [id, h] = b.dataset.flgWolfnav.split(':'); (window._flWolfHole = window._flWolfHole || {})[id] = Number(h); renderAll(); });
+        on('[data-flg-wolfpick]', b => {
+          const [id, h, wolf, partner] = b.dataset.flgWolfpick.split('|');
+          (window._flWolfHole = window._flWolfHole || {})[id] = Number(h);
+          flUpdateGame(id, g => { g.picks = g.picks || {}; if (g.picks[h] && g.picks[h].partner === partner) delete g.picks[h]; else g.picks[h] = { wolf, partner }; });
+        });
+        on('[data-flg-finish]', b => {
+          const g = flGames().find(x => x.id === b.dataset.flgFinish);
+          if (!g) return;
+          const r = flGameResult(g);
+          const left = r.holes.length - r.doneHoles.length;
+          openModal('Finish game?', `
+            <p class="text-sm text-stone-700 mb-4">${r.doneHoles.length === 0 ? 'No hole has every score yet, so there will be no winner.' : left ? `Only ${r.doneHoles.length} of ${r.holes.length} holes are complete. Results will use just those holes.` : 'All holes are in. This locks the result.'}</p>
+            <div class="flex justify-end gap-2"><button type="button" id="flg-no" class="touch-target px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold">Keep playing</button><button type="button" id="flg-yes" class="touch-target px-4 py-2 rounded-xl bg-gold-400 text-fairway-900 text-xs font-bold">Finish game</button></div>`, body => {
+            body.querySelector('#flg-no').addEventListener('click', closeModal);
+            body.querySelector('#flg-yes').addEventListener('click', () => { closeModal(); flUpdateGame(g.id, flFinishGame); });
+          });
+        });
+        on('[data-flg-delete]', b => openModal('Delete game?', `
+          <p class="text-sm text-stone-700 mb-4">This removes the game and its result for everyone. Players keep their own scores.</p>
+          <div class="flex justify-end gap-2"><button type="button" id="flg-no" class="touch-target px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold">Cancel</button><button type="button" id="flg-yes" class="touch-target px-4 py-2 rounded-xl bg-red-700 text-white text-xs font-bold">Delete</button></div>`, body => {
+          body.querySelector('#flg-no').addEventListener('click', closeModal);
+          body.querySelector('#flg-yes').addEventListener('click', () => {
+            state.groupGames = flGames().filter(g => g.id !== b.dataset.flgDelete);
+            closeModal(); saveState(); renderAll();
+          });
+        }));
+      }
+
+      function openNewGameModal(type) {
+        const meta = FL_GAME_META[type];
+        const ar = state.activeRound || {};
+        const outing = getSelectedOuting();
+        const startCourse = (ar.started && ar.courseId) || (outing && outing.courseId) || state.caddy.courseId;
+        const seq = type === 'wolf' ? ['1', '2', '3', '4'] : ['A', 'B', 'C', 'D', 'E', 'F'];
+        const inputCls = 'w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm';
+        openModal(`${meta.icon} New ${meta.name} game`, `
+          <form id="flg-form" class="space-y-3">
+            <p class="text-xs text-stone-600">${type === 'bestball' ? 'Each team counts its lowest score or scores on every hole.' : type === 'stableford' ? 'Points per hole after strokes: bogey 1, par 2, birdie 3, eagle 4.' : 'Exactly 4 players. The wolf rotates each hole, and last place is the wolf on the final two. Wolf and partner win: 2 points each. Other side wins: 3 each. Lone wolf wins: 4. Lone wolf loses: 1 to each opponent.'}</p>
+            <label class="block text-xs font-semibold text-stone-600">Course<select name="course" class="${inputCls} mt-1">${state.courses.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${escapeHtml(c.id)}" ${c.id === startCourse ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</select></label>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="block text-xs font-semibold text-stone-600">Tees<select name="tee" class="${inputCls} mt-1"></select></label>
+              <label class="block text-xs font-semibold text-stone-600">Holes<select name="holes" class="${inputCls} mt-1"><option value="18">18 holes</option><option value="front9">Front 9</option><option value="back9">Back 9</option></select></label>
+              <label class="block text-xs font-semibold text-stone-600">Scoring<select name="basis" class="${inputCls} mt-1"><option value="net">Net, off low man</option><option value="gross">Gross</option></select></label>
+              <label class="block text-xs font-semibold text-stone-600">${type === 'wolf' ? '$ per point' : '$ buy-in each'}<input name="stake" type="number" inputmode="decimal" min="0" step="0.25" value="0" class="${inputCls} mt-1"></label>
+              ${type === 'bestball' ? `
+                <label class="block text-xs font-semibold text-stone-600">Balls that count<select name="balls" class="${inputCls} mt-1"><option value="1">Best 1</option><option value="2">Best 2</option></select></label>
+                <label class="block text-xs font-semibold text-stone-600">Format<select name="format" class="${inputCls} mt-1"><option value="stroke">Stroke play</option><option value="match">Match play (2 teams)</option></select></label>` : ''}
+            </div>
+            <div>
+              <div class="flex justify-between text-xs font-semibold text-stone-600 mb-1"><span>Players${type === 'bestball' ? ' and teams' : type === 'wolf' ? ' and tee order' : ''}</span><span>Course handicap</span></div>
+              <div class="space-y-1.5">${state.players.map((p) => `
+                <div class="flex items-center gap-2 rounded-lg border border-cream-200 bg-white px-2 py-1.5">
+                  <label class="flex items-center gap-2 flex-1 min-w-0 touch-target text-sm"><input type="checkbox" data-gp="${escapeHtml(p.id)}" class="w-5 h-5 shrink-0"><span class="truncate">${escapeHtml(p.name)}</span></label>
+                  ${type !== 'stableford' ? `<select data-gt="${escapeHtml(p.id)}" aria-label="${type === 'wolf' ? 'Order' : 'Team'} for ${escapeHtml(p.name)}" class="w-16 px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-sm">${seq.map(s => `<option>${s}</option>`).join('')}</select>` : ''}
+                  <input data-gh="${escapeHtml(p.id)}" type="number" inputmode="numeric" aria-label="Course handicap for ${escapeHtml(p.name)}" class="w-16 px-2 py-1.5 rounded-lg border border-cream-300 text-sm text-center">
+                </div>`).join('')}</div>
+            </div>
+            <p id="flg-err" role="alert" class="text-xs font-semibold text-red-700"></p>
+            <div class="flex justify-end gap-2"><button type="button" id="flg-cancel" class="touch-target px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold">Cancel</button><button type="submit" class="touch-target px-5 py-2 rounded-xl bg-gold-400 text-fairway-900 text-xs font-extrabold">Start game</button></div>
+          </form>`, body => {
+          const form = body.querySelector('#flg-form');
+          const setHcps = () => {
+            const c = getCourse(form.course.value);
+            state.players.forEach(p => {
+              const src = flScoresFor(p.id);
+              const own = p.id === state.currentPlayerId && ar.started ? ar.tee : src.tee;
+              const tee = c.tees.some(t => t.name === own) ? own : form.tee.value;
+              body.querySelector(`[data-gh="${CSS.escape(p.id)}"]`).value = getCourseHandicap(getPlayerIndex(p.id), c, tee);
+            });
+          };
+          const setTees = () => {
+            const c = getCourse(form.course.value);
+            form.tee.innerHTML = c.tees.map(t => `<option value="${escapeHtml(t.name)}" ${t.name === ar.tee ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('');
+            setHcps();
+          };
+          const renumber = () => {
+            const on = [...body.querySelectorAll('[data-gp]')].filter(x => x.checked);
+            on.forEach((x, i) => { const s = body.querySelector(`[data-gt="${CSS.escape(x.dataset.gp)}"]`); if (s && !s.dataset.touched) s.value = type === 'wolf' ? String(Math.min(i + 1, 4)) : (i < on.length / 2 ? 'A' : 'B'); });
+          };
+          form.course.addEventListener('change', setTees);
+          form.tee.addEventListener('change', setHcps);
+          body.querySelectorAll('[data-gt]').forEach(s => s.addEventListener('change', () => { s.dataset.touched = '1'; }));
+          const pre = [state.currentPlayerId, ...(ar.started ? ar.partners || [] : [])];
+          body.querySelectorAll('[data-gp]').forEach(x => { x.checked = pre.includes(x.dataset.gp); x.addEventListener('change', renumber); });
+          setTees(); renumber();
+          body.querySelector('#flg-cancel').addEventListener('click', closeModal);
+          form.addEventListener('submit', e => {
+            e.preventDefault();
+            const err = m => { body.querySelector('#flg-err').textContent = m; };
+            let players = [...body.querySelectorAll('[data-gp]')].filter(x => x.checked).map(x => x.dataset.gp);
+            const slot = Object.fromEntries(players.map(id => [id, (body.querySelector(`[data-gt="${CSS.escape(id)}"]`) || {}).value]));
+            if (type === 'wolf') {
+              if (players.length !== 4) return err('Wolf needs exactly 4 players.');
+              if (new Set(Object.values(slot)).size !== 4) return err('Give each player a different tee order, 1 to 4.');
+              players.sort((a, b) => slot[a] - slot[b]);
+            }
+            if (players.length < 2) return err('Pick at least 2 players.');
+            const teamCount = new Set(Object.values(slot)).size;
+            if (type === 'bestball' && teamCount < 2) return err('Put players on at least 2 teams.');
+            if (type === 'bestball' && form.format.value === 'match' && teamCount !== 2) return err('Match play needs exactly 2 teams.');
+            if (type === 'bestball') {
+              const size = {};
+              Object.values(slot).forEach(t => { size[t] = (size[t] || 0) + 1; });
+              if (Math.min(...Object.values(size)) < Number(form.balls.value)) return err('Every team needs at least 2 players to count 2 balls.');
+            }
+            flGames().push({
+              id: 'g' + Date.now() + Math.random().toString(36).slice(2, 6), type, date: flToday(), createdAt: new Date().toISOString(), createdBy: state.currentPlayerId,
+              courseId: form.course.value, holes: form.holes.value, basis: form.basis.value, stake: Math.max(0, Number(form.stake.value) || 0),
+              players, hcps: Object.fromEntries(players.map(id => [id, parseInt(body.querySelector(`[data-gh="${CSS.escape(id)}"]`).value, 10) || 0])),
+              ...(type === 'bestball' ? { teams: slot, balls: Number(form.balls.value), format: form.format.value } : {}),
+              picks: {}, scores: {}, closed: false
+            });
+            state.activeTab = 'poker';
+            saveState(); closeModal(); renderAll();
+            showToast(`${meta.name} game started!`);
+          });
+        });
+      }
+
+      function openGameScoresModal(id) {
+        const game = () => flGames().find(x => x.id === id);
+        if (!game()) return;
+        const holes = flGameHoles(game());
+        let cur = flGameResult(game()).holes.find(h => game().players.some(p => !flGameScoreGetter(game())(p, h))) || holes[0];
+        openModal('Enter scores', '<div id="flg-sc"></div>', body => {
+          const root = body.querySelector('#flg-sc');
+          const draw = () => {
+            const g = game();
+            if (!g) { closeModal(); return; }
+            const get = flGameScoreGetter(g), course = getCourse(g.courseId), par = flPar(course, cur);
+            const strokes = g.basis === 'gross' ? {} : flOffLow(g.players, g.hcps);
+            root.innerHTML = `
+              <div class="space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <button type="button" data-h="-1" class="touch-target px-4 rounded-xl border border-cream-300 font-bold" aria-label="Previous hole">‹</button>
+                  <div class="text-center"><div class="font-serif text-lg font-bold text-fairway-900">Hole ${cur}</div><div class="text-xs text-stone-500">Par ${par}</div></div>
+                  <button type="button" data-h="1" class="touch-target px-4 rounded-xl border border-cream-300 font-bold" aria-label="Next hole">›</button>
+                </div>
+                ${g.players.map(p => {
+                  const s = get(p, cur), live = get.isLive(p, cur), dots = flStrokesOnHole(course, strokes[p] || 0, cur);
+                  return `<div class="flex items-center justify-between gap-2 rounded-xl border border-cream-200 bg-white px-3 py-2">
+                    <div class="min-w-0"><div class="text-sm font-bold truncate">${escapeHtml(flNick(p))}</div><div class="text-[11px] text-stone-500">${dots ? `Gets ${dots} stroke${dots > 1 ? 's' : ''}` : 'No stroke'}${live ? ' · from their phone' : ''}</div></div>
+                    ${live ? `<div class="text-2xl font-extrabold tabular-nums px-4">${s}</div>` : `<div class="flex items-center gap-1"><button type="button" data-s="${escapeHtml(p)}|-1" class="touch-target rounded-lg bg-cream-100 text-lg font-bold" aria-label="Lower">−</button><div class="w-10 text-center text-2xl font-extrabold tabular-nums">${s || '–'}</div><button type="button" data-s="${escapeHtml(p)}|1" class="touch-target rounded-lg bg-cream-100 text-lg font-bold" aria-label="Higher">+</button></div>`}
+                  </div>`;
+                }).join('')}
+                <p class="text-[11px] text-stone-500">The first tap enters par. Scores a player saves on their own phone are used first.</p>
+                <button type="button" id="flg-done" class="touch-target w-full py-2.5 rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Done</button>
+              </div>`;
+            root.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', () => { const i = holes.indexOf(cur) + Number(b.dataset.h); if (holes[i]) { cur = holes[i]; draw(); } }));
+            root.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => {
+              const [p, d] = b.dataset.s.split('|');
+              const now = Number(g.scores && g.scores[p] && g.scores[p][cur]) || 0;
+              g.scores = g.scores || {};
+              g.scores[p] = g.scores[p] || {};
+              g.scores[p][cur] = now ? Math.max(1, Math.min(15, now + Number(d))) : par;
+              saveState(); draw();
+            }));
+            root.querySelector('#flg-done').addEventListener('click', () => { closeModal(); renderAll(); });
+          };
+          draw();
+        });
+      }
+
+      // ================= COURSE SETUP: SCORECARD + GREENS =================
+      async function flFindGreens(course, quiet) {
+        try {
+          const found = await flFetchGreens(course);
+          // The course list can be replaced by a sync while the lookup runs
+          const c = state.courses.find(x => x.id === course.id);
+          if (!c) return 0;
+          const n = flApplyGreens(c, found);
+          saveState();
+          const have = Object.keys(c.holesGps).length;
+          if (!quiet || n) showToast(n ? `Found ${have} greens for ${c.name}` : 'No greens are mapped for this course yet. Mark them by hand.', n ? 'success' : 'gold');
+          return n;
+        } catch (err) {
+          if (!quiet) showToast('Could not reach the map service. Try again in a minute.', 'error');
+          return -1;
+        }
+      }
+
+      const flGreenTried = {};
+      function flAutoGreens(course, container) {
+        if (!course || flGreenTried[course.id]) return;
+        const have = Object.keys(course.holesGps || {}).length;
+        const age = Date.now() - (Date.parse(course.greensCheckedAt || '') || 0);
+        if (have >= (flIsNine(course) ? 9 : 18) || age < 7 * 864e5) return;
+        flGreenTried[course.id] = true;
+        flFindGreens(course, true).then(n => {
+          if (n > 0 && state.activeTab === 'caddy' && !caddyQuickScoreOpen) renderCaddyTab(document.getElementById('app-main'));
+        });
+      }
+
+      function openCourseSetupModal(courseId) {
+        const id = courseId || (state.activeRound && state.activeRound.started && state.activeRound.courseId) || state.caddy.courseId;
+        const start = getCourse(id);
+        const count = flIsNine(start) ? 9 : 18;
+        openModal('Course setup', `
+          <div class="space-y-4">
+            <div><div class="font-serif text-lg font-bold text-fairway-900">${escapeHtml(start.name)}</div>
+            <div class="text-xs ${flIsCardEstimated(start) ? 'text-amber-800 font-semibold' : 'text-stone-500'}">${flIsCardEstimated(start) ? 'Pars and hole handicaps are estimates. Copy them from the scorecard below.' : 'Scorecard is set.'}</div></div>
+            <div class="rounded-xl border border-cream-200 bg-white p-3 space-y-2">
+              <div class="text-xs font-bold text-fairway-900">Greens for the range finder</div>
+              <div id="cs-greens" class="flex flex-wrap gap-1"></div>
+              <button type="button" id="cs-find" class="touch-target w-full px-3 py-2 rounded-xl bg-fairway-700 text-white text-xs font-bold">Find greens automatically</button>
+              <p class="text-[11px] text-stone-500">Green = found. To add a missing one, start a round, go to that hole, tap Pin, Front or Back, tap the map, then tap Save green.</p>
+            </div>
+            <form id="cs-form" class="space-y-2">
+              <table class="w-full text-xs"><thead><tr class="text-left text-stone-500"><th class="py-1">Hole</th><th>Par</th><th>Handicap</th><th>Yards</th></tr></thead><tbody>
+              ${Array.from({ length: count }, (_, i) => `<tr><td class="py-0.5 font-bold">${i + 1}</td>${[['p', flPar(start, i + 1), 3, 6, 'Par'], ['h', (start.holesHcp || [])[i] || i + 1, 1, 18, 'Handicap'], ['y', (start.holesYards || [])[i] || '', 40, 800, 'Yards']].map(([k, v, lo, hi, l]) => `<td class="pr-1"><input name="${k}${i}" type="number" inputmode="numeric" min="${lo}" max="${hi}" value="${v}" aria-label="${l}, hole ${i + 1}" ${k === 'y' ? '' : 'required'} class="w-full px-2 py-1.5 rounded-lg border border-cream-300 text-center"></td>`).join('')}</tr>`).join('')}
+              </tbody></table>
+              <p id="cs-err" role="alert" class="text-xs font-semibold text-red-700"></p>
+              <div class="flex justify-end gap-2"><button type="button" id="cs-close" class="touch-target px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold">Close</button><button type="submit" class="touch-target px-4 py-2 rounded-xl bg-gold-400 text-fairway-900 text-xs font-bold">Save scorecard</button></div>
+            </form>
+          </div>`, body => {
+          const chips = () => {
+            const c = getCourse(id);
+            body.querySelector('#cs-greens').innerHTML = Array.from({ length: count }, (_, i) => `<span class="w-7 h-7 rounded-full inline-flex items-center justify-center text-[11px] font-bold ${flGreen(c, i + 1) ? 'bg-emerald-600 text-white' : 'bg-cream-200 text-stone-500'}">${i + 1}</span>`).join('');
+          };
+          chips();
+          body.querySelector('#cs-close').addEventListener('click', () => { closeModal(); renderAll(); });
+          body.querySelector('#cs-find').addEventListener('click', async e => {
+            const b = e.currentTarget;
+            b.disabled = true; b.textContent = 'Looking…';
+            await flFindGreens(getCourse(id), false);
+            if (!body.isConnected) return;
+            b.disabled = false; b.textContent = 'Find greens automatically';
+            chips();
+          });
+          body.querySelector('#cs-form').addEventListener('submit', e => {
+            e.preventDefault();
+            const fd = new FormData(e.target), get = k => Array.from({ length: count }, (_, i) => parseInt(fd.get(k + i), 10) || 0);
+            const pars = get('p'), hc = get('h'), yd = get('y');
+            const dup = hc.find((v, i) => hc.indexOf(v) !== i);
+            if (dup) { body.querySelector('#cs-err').textContent = `Handicap ${dup} is used twice. Each hole needs its own number.`; return; }
+            const c = getCourse(id);
+            c.holesPar = pars; c.holesHcp = hc; c.par = pars.reduce((a, b) => a + b, 0);
+            if (yd.every(v => v > 0)) c.holesYards = yd;
+            c.cardVerified = 'manual';
+            saveState(); closeModal(); renderAll();
+            showToast('Scorecard saved for the group!');
+          });
+        });
+      }
+
+      // ================= LIVE RANGE FINDER (PHONE) =================
+      let flGpsWatch = null;
+      let flLiveClub = null;
+      function flStopRange() {
+        if (flGpsWatch !== null) { try { navigator.geolocation.clearWatch(flGpsWatch); } catch (_) {} flGpsWatch = null; }
+      }
+      function flCaddyHoles(course) {
+        const notes = Array.isArray(course.caddyHoles) ? course.caddyHoles : [];
+        const real = !flIsCardEstimated(course) || !!course.cardVerified;
+        return Array.from({ length: 18 }, (_, i) => {
+          const m = getHoleMeta(course, i + 1);
+          const n = notes.find(h => Number(h.num) === i + 1) || {};
+          return Object.assign({ shape: 'straight', bunkerSide: 'none', waterSide: 'none', note: '', greenSlope: 'back-to-front', hcp: flHoleRanks(course)[i % flHoleRanks(course).length] }, n, { num: i + 1, par: real || !n.par ? m.par : n.par, yards: m.yards });
+        });
+      }
+      // Phone distances: real when the green is known, card yardage from the tee when it is not
+      function flRange(course, hole, caddy) {
+        const g = flGreen(course, hole.num);
+        const ball = caddy.gpsBall;
+        const moved = caddy.pinMoved;
+        if (g && !moved) return Object.assign({ known: true }, flGreenYards(ball, g));
+        if (moved) return Object.assign({ known: true }, flGreenYards(ball, { pin: caddy.gpsPin, front: caddy.gpsFront, back: caddy.gpsBack, poly: g && g.poly && flInPoly(caddy.gpsPin, g.poly) ? g.poly : null }));
+        if (ball && ball.isLive) return { known: false, center: null, front: null, back: null };
+        return { known: false, card: true, center: Number(hole.yards) || null, front: null, back: null };
+      }
+      function flStartRange(course, hole, container) {
+        flStopRange();
+        if (!navigator.geolocation || state.caddy.followGps === false) return;
+        flGpsWatch = navigator.geolocation.watchPosition(pos => {
+          const here = { lat: pos.coords.latitude, lng: pos.coords.longitude, isLive: true, acc: Math.round(pos.coords.accuracy || 0) };
+          if (state.activeTab !== 'caddy' || !document.getElementById('fl-yd-center')) { flStopRange(); return; }
+          if (flDistYds(here, { lat: Number(course.lat), lng: Number(course.lng) }) > 5500) return;
+          const wasLive = state.caddy.gpsBall && state.caddy.gpsBall.isLive;
+          state.caddy.gpsBall = here;
+          if (!wasLive && !caddyQuickScoreOpen) { renderCaddyTab(container); return; }
+          const r = flRange(course, hole, state.caddy);
+          const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v == null ? '—' : v; };
+          set('fl-yd-center', r.center); set('fl-yd-front', r.front); set('fl-yd-back', r.back); set('fl-yd-ballpin', r.center);
+          if (flLiveClub && r.center != null) flLiveClub(r.center);
+          const tgt = document.getElementById('fl-yd-target');
+          if (tgt && state.caddy.gpsTarget) tgt.textContent = Math.round(flDistYds(here, state.caddy.gpsTarget));
+          set('fl-yd-acc', `Live GPS, within ${Math.round(here.acc * 1.094)} yds`);
+          if (window._flBallMarker && caddyMapInstance) { try { window._flBallMarker.setLatLng([here.lat, here.lng]); } catch (_) {} }
+        }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
+      }
+
+      function flSaveGreen(course, holeNum, rec) {
+        const c = state.courses.find(x => x.id === course.id);
+        if (!c) return;
+        if (!c.holesGps || Array.isArray(c.holesGps)) c.holesGps = {};
+        const old = c.holesGps[holeNum] || {};
+        c.holesGps[holeNum] = Object.assign({ src: 'manual' }, old.tee ? { tee: old.tee } : {}, rec);
+        state.caddy.pinMoved = false;
+        saveState();
       }
 
       // ================= TAB 5.5: GAME LAB (SWINGU-PRO ANALYTICS & DRILLS) =================
@@ -9416,6 +10492,31 @@
       }
 
       // ================= SIXES (6-6-6) ROTATING TEAMS ENGINE =================
+      function flSixesHole(sx, sg, h) {
+        const ids = sg.team1.concat(sg.team2);
+        const src = Object.fromEntries(ids.map(id => [id, flScoresFor(id)]));
+        const cid = ids.map(id => src[id].courseId).find(Boolean);
+        if (!cid) return null;
+        const course = getCourse(cid);
+        const give = sx.scoreBasis === 'net'
+          ? flOffLow(ids, Object.fromEntries(ids.map(id => [id, getCourseHandicap(getPlayerIndex(id), course, src[id].tee)])))
+          : {};
+        const s = ids.map(id => {
+          if (src[id].courseId !== cid) return null;
+          const x = src[id].holes.find(y => Number(y.hole) === h);
+          // Offset keeps a net zero (a natural ace with a stroke) from reading as "no score"
+          return x ? Number(x.score) - flStrokesOnHole(course, give[id] || 0, h) + 10 : null;
+        });
+        return computeSixesHoleWinnerFromScores(s[0], s[1], s[2], s[3], sx.mode);
+      }
+      // Live scores fill in every hole that nobody has set by hand
+      function flSixesResults(sx) {
+        const out = Object.assign({}, sx.results || {});
+        getSixesSegments(sx.players).forEach(sg => {
+          for (let h = sg.start; h <= sg.end; h++) if (!out[h]) { const w = flSixesHole(sx, sg, h); if (w) out[h] = w; }
+        });
+        return out;
+      }
       function getSixesSegments(playerIds) {
         if (!Array.isArray(playerIds) || playerIds.length < 4) return [];
         const [A, B, C, D] = playerIds.slice(0, 4);
@@ -9524,7 +10625,8 @@
       }
 
       function renderSixesSectionHtml(canManage, sixesStandings) {
-        const sx = state.sixes || { buyIn: 0, mode: 'bestball', scoreBasis: 'gross', players: [], results: {} };
+        const sxRaw = state.sixes || { buyIn: 0, mode: 'bestball', scoreBasis: 'gross', players: [], results: {} };
+        const sx = Object.assign({}, sxRaw, { results: flSixesResults(sxRaw) });
         const activeIds = (sx.players || []).slice(0, 4);
         const pName = id => { const p = getPlayer(id); return p ? (p.nickname || p.name) : '—'; };
         const me = getCurrentPlayer();
@@ -9609,13 +10711,13 @@
                 </select>
                 <select id="sixes-basis-sel" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-semibold">
                   <option value="gross" ${sx.scoreBasis === 'gross' ? 'selected' : ''}>Gross</option>
-                  <option value="net" ${sx.scoreBasis === 'net' ? 'selected' : ''}>Net</option>
+                  <option value="net" ${sx.scoreBasis === 'net' ? 'selected' : ''}>Net, off low man</option>
                 </select>
               </div>
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" id="sixes-load-foursome" class="px-3 py-1.5 rounded-lg border border-fairway-300 bg-white hover:bg-fairway-50 text-[11px] font-bold text-fairway-800">Load Roster 4</button>
                 <button type="button" id="sixes-shuffle-btn" class="px-3 py-1.5 rounded-lg border border-cream-300 bg-cream-50 hover:bg-cream-100 text-[11px] font-bold text-stone-700">Shuffle / Reassign</button>
-                <button type="button" id="sixes-auto-calc" class="px-3 py-1.5 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-[11px] font-bold">Auto-Score from Holes</button>
+                <button type="button" id="sixes-auto-calc" class="px-3 py-1.5 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-[11px] font-bold">Use live scores</button>
               </div>
             </div>
 
@@ -9702,7 +10804,7 @@
                 ${sixesStandings.totalPot <= 0 ? `
                   <p class="text-xs text-stone-500">Playing for bragging rights ($0 buy-in). Set a buy-in above or in Start Round Step 3 to calculate payouts.</p>
                 ` : !sixesStandings.hasAny ? `
-                  <p class="text-xs text-stone-500">Score at least one hole above (or tap <strong>Auto-Score from Holes</strong>) to calculate who owes whom.</p>
+                  <p class="text-xs text-stone-500">Score at least one hole above (live scores fill in on their own) to calculate who owes whom.</p>
                 ` : settlements.length === 0 ? `
                   <p class="text-xs font-semibold text-fairway-800">All square — everyone tied, so no money changes hands.</p>
                 ` : `
@@ -9723,7 +10825,7 @@
 
       function renderPuttingPokerTab(container) {
         const me = getCurrentPlayer();
-        const poker = state.poker || (state.poker = { buyInPer9: 5, rulePreset: 'classic', threePuttPenalty: true, splitDeck: true, locked: false, date: new Date().toISOString().slice(0, 10), manualOverrides: {}, dealtFront: {}, dealtBack: {} });
+        const poker = state.poker || (state.poker = { buyInPer9: 5, rulePreset: 'classic', threePuttPenalty: true, splitDeck: true, locked: false, date: flToday(), manualOverrides: {}, dealtFront: {}, dealtBack: {} });
         const canManage = hasPerm(me, 'manageTeeTimes'); // Club Captain & Starter
 
         const playerRows = state.players.map(p => {
@@ -9748,8 +10850,10 @@
         const ctpPay = computeCtpPayouts(playerIds, ctpState.buyIn, ctpState.holes);
         const sixesState = state.sixes || (state.sixes = { buyIn: 0, mode: 'bestball', scoreBasis: 'gross', players: [], results: {} });
         if (!sixesState.players.length && state.players.length >= 4) sixesState.players = state.players.slice(0, 4).map(p => p.id);
-        const sixesStandings = computeSixesStandings(sixesState.players, sixesState.results, sixesState.buyIn);
+        const sixesStandings = computeSixesStandings(sixesState.players, flSixesResults(sixesState), sixesState.buyIn);
         const combinedTotals = computeCombinedSideGameTotals(playerIds, pay, ctpPay, sixesStandings);
+        const groupNet = flTodayGamesNet(playerIds);
+        playerIds.forEach(id => { combinedTotals[id].gamesNet = +groupNet[id].toFixed(2); combinedTotals[id].totalNet = +(combinedTotals[id].totalNet + groupNet[id]).toFixed(2); });
 
         const payoutLine = (label, winners, pot, each) => {
           if (!winners.length) return `<div class="text-xs text-stone-400">${label}: Not dealt yet</div>`;
@@ -9760,6 +10864,8 @@
 
         container.innerHTML = `
           <div class="space-y-4">
+            ${renderGroupGamesHtml(canManage)}
+
             <!-- Header & Action Buttons -->
             <section class="card-club rounded-2xl p-4 sm:p-5 space-y-3">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -9948,7 +11054,7 @@
             <!-- Combined Friday Side-Games Total Rollup -->
             <section class="card-club rounded-2xl p-4 space-y-2.5 border border-gold-300/70 bg-gradient-to-r from-fairway-50/70 via-white to-gold-50/40">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h3 class="font-serif text-base font-bold text-fairway-900">Friday Side-Games Total (Poker + CTP + Sixes)</h3>
+                <h3 class="font-serif text-base font-bold text-fairway-900">Today's Total (All Games)</h3>
                 <button type="button" id="ctp-save-history" class="px-3 py-1.5 rounded-lg border border-fairway-300 bg-white hover:bg-fairway-50 text-[11px] font-bold text-fairway-800">Save CTP to History</button>
               </div>
               <div class="flex flex-wrap gap-2 text-xs">
@@ -9956,7 +11062,7 @@
                   const row = combinedTotals[p.id] || { pokerNet: 0, ctpNet: 0, totalNet: 0 };
                   const fmt = v => v >= 0 ? `+$${v.toFixed(2)}` : `-$${Math.abs(v).toFixed(2)}`;
                   const cls = row.totalNet > 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : row.totalNet < 0 ? 'bg-red-50 border-red-200 text-red-800' : 'bg-white border-cream-200 text-stone-700';
-                  return `<div class="px-3 py-2 rounded-xl border ${cls} tabular-nums"><strong>${escapeHtml(p.nickname || p.name)}:</strong> ${fmt(row.totalNet)} <span class="text-[10px] opacity-75">(Poker ${fmt(row.pokerNet)} · CTP ${fmt(row.ctpNet)} · Sixes ${fmt(row.sixesNet || 0)})</span></div>`;
+                  return `<div class="px-3 py-2 rounded-xl border ${cls} tabular-nums"><strong>${escapeHtml(p.nickname || p.name)}:</strong> ${fmt(row.totalNet)} <span class="text-[10px] opacity-75">(Group ${fmt(row.gamesNet || 0)} · Poker ${fmt(row.pokerNet)} · CTP ${fmt(row.ctpNet)} · Sixes ${fmt(row.sixesNet || 0)})</span></div>`;
                 }).join('')}
               </div>
             </section>
@@ -9979,6 +11085,7 @@
         `;
 
         // Bindings
+        bindGroupGames(container);
         container.querySelectorAll('[data-poker-f], [data-poker-b]').forEach(inp => {
           inp.addEventListener('change', () => {
             const pid = inp.dataset.pokerF || inp.dataset.pokerB;
@@ -10251,29 +11358,13 @@
         if (sxAuto) sxAuto.addEventListener('click', () => {
           const segs = getSixesSegments(sixesState.players);
           let updated = 0;
-          const getHoleScore = (pid, hNum) => {
-            if (pid === state.currentPlayerId && state.activeRound && state.activeRound.holes && state.activeRound.holes[hNum] && state.activeRound.holes[hNum].logged) {
-              return Number(state.activeRound.holes[hNum].score);
-            }
-            const rList = (state.rounds || []).filter(r => r.playerId === pid && getHoleList(r.holesData).length > 0);
-            if (rList.length) {
-              const found = getHoleList(rList[rList.length - 1].holesData).find(x => Number(x.hole) === hNum);
-              if (found && Number(found.score) > 0) return Number(found.score);
-            }
-            return null;
-          };
           segs.forEach(sg => {
             for (let h = sg.start; h <= sg.end; h++) {
-              const w = computeSixesHoleWinnerFromScores(
-                getHoleScore(sg.team1[0], h), getHoleScore(sg.team1[1], h),
-                getHoleScore(sg.team2[0], h), getHoleScore(sg.team2[1], h),
-                sixesState.mode
-              );
-              if (w) { sixesState.results[h] = w; updated++; }
+              if (flSixesHole(sixesState, sg, h)) { sixesState.results[h] = ''; updated++; }
             }
           });
           saveState(); renderPuttingPokerTab(container);
-          showToast(updated ? `Auto-scored ${updated} holes from logged scorecards!` : 'No complete 4-player hole scores found — use quick T1/Push/T2 buttons.', updated ? 'fairway' : 'gold');
+          showToast(updated ? `${updated} holes now follow live scores.` : 'No hole has all 4 scores from today yet. Use T1, Push or T2.', updated ? 'success' : 'gold');
         });
       }
 
@@ -10284,6 +11375,7 @@
         void main.offsetWidth;
         main.classList.add('tab-fade');
 
+        if (state.activeTab !== 'caddy') flStopRange();
         if (state.activeTab !== 'caddy' && caddyMapInstance) { caddyMapInstance.remove(); caddyMapInstance = null; caddyLayerGroup = null; }
         if (state.activeTab === 'outing') renderOutingTab(main);
         else if (state.activeTab === 'scores') renderScoresTab(main);
@@ -10306,9 +11398,7 @@
       if (hSyncBtn) hSyncBtn.addEventListener('click', openGroupSyncModal);
       window.addEventListener('online', () => {
         if (supaClient) {
-          pullCloudState(false);
-          pushGroupStateNow(false);
-          pushLiveScoreNow();
+          pullCloudState(false).then(() => { pushGroupStateNow(false); pushLiveScoreNow(); });
         }
       });
       window.addEventListener('offline', () => {

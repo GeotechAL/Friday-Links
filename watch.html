@@ -768,6 +768,7 @@
       let lastLocalPushTs = 0;
       let syncStatus = 'local'; // local | syncing | live | offline | error
       let syncNote = 'Saved locally in this browser.';
+      let lastCoursePull = 0;
       let watchId = null;
       let gpsPos = null; // { lat, lng, acc }
       let gpsError = '';
@@ -918,9 +919,10 @@
       }
 
       function getHoleMeta(course, num) {
-        const idx = Math.max(0, Math.min(17, num - 1));
-        const par = (course.holesPar && Number(course.holesPar[idx])) || 4;
-        const yards = (course.holesYards && Number(course.holesYards[idx])) || (par === 3 ? 165 : par === 5 ? 510 : 385);
+        const at = list => Array.isArray(list) && list.length ? Number(list[(num - 1) % list.length]) : 0;
+        const par = at(course.holesPar) || 4;
+        const tee = (course.tees || []).find(t => t.name === state.activeRound.tee);
+        const yards = at(tee && tee.holesYards) || at(course.holesYards) || (par === 3 ? 165 : par === 5 ? 510 : 385);
         return { num, par, yards };
       }
 
@@ -963,26 +965,54 @@
         return Math.round(meters * 1.0936133);
       }
 
-      function getGreenTarget(course, holeNum) {
-        const idx = holeNum - 1;
-        if (course && Array.isArray(course.holesGps) && course.holesGps[idx] && course.holesGps[idx].pin) {
-          const g = course.holesGps[idx];
-          return {
-            center: g.pin,
-            front: g.front || null,
-            back: g.back || null,
-            exact: true
-          };
+      function flGreen(course, hole) {
+        const g = course && course.holesGps && course.holesGps[hole];
+        return g && g.pin && isFinite(g.pin.lat) && isFinite(g.pin.lng) ? g : null;
+      }
+
+      function flDistYds(a, b) {
+        const R = 6371000, r = Math.PI / 180;
+        const s1 = Math.sin((b.lat - a.lat) * r / 2), s2 = Math.sin((b.lng - a.lng) * r / 2);
+        const h = s1 * s1 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * s2 * s2;
+        return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)) * 1.0936133;
+      }
+
+      // Front and back edges follow the player's own line to the middle of the green
+      function flGreenYards(pos, g) {
+        if (!pos || !g) return null;
+        const center = flDistYds(pos, g.pin);
+        const out = { center: Math.round(center), front: null, back: null, est: true };
+        if (g.poly && g.poly.length >= 3) {
+          const kx = 111195 * Math.cos(g.pin.lat * Math.PI / 180) * 1.0936133, ky = 111195 * 1.0936133;
+          const P = g.poly.map(p => [(p[1] - g.pin.lng) * kx, (p[0] - g.pin.lat) * ky]);
+          const o = [(pos.lng - g.pin.lng) * kx, (pos.lat - g.pin.lat) * ky];
+          const L = Math.hypot(o[0], o[1]);
+          if (L < 1) return { center: 0, front: 0, back: 0, est: false, onGreen: true };
+          const u = [-o[0] / L, -o[1] / L];
+          const hits = [];
+          for (let i = 0; i < P.length; i++) {
+            const a = P[i], b = P[(i + 1) % P.length];
+            const ex = b[0] - a[0], ey = b[1] - a[1];
+            const den = u[0] * ey - u[1] * ex;
+            if (Math.abs(den) < 1e-9) continue;
+            const wx = a[0] - o[0], wy = a[1] - o[1];
+            const t = (wx * ey - wy * ex) / den;
+            const s = (wx * u[1] - wy * u[0]) / den;
+            if (s >= -1e-9 && s <= 1 + 1e-9) hits.push(t);
+          }
+          if (hits.length >= 2) {
+            const lo = Math.min(...hits), hi = Math.max(...hits);
+            out.front = Math.max(0, Math.round(lo));
+            out.back = Math.max(0, Math.round(hi));
+            out.onGreen = lo <= 0 && hi >= 0;
+            out.est = false;
+            return out;
+          }
         }
-        if (course && isFinite(course.lat) && isFinite(course.lng)) {
-          return {
-            center: { lat: Number(course.lat), lng: Number(course.lng) },
-            front: null,
-            back: null,
-            exact: false
-          };
-        }
-        return null;
+        out.front = g.front ? Math.round(flDistYds(pos, g.front)) : Math.max(0, out.center - 14);
+        out.back = g.back ? Math.round(flDistYds(pos, g.back)) : out.center + 14;
+        out.est = !(g.front && g.back);
+        return out;
       }
 
       function stopGps() {
@@ -1110,6 +1140,12 @@
           if (error) {
             setSyncUI('error', error.message || 'Poll failed');
           } else if (ls) {
+            const needCourse = ls.course_id && !state.courses.some(c => c.id === ls.course_id);
+            const needGreens = !isRoundWaiting() && !flGreen(getCourse(), Number(state.activeRound.currentHole) || 1);
+            if ((needCourse || needGreens) && Date.now() - lastCoursePull > (needCourse ? 8000 : 45000)) {
+              lastCoursePull = Date.now();
+              await pullFromCloud();
+            }
             applyRemoteWatchLiveRow(ls, true);
             setSyncUI('live', 'Synced · ' + cfg.groupSlug);
           }
@@ -1284,32 +1320,30 @@
         const course = getCourse();
         const num = Math.max(1, Math.min(18, Number(state.activeRound.currentHole) || 1));
         const meta = getHoleMeta(course, num);
-        const target = getGreenTarget(course, num);
+        const green = flGreen(course, num);
 
         let center = null, front = null, back = null;
 
-        if (gpsPos && target && target.center) {
-          const dCenter = haversineYards(gpsPos, target.center);
-          if (dCenter !== null && dCenter < 800) {
-            center = dCenter;
-            front = target.front ? haversineYards(gpsPos, target.front) : Math.max(1, dCenter - 14);
-            back = target.back ? haversineYards(gpsPos, target.back) : dCenter + 14;
-            labelEl.textContent = target.exact ? 'GPS Green' : 'GPS Approx';
-            gpsEl.textContent = `GPS ±${gpsPos.acc}m`;
+        if (gpsPos && green) {
+          const y = flGreenYards(gpsPos, green);
+          if (y && y.center < 900) {
+            center = y.center; front = y.front; back = y.back;
+            labelEl.textContent = 'GPS Green';
+            gpsEl.textContent = `GPS ±${Math.round(gpsPos.acc * 1.094)}y` + (y.est ? ' · F/B est.' : '');
             gpsEl.className = 'gps-line ok';
           }
         }
 
         if (center === null) {
           center = meta.yards;
-          front = Math.max(1, meta.yards - 14);
-          back = meta.yards + 14;
+          front = '--';
+          back = '--';
           labelEl.textContent = 'Card Yds';
           if (gpsError) {
             gpsEl.textContent = gpsError;
             gpsEl.className = 'gps-line warn';
           } else if (gpsPos) {
-            gpsEl.textContent = 'Off-course · Card';
+            gpsEl.textContent = green ? 'Off-course · Card' : 'Green not set · Card';
             gpsEl.className = 'gps-line warn';
           } else {
             gpsEl.textContent = 'Finding GPS…';
