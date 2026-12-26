@@ -1408,7 +1408,7 @@
             started: !!ar.started,
             round_type: ar.roundType || '18',
             current_hole: Number(ar.currentHole) || 1,
-            holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { startedAt: ar.startedAt, hcp: course ? getCourseHandicap(getPlayerIndex(me.id), course, ar.tee) : 0 } } : {}),
+            holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { startedAt: ar.startedAt, hcp: course ? getCourseHandicap(getPlayerIndex(me.id), course, ar.tee) : 0, ...(flRelay && Date.now() - flRelay.t < 30000 ? { gps: Object.assign({}, flRelay, { age: Date.now() - flRelay.t }) } : {}) } } : {}),
             updated_at: new Date().toISOString()
           }, { onConflict: 'group_slug,player_id' }).select('updated_at').maybeSingle();
           if (error) throw error;
@@ -7300,6 +7300,7 @@
                 <div class="px-4 py-2.5 bg-white border-t border-cream-200 flex flex-wrap items-center gap-2">
                   ${caddy.pinMoved ? `<button type="button" id="fl-save-green" class="touch-target px-3 py-2 rounded-xl bg-gold-400 text-fairway-900 text-xs font-bold">Save green for everyone</button>` : ''}
                   <button type="button" id="fl-stand-green" class="${caddy.editMap ? '' : 'hidden '}touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">I'm in the middle of this green</button>
+                  <button type="button" id="fl-awake" aria-pressed="${!!caddy.keepAwake}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Keep screen on for watch: ${caddy.keepAwake ? 'On' : 'Off'}</button>
                   <button type="button" id="fl-auto-hole" aria-pressed="${caddy.autoHole !== false}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Auto hole change: ${caddy.autoHole !== false ? 'On' : 'Off'}</button>
                   <button type="button" id="fl-course-setup" class="${caddy.editMap ? '' : 'hidden '}touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Course setup</button>
                 </div>
@@ -7630,10 +7631,12 @@
           if (inRound) state.activeRound.currentHole = next;
         };
         if (roundActive) flStartRange(course, hole, container); else flStopRange();
+        flKeepAwake(!!(roundActive && caddy.keepAwake));
         if (roundActive) flAutoGreens(course, container);
         container.querySelector('#fl-course-setup')?.addEventListener('click', () => openCourseSetupModal(course.id));
         container.querySelector('#fl-more')?.addEventListener('toggle', e => { window._flMore = e.target.open; });
         container.querySelector('#fl-edit-map')?.addEventListener('click', () => { caddy.editMap = !caddy.editMap; caddy.tapMode = caddy.editMap ? 'pin' : 'target'; saveState(); renderCaddyTab(container); });
+        container.querySelector('#fl-awake')?.addEventListener('click', () => { caddy.keepAwake = !caddy.keepAwake; saveState(); renderCaddyTab(container); showToast(caddy.keepAwake ? 'Screen stays on here and sends distances to your watch.' : 'Screen can sleep again.'); });
         container.querySelector('#fl-auto-hole')?.addEventListener('click', () => { caddy.autoHole = caddy.autoHole === false; saveState(); renderCaddyTab(container); });
         container.querySelector('#fl-save-green')?.addEventListener('click', () => {
           const keep = flGreen(course, hole.num);
@@ -9570,6 +9573,7 @@
       function flWatchLink() {
         return new URL('watch.html?player=' + encodeURIComponent(getCurrentPlayer().id), location.href).href.split('#')[0] + flShareHash();
       }
+      function flWatchGpsLink() { const l = flWatchLink(); return l + (l.includes('#') ? '&' : '#') + 'loc='; }
       function openWatchSetupModal(kind) {
         const me = getCurrentPlayer(), apple = kind === 'apple';
         const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -9580,17 +9584,18 @@
           <div class="space-y-4">
             <p class="text-sm font-bold text-fairway-900">This link is for ${escapeHtml(me.name)}.</p>
             ${apple ? `
+              <p class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">If your watch says "GPS blocked", its browser can't read your location. This shortcut reads it instead: each tap gives a fresh distance.</p>
               ${btn('ws-copy', '1. Copy my link', true)}
               ${iPhone ? '<a href="shortcuts://create-shortcut" class="touch-target flex items-center justify-center w-full px-4 py-2.5 rounded-xl border border-cream-300 bg-white text-fairway-800 text-sm font-bold">2. Open Shortcuts</a>' : '<p class="text-sm text-stone-700">2. On your iPhone, open the <strong>Shortcuts</strong> app and tap <strong>+</strong>.</p>'}
               <p class="text-sm font-semibold text-stone-700">3. In Shortcuts:</p>
-              ${steps(['Search for the <strong>Open URLs</strong> action and add it.', 'Tap the blue <strong>URL</strong> field and paste your link.', 'Tap the name at the top and rename it <strong>Friday Links</strong>.', 'Tap <strong>ⓘ</strong> and turn on <strong>Show on Apple Watch</strong>.', 'On your watch, open <strong>Shortcuts</strong> and tap <strong>Friday Links</strong>.'])}
+              ${steps(['Add the <strong>Get Current Location</strong> action.', 'Below it, add the <strong>Open URLs</strong> action. Clear its URL field and paste your link.', 'With the cursor right after <strong>loc=</strong>, insert the <strong>Current Location</strong> variable. Tap it and choose <strong>Latitude</strong>.', 'Type a comma, insert <strong>Current Location</strong> again and choose <strong>Longitude</strong>.', 'Tap the name at the top and rename it <strong>Friday Links</strong>.', 'Tap <strong>ⓘ</strong> and turn on <strong>Show on Apple Watch</strong>.', 'On your watch, open <strong>Shortcuts</strong> and tap <strong>Friday Links</strong>. Allow location if it asks.'])}
               <p class="text-sm text-stone-700"><strong>On your watch face:</strong> press and hold the face, tap <strong>Edit</strong>, swipe to <strong>Complications</strong>, tap a spot and choose the shortcut.</p>` : `
               ${steps(['On your watch, open the <strong>Play Store</strong> and install <strong>Samsung Internet Browser</strong>. It works on most Wear OS watches, not only Samsung.', 'Text the link to yourself with the button below.', 'On your watch, open that message and tap the link.', 'Bookmark the page in the watch browser so you can open it again.'])}
               ${btn('ws-copy', 'Copy my link', false)}`}
             ${btn('ws-text', apple ? 'Quicker to try: text it to myself' : 'Text it to myself', !apple)}
             <p class="text-xs text-stone-500">${apple ? 'Tap the link in Messages on your watch to open it right away. ' : ''}Do not share this link. It opens the watch as you.</p>
           </div>`, body => {
-          body.querySelector('#ws-copy').addEventListener('click', () => copyText(flWatchLink()));
+          body.querySelector('#ws-copy').addEventListener('click', () => copyText(apple ? flWatchGpsLink() : flWatchLink()));
           body.querySelector('#ws-text').addEventListener('click', () => { location.href = 'sms:' + (iPhone ? '&' : '?') + 'body=' + encodeURIComponent(msg); });
         });
       }
@@ -9973,6 +9978,23 @@
 
       // ================= LIVE RANGE FINDER (PHONE) =================
       let flGpsWatch = null;
+      let flRelay = null;
+      let flRelaySent = { at: 0, c: null, h: 0 };
+      let flWake = null;
+      async function flKeepAwake(on) {
+        try {
+          if (!on) { if (flWake) { await flWake.release(); flWake = null; } return; }
+          if (navigator.wakeLock && !document.hidden && (!flWake || flWake.released)) flWake = await navigator.wakeLock.request('screen');
+        } catch (_) {}
+      }
+      function flRelayYards(hole, r) {
+        if (!r.known || r.center == null || r.center > 900) return;
+        flRelay = { h: hole, f: r.front, c: r.center, b: r.back, t: Date.now() };
+        const gap = Date.now() - flRelaySent.at;
+        if (gap < 6000 || (gap < 25000 && flRelaySent.h === hole && Math.abs(flRelaySent.c - r.center) < 3)) return;
+        flRelaySent = { at: Date.now(), c: r.center, h: hole };
+        pushLiveScoreNow();
+      }
       let flLiveClub = null;
       function flStopRange() {
         if (flGpsWatch !== null) { try { navigator.geolocation.clearWatch(flGpsWatch); } catch (_) {} flGpsWatch = null; }
@@ -10026,6 +10048,7 @@
           const r = flRange(course, hole, state.caddy);
           const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v == null ? '—' : v; };
           set('fl-yd-center', r.center); set('fl-yd-front', r.front); set('fl-yd-back', r.back); set('fl-yd-ballpin', r.center);
+          if (here.acc <= 40) flRelayYards(hole.num, r);
           if (flLiveClub && r.center != null) flLiveClub(r.center);
           const tgt = document.getElementById('fl-yd-target');
           if (tgt && state.caddy.gpsTarget) tgt.textContent = Math.round(flDistYds(here, state.caddy.gpsTarget));
@@ -11948,7 +11971,7 @@
         void main.offsetWidth;
         main.classList.add('tab-fade');
 
-        if (state.activeTab !== 'caddy') flStopRange();
+        if (state.activeTab !== 'caddy') { flStopRange(); flKeepAwake(false); }
         if (state.activeTab !== 'caddy' && caddyMapInstance) { caddyMapInstance.remove(); caddyMapInstance = null; caddyLayerGroup = null; }
         if (state.activeTab === 'outing') renderOutingTab(main);
         else if (state.activeTab === 'scores') renderScoresTab(main);
@@ -12345,7 +12368,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.8';
+      var VERSION = '2026.12.26.9';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

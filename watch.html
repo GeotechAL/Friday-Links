@@ -774,6 +774,10 @@
       let wantedPlayer = null;
       let lastCoursePull = 0;
       let watchId = null;
+      let relay = null;
+      let gpsAt = 0;
+      let gpsTry = 0;
+      const LOC_KEY = 'friday_links_watch_loc_v1';
       let gpsPos = null; // { lat, lng, acc }
       let gpsError = '';
       let toastTimer = null;
@@ -1266,6 +1270,7 @@
         }
       }
 
+      let shortcutHoleDone = false;
       let holeHits = 0;
       let holeHold = 0;
       function autoHole() {
@@ -1305,12 +1310,13 @@
               lng: pos.coords.longitude,
               acc: Math.round(pos.coords.accuracy || 0)
             };
+            gpsAt = Date.now();
             gpsError = '';
             autoHole();
             renderYardages();
           },
           (err) => {
-            gpsError = err && err.code === 1 ? 'GPS denied' : 'No signal';
+            gpsError = err && err.code === 1 ? 'GPS blocked' : 'No signal';
             renderYardages();
           },
           { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
@@ -1432,6 +1438,7 @@
           // Nothing back can mean the group was locked: pullGroup finds out and says so
           if (!ls && (needLink || Date.now() - lastNull > 30000)) { lastNull = Date.now(); needLink = true; await pullGroup(); needLink = false; }
           if (ls) {
+            takeRelay(ls);
             needLink = false;
             const course = state.courses.find(c => c.id === ls.course_id);
             const needCourse = ls.started === true && ls.course_id && (!course || course.standIn);
@@ -1453,7 +1460,10 @@
           }
           setSyncUI('live', 'Synced · ' + getSupabaseConfig().groupSlug);
           if (isRoundWaiting()) render();
-          else await pollGames();
+          else {
+            if (gpsPos && gpsPos.shortcut && !shortcutHoleDone) { shortcutHoleDone = true; holeHits = 1; autoHole(); renderYardages(); }
+            await pollGames();
+          }
         } catch (err) {
           setSyncUI('error', err && err.message ? err.message : 'Poll error');
         } finally { polling = false; }
@@ -1527,7 +1537,7 @@
         try {
           await pullGroup();
           const ls = await fetchMyRow();
-          if (ls) applyRemoteWatchLiveRow(ls, false);
+          if (ls) { applyRemoteWatchLiveRow(ls, false); takeRelay(ls); }
           saveLocalState();
           setSyncUI('live', 'Synced · ' + getSupabaseConfig().groupSlug);
           render();
@@ -1583,6 +1593,15 @@
       }
 
       // ================= RENDERING =================
+      function agoText(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + 's ago' : Math.round(s / 60) + 'm ago'; }
+      // Yardages worked out by the phone, used when the watch cannot read its own location
+      function takeRelay(ls) {
+        const g = ls && ls.started && ls.holes && ls.holes._r && ls.holes._r.gps;
+        if (!g || !(Number(g.c) >= 0)) return;
+        if (relay && relay.t === g.t) return;
+        relay = { h: Number(g.h), f: g.f, c: Number(g.c), b: g.b, t: g.t, got: Date.now() - (Number(g.age) || 0) };
+        renderYardages();
+      }
       function renderYardages() {
         const labelEl = document.getElementById('yardage-label');
         const cEl = document.getElementById('yd-center');
@@ -1618,14 +1637,22 @@
 
         let center = null, front = null, back = null;
 
-        if (gpsPos && green) {
+        const gpsAge = Date.now() - gpsAt;
+        const relayOk = relay && relay.h === num && Date.now() - relay.got < 60000;
+        if (gpsPos && green && gpsAge < 300000 && !(relayOk && gpsAge > 20000)) {
           const y = flGreenYards(gpsPos, green);
           if (y && y.center < 900) {
             center = y.center; front = y.front; back = y.back;
             labelEl.textContent = 'GPS Green';
-            gpsEl.textContent = `GPS ±${Math.round(gpsPos.acc * 1.094)}y` + (y.est ? ' · F/B est.' : '');
-            gpsEl.className = 'gps-line ok';
+            gpsEl.textContent = (gpsPos.shortcut ? 'Shortcut GPS · ' + agoText(gpsAge) : gpsAge > 20000 ? 'GPS ' + agoText(gpsAge) : `GPS ±${Math.round(gpsPos.acc * 1.094)}y`) + (y.est ? ' · F/B est.' : '');
+            gpsEl.className = gpsAge > 45000 ? 'gps-line warn' : 'gps-line ok';
           }
+        }
+        if (center === null && relayOk) {
+          center = relay.c; front = relay.f == null ? '--' : relay.f; back = relay.b == null ? '--' : relay.b;
+          labelEl.textContent = 'Phone GPS';
+          gpsEl.textContent = 'From phone · ' + agoText(Date.now() - relay.got);
+          gpsEl.className = 'gps-line ok';
         }
 
         if (center === null) {
@@ -1634,7 +1661,7 @@
           back = '--';
           labelEl.textContent = 'Card Yds';
           if (gpsError) {
-            gpsEl.textContent = gpsError;
+            gpsEl.textContent = gpsError === 'No signal' ? gpsError : gpsError + ' · Open Caddy on phone';
             gpsEl.className = 'gps-line warn';
           } else if (gpsPos) {
             gpsEl.textContent = green ? 'Off-course · Card' : 'Green not set · Card';
@@ -1961,8 +1988,25 @@
         setSyncUI('offline', 'Offline — saved locally.');
       });
 
+      // Wrist-down can silently stop GPS. Restart it when readings dry up, and keep the "ago" text honest.
+      setInterval(() => {
+        if (isRoundWaiting() || document.visibilityState === 'hidden') return;
+        if (gpsError !== 'GPS blocked' && gpsError !== 'No GPS' && Date.now() - gpsAt > 20000 && Date.now() - gpsTry > 20000) { gpsTry = Date.now(); startGps(); }
+        renderYardages();
+      }, 5000);
+
       // Boot
       loadLocalState();
+      // A shortcut can read the location and hand it over in the link
+      try {
+        const n = (new URLSearchParams(location.hash.slice(1)).get('loc') || '').match(/-?\d+\.\d+/g);
+        if (n && n.length >= 2 && Math.abs(n[0]) <= 90 && Math.abs(n[1]) <= 180) {
+          storageSet(LOC_KEY, JSON.stringify({ lat: Number(n[0]), lng: Number(n[1]), t: Date.now() }));
+          history.replaceState(null, '', location.href.replace(/[#&]loc=[^&]*/, ''));
+        }
+        const s = JSON.parse(storageGet(LOC_KEY) || 'null');
+        if (s && Date.now() - s.t < 300000) { gpsPos = { lat: s.lat, lng: s.lng, acc: 10, shortcut: true }; gpsAt = s.t; }
+      } catch (_) {}
       const cleanKey = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       try { groupKey = cleanKey(new URLSearchParams(location.hash.slice(1)).get('k')); } catch (_) {}
       if (groupKey) storageSet(GROUP_KEY, groupKey); else groupKey = cleanKey(storageGet(GROUP_KEY));
@@ -1981,7 +2025,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.8';
+      var VERSION = '2026.12.26.9';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
