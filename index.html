@@ -208,6 +208,12 @@
     });
     document.addEventListener('dblclick', function (e) { if (!(e.target.closest && e.target.closest('.leaflet-container'))) e.preventDefault(); }, { passive: false });
   </script>
+  <style>
+    .fl-feed-min > :not(:first-child) { display: none !important; }
+    .fl-feed-min > :first-child { border-bottom: 0; }
+    #fl-updates:not(.fl-feed-min) .fl-new-tag { display: none; }
+    details[open] > summary .fl-when-shut, details:not([open]) > summary .fl-when-open { display: none; }
+  </style>
 </head>
 <body class="min-h-screen flex flex-col lg:flex-row">
 
@@ -2024,7 +2030,7 @@
       }
 
       function calcIndexFromRounds(rounds, startIndex) {
-        if (!rounds.length) return Number(startIndex || 18.0);
+        if (!rounds.length) return Number(startIndex ?? 18.0);
         const diffs = rounds.map(calcDifferential).filter(d => d !== null).slice(-20).sort((a, b) => a - b);
         const n = diffs.length;
         if (!n) return Number(startIndex ?? 18.0);
@@ -2051,6 +2057,27 @@
         return Math.max(0, Math.min(54.0, Math.round(raw * 10) / 10));
       }
 
+      function flHcp(v) { const n = Number(v) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(1); }
+      // An everyday score is a few shots worse than the best rounds a handicap is based on
+      function flHcpFromScore(score) { const s = Number(score); return s >= 60 && s <= 160 ? Math.max(0, Math.min(54, Math.round(s - 75))) : null; }
+      function flHcpHelp() {
+        return `<div data-hcp-help class="mt-1"><button type="button" data-hcp-open class="min-h-[32px] text-xs font-bold text-fairway-700 text-left">Don’t know it?</button>
+          <div data-hcp-box hidden class="mt-1 rounded-xl border border-cream-300 bg-cream-50 p-2.5 space-y-1.5"><label class="block text-xs font-semibold text-stone-700">What do you usually shoot for 18 holes?<input type="number" inputmode="numeric" min="60" max="160" data-hcp-score placeholder="e.g. 95" class="mt-1 w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm"></label><p data-hcp-out class="text-xs text-stone-600">We will work out a handicap to start with. It adjusts as you save rounds.</p></div></div>`;
+      }
+      document.addEventListener('click', e => {
+        const b = e.target.closest && e.target.closest('[data-hcp-open]');
+        if (!b) return;
+        const box = b.parentElement.querySelector('[data-hcp-box]');
+        box.hidden = !box.hidden;
+        if (!box.hidden) box.querySelector('input').focus();
+      });
+      document.addEventListener('input', e => {
+        if (!e.target.matches || !e.target.matches('[data-hcp-score]')) return;
+        const box = e.target.closest('[data-hcp-help]'), h = flHcpFromScore(e.target.value);
+        const field = box.parentElement.querySelector('[name="startIndex"], #wel-idx');
+        if (h !== null && field) field.value = h;
+        box.querySelector('[data-hcp-out]').textContent = h === null ? 'We will work out a handicap to start with. It adjusts as you save rounds.' : `Handicap set to ${h}. It adjusts as you save rounds.`;
+      });
       function getPlayerIndex(playerId) {
         const p = getPlayer(playerId);
         return calcIndexFromRounds(getPlayerRounds(playerId), p.startIndex);
@@ -2700,7 +2727,7 @@
         { id: 'pairings', label: 'Groups', fullTitle: 'Foursomes & Pairings', subtitle: 'Smart tee-time grouping & easy swaps', icon: 'users' },
         { id: 'poker', label: 'Games', fullTitle: 'Games', subtitle: 'Today’s games, the leaderboard and how to play', icon: 'spade' },
         { id: 'leaderboard', label: 'Leaders', fullTitle: 'Leaderboard & Awards', subtitle: 'Most improved, net leaders & weekly badges', icon: 'trophy' },
-        { id: 'scores', label: 'Scores', fullTitle: 'Scores & Handicaps', subtitle: 'Log rounds & track rolling USGA-style index', icon: 'clipboard-list' },
+        { id: 'scores', label: 'Scores', fullTitle: 'Scores & Handicaps', subtitle: 'Log rounds & follow your handicap', icon: 'clipboard-list' },
         { id: 'gamelab', label: 'Game Lab', fullTitle: 'Game Lab & Drills', subtitle: 'SwingU-Pro strokes gained, club tracker & practice videos', icon: 'bar-chart-3' },
         { id: 'profile', label: 'Profile', fullTitle: 'Player & Bag', subtitle: 'Customize your profile & club carry distances', icon: 'user-cog' }
       ];
@@ -2761,7 +2788,7 @@
         document.getElementById('sidebar-avatar').style.backgroundColor = me.color;
         document.getElementById('sidebar-avatar').innerHTML = flFace(me);
         document.getElementById('sidebar-player-name').textContent = me.name;
-        document.getElementById('sidebar-player-meta').textContent = `${myIdx} Index · ${me.homeClub}`;
+        document.getElementById('sidebar-player-meta').textContent = `Handicap ${flHcp(myIdx)} · ${me.homeClub}`;
         document.getElementById('header-avatar').style.backgroundColor = me.color;
         document.getElementById('header-avatar').innerHTML = flFace(me);
         document.getElementById('header-player-label').textContent = me.nickname || me.name.split(' ')[0];
@@ -2809,7 +2836,7 @@
               </div>
               <div class="text-right shrink-0">
                 <div class="text-sm font-bold text-fairway-800 tabular-nums">${idx}</div>
-                <div class="text-[10px] text-stone-400 uppercase">Index</div>
+                <div class="text-[10px] text-stone-400 uppercase">Handicap</div>
               </div>
             </button>
           `;
@@ -2863,9 +2890,10 @@
                 <label class="block text-xs font-semibold text-stone-600 mb-1">Initials</label>
                 <input name="initials" maxlength="3" placeholder="HD" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm uppercase focus:outline-none focus:ring-2 focus:ring-fairway-500" />
               </div>
-              <div>
-                <label class="block text-xs font-semibold text-stone-600 mb-1">Starting Index</label>
+              <div class="col-span-full">
+                <label class="block text-xs font-semibold text-stone-600 mb-1">Handicap</label>
                 <input name="startIndex" type="number" step="0.1" min="0" max="54" value="16.0" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-fairway-500" />
+                    ${flHcpHelp()}
               </div>
               <div class="col-span-2 sm:col-span-1">
                 <label class="block text-xs font-semibold text-stone-600 mb-1">Home Club</label>
@@ -3018,7 +3046,7 @@
                           ${roleBadgeHtml(inv.role || 'member', true)}
                           <span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full ${inv.status === 'joined' ? 'bg-emerald-100 text-emerald-800' : inv.status === 'revoked' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}">${escapeHtml(inv.status)}</span>
                         </div>
-                        <div class="text-[11px] text-stone-500 truncate">${escapeHtml(inv.name || 'Any invited player')}${inv.email ? ` · ${escapeHtml(inv.email)}` : ''}${inv.startIndex != null ? ` · ${inv.startIndex} idx` : ''}</div>
+                        <div class="text-[11px] text-stone-500 truncate">${escapeHtml(inv.name || 'Any invited player')}${inv.email ? ` · ${escapeHtml(inv.email)}` : ''}${inv.startIndex != null ? ` · handicap ${inv.startIndex}` : ''}</div>
                       </div>
                       <div class="flex items-center gap-1.5 shrink-0">
                         ${inv.status === 'pending' ? `
@@ -3169,9 +3197,10 @@
                     <label class="block text-xs font-semibold text-stone-600 mb-1">Initials</label>
                     <input name="initials" maxlength="3" placeholder="JD" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm uppercase" />
                   </div>
-                  <div>
-                    <label class="block text-xs font-semibold text-stone-600 mb-1">Starting Index</label>
+                  <div class="col-span-full">
+                    <label class="block text-xs font-semibold text-stone-600 mb-1">Handicap</label>
                     <input name="startIndex" type="number" step="0.1" min="0" max="54" value="${personalMatch && personalMatch.startIndex != null ? personalMatch.startIndex : 15.0}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm tabular-nums" />
+                    ${flHcpHelp()}
                   </div>
                   <div class="col-span-2 sm:col-span-1">
                     <label class="block text-xs font-semibold text-stone-600 mb-1">Home Club</label>
@@ -3282,6 +3311,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.27.7', d: '2026-12-27', t: 'Handicap made simple', n: ['Your profile now asks for your handicap. Don’t know it? Enter what you usually shoot and the app works it out.', 'You can minimize the Clubhouse Feed, or just the app updates.'] },
         { v: '2026.12.27.6', d: '2026-12-27', t: 'App updates in the Clubhouse', n: ['Each time the app changes, a short note appears here.'] },
         { v: '2026.12.27.5', d: '2026-12-27', t: 'Track shots on your watch', n: ['Mark your spot, walk to the ball and save the distance. It updates your club distances.', 'Hazards ahead: reach, lay up and carry numbers on the watch and on the Caddy screen.'] },
         { v: '2026.12.27.4', d: '2026-12-27', t: 'Easier watch setup', n: ['Step-by-step pictures for Apple and Android watches, under Profile.', 'A separate link for Apple Watch Series 3.', 'The watch screen now fits round Android watches.'] },
@@ -3291,19 +3321,41 @@
         { v: '2026.12.26.10', d: '2026-12-26', t: 'Phone and watch stay in step', n: ['Enter a score on either one and both move to the next hole.', 'The app keeps working without signal.'] }
       ];
       const FL_SEEN_KEY = 'friday_links_update_seen_v1';
+      const FL_FEED_KEY = 'friday_links_feed_min_v1';
+      const FL_UPDATES_MIN_KEY = 'friday_links_updates_min_v1';
       let flNewSince = null; // the last update this person had seen when the app opened
       function flUpdatesHtml() {
         if (flNewSince === null) flNewSince = storageGet(FL_SEEN_KEY) || '';
         const at = FL_UPDATES.findIndex(u => u.v === flNewSince), fresh = at < 0 ? 1 : at;
         const note = (u, i) => `<div class="${i ? 'pt-3 mt-3 border-t border-cream-200' : ''}"><div class="flex items-baseline justify-between gap-2"><span class="text-sm font-bold text-fairway-900">${escapeHtml(u.t)}${i < fresh ? ' <span class="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">New</span>' : ''}</span><span class="text-[11px] text-stone-500 shrink-0">${escapeHtml(formatDateShort(u.d))}</span></div><ul class="mt-1 list-disc pl-4 space-y-0.5 text-[13px] text-stone-700 leading-snug">${u.n.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>`;
         const top = Math.max(1, Math.min(3, fresh)), older = FL_UPDATES.slice(top);
-        return `<div id="fl-updates" class="px-4 py-3.5 border-b border-cream-200 bg-white">
-          <div class="text-xs font-bold text-stone-500 mb-2">App updates</div>
+        const min = storageGet(FL_UPDATES_MIN_KEY) === '1', isNew = fresh > 0;
+        return `<div id="fl-updates" class="px-4 py-2 border-b border-cream-200 bg-white ${min ? 'fl-feed-min' : ''}">
+          <button type="button" id="fl-updates-min" aria-expanded="${!min}" class="touch-target w-full flex items-center justify-between gap-2 text-left"><span class="text-[13px] font-bold text-fairway-900">App updates${isNew ? '<span class="fl-new-tag ml-1.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px]">New</span>' : ''}</span><span data-lbl class="text-xs font-bold text-fairway-700">${min ? 'Show' : 'Minimize'}</span></button>
           ${FL_UPDATES.slice(0, top).map(note).join('')}
-          ${older.length ? `<details id="fl-updates-old" ${window._flOldUpdates ? 'open' : ''} class="mt-2"><summary class="touch-target flex items-center cursor-pointer list-none text-xs font-bold text-fairway-700">Earlier updates (${older.length})</summary><div>${older.map((u, i) => note(u, i + top)).join('')}</div></details>` : ''}
+          ${older.length ? `<details id="fl-updates-old" ${window._flOldUpdates ? 'open' : ''} class="mt-2"><summary class="touch-target flex items-center cursor-pointer list-none text-xs font-bold text-fairway-700"><span class="fl-when-shut">Earlier updates (${older.length})</span><span class="fl-when-open">Hide earlier updates</span></summary><div>${older.map((u, i) => note(u, i + top)).join('')}</div><button type="button" id="fl-updates-less" class="touch-target mt-3 w-full rounded-xl border border-cream-300 bg-white text-xs font-bold text-fairway-800">Hide earlier updates</button></details>` : ''}
         </div>`;
       }
+      function flFeedMin() { return storageGet(FL_FEED_KEY) === '1'; }
       function flBindUpdates(c) {
+        c.querySelector('[data-fl-feed-btn]')?.addEventListener('click', e => {
+          const min = !flFeedMin();
+          storageSet(FL_FEED_KEY, min ? '1' : '0');
+          e.currentTarget.closest('[data-fl-feed]').classList.toggle('fl-feed-min', min);
+          e.currentTarget.textContent = min ? 'Show' : 'Minimize';
+          e.currentTarget.setAttribute('aria-expanded', String(!min));
+        });
+        c.querySelector('#fl-updates-min')?.addEventListener('click', e => {
+          const min = storageGet(FL_UPDATES_MIN_KEY) !== '1', b = e.currentTarget;
+          storageSet(FL_UPDATES_MIN_KEY, min ? '1' : '0');
+          b.parentElement.classList.toggle('fl-feed-min', min);
+          b.querySelector('[data-lbl]').textContent = min ? 'Show' : 'Minimize';
+          b.setAttribute('aria-expanded', String(!min));
+        });
+        c.querySelector('#fl-updates-less')?.addEventListener('click', () => {
+          c.querySelector('#fl-updates-old').open = false;
+          c.querySelector('#fl-updates').scrollIntoView({ block: 'center' });
+        });
         c.querySelector('#fl-updates-old')?.addEventListener('toggle', e => { window._flOldUpdates = e.target.open; });
       }
       // One short message the first time the app opens after an update
@@ -3362,7 +3414,7 @@
                               <span class="truncate max-w-full">${escapeHtml(p.name)}</span>
                               ${roleBadgeHtml(p, true)}
                             </div>
-                            <div class="text-[11px] text-stone-500 truncate">${escapeHtml(p.email || p.homeClub)} · ${getPlayerIndex(p.id).toFixed(1)} idx</div>
+                            <div class="text-[11px] text-stone-500 truncate">${escapeHtml(p.email || p.homeClub)} · handicap ${flHcp(getPlayerIndex(p.id))}</div>
                           </div>
                         </div>
                         ${hasPerm(me, 'manageRoles') && !isProtectedCaptain(p) ? `
@@ -3375,12 +3427,13 @@
                   </div>
                 </section>
 
-                <section class="lg:col-span-7 card-club rounded-2xl overflow-hidden flex flex-col">
+                <section data-fl-feed class="lg:col-span-7 card-club rounded-2xl overflow-hidden flex flex-col ${flFeedMin() ? 'fl-feed-min' : ''}">
                   <div class="px-5 py-4 border-b border-cream-200 flex items-center justify-between">
                     <div>
                       <h3 class="font-serif text-lg font-bold text-fairway-800">Clubhouse Feed</h3>
                       <p class="text-xs text-stone-500">Announcements &amp; Friday banter</p>
                     </div>
+                    <button type="button" data-fl-feed-btn aria-expanded="${!flFeedMin()}" class="touch-target shrink-0 px-3 rounded-xl border border-cream-300 bg-white text-xs font-bold text-fairway-800">${flFeedMin() ? 'Show' : 'Minimize'}</button>
                   </div>
                   ${flUpdatesHtml()}
                   <div class="p-4 space-y-3 flex-1 bg-cream-50/40 min-h-[160px]">
@@ -3390,7 +3443,7 @@
                     }).join('')}
                   </div>
                   <form id="empty-chat-form" class="p-3.5 bg-white border-t border-cream-200 flex items-center gap-2">
-                    <input id="empty-chat-input" type="text" placeholder="Post an announcement..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-cream-300 bg-cream-50 text-sm" />
+                    <input id="empty-chat-input" type="text" placeholder="Post an announcement..." class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-cream-300 bg-cream-50 text-sm" />
                     <button type="submit" class="px-4 py-2.5 rounded-xl bg-fairway-700 text-white text-xs font-semibold">Post</button>
                   </form>
                 </section>
@@ -3645,7 +3698,7 @@
                                     ${renderNickPill(p, false)}
                                     ${p.id === me.id ? '<span class="text-[10px] text-gold-600 font-semibold shrink-0">(You)</span>' : ''}
                                   </div>
-                                  <div class="text-[11px] text-stone-500 tabular-nums">${idx} idx · Course Hcp ${ch}</div>
+                                  <div class="text-[11px] text-stone-500 tabular-nums">Handicap ${flHcp(idx)} · ${ch} on this course</div>
                                 </div>
                               </div>
                               <div class="flex items-center gap-1.5 shrink-0">
@@ -3668,13 +3721,13 @@
               </section>
 
               <!-- Clubhouse Chat & Announcements Feed -->
-              <section class="lg:col-span-7 card-club rounded-2xl overflow-hidden flex flex-col">
+              <section data-fl-feed class="lg:col-span-7 card-club rounded-2xl overflow-hidden flex flex-col ${flFeedMin() ? 'fl-feed-min' : ''}">
                 <div class="px-5 py-4 border-b border-cream-200 flex items-center justify-between">
                   <div>
                     <h3 class="font-serif text-lg font-bold text-fairway-800">Clubhouse Feed</h3>
-                    <p class="text-xs text-stone-500">Announcements &amp; Friday banter (replaces TeamReach)</p>
+                    <p class="text-xs text-stone-500">Announcements &amp; Friday banter</p>
                   </div>
-                  <span class="text-xs font-semibold text-stone-400 tabular-nums">${state.messages.length} posts</span>
+                  <span class="flex items-center gap-2.5 shrink-0"><span class="text-xs font-semibold text-stone-500 tabular-nums">${state.messages.length} posts</span><button type="button" data-fl-feed-btn aria-expanded="${!flFeedMin()}" class="touch-target shrink-0 px-3 rounded-xl border border-cream-300 bg-white text-xs font-bold text-fairway-800">${flFeedMin() ? 'Show' : 'Minimize'}</button></span>
                 </div>
 
                 ${flUpdatesHtml()}
@@ -3706,7 +3759,7 @@
                 </div>
 
                 <form id="chat-form" class="p-3.5 bg-white border-t border-cream-200 flex items-center gap-2">
-                  <input id="chat-input" type="text" placeholder="Post an update, side-game callout, or trash talk..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-cream-300 bg-cream-50 text-sm focus:outline-none focus:ring-2 focus:ring-fairway-500" />
+                  <input id="chat-input" type="text" placeholder="Post an update, side-game callout, or trash talk..." class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-cream-300 bg-cream-50 text-sm focus:outline-none focus:ring-2 focus:ring-fairway-500" />
                   <button type="submit" class="px-4 py-2.5 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition">
                     <i data-lucide="send" class="w-3.5 h-3.5"></i>
                     <span class="hidden sm:inline">Post</span>
@@ -3903,9 +3956,10 @@
                 <label class="block text-xs font-semibold text-stone-600 mb-1">Nickname / Short Name</label>
                 <input name="nickname" type="text" value="${escapeHtml(target.nickname || '')}" placeholder="e.g. Drewski" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
               </div>
-              <div>
-                <label class="block text-xs font-semibold text-stone-600 mb-1">Handicap Index</label>
+              <div class="col-span-full">
+                <label class="block text-xs font-semibold text-stone-600 mb-1">Handicap</label>
                 <input name="startIndex" type="number" step="0.1" min="0" max="54" value="${target.startIndex != null && !isNaN(Number(target.startIndex)) ? Number(target.startIndex) : 18.0}" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm tabular-nums" />
+                    ${flHcpHelp()}
               </div>
             </div>
 
@@ -4400,7 +4454,7 @@
 
             <div class="flex justify-end gap-2 pt-3 border-t border-cream-200">
               <button type="button" id="lr-cancel" class="px-4 py-2 rounded-lg border border-cream-300 text-xs font-semibold text-stone-600">Cancel</button>
-              <button type="submit" class="px-4 py-2 rounded-lg bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold">Save Round &amp; Update Index</button>
+              <button type="submit" class="px-4 py-2 rounded-lg bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold">Save Round</button>
             </div>
           </form>
         `, (body) => {
@@ -4499,7 +4553,7 @@
             saveState();
             closeModal();
             renderAll();
-            showToast(`Round saved! ${getPlayer(playerId).nickname}'s new index is ${getPlayerIndex(playerId).toFixed(1)}`);
+            showToast(`Round saved! ${getPlayer(playerId).nickname}'s handicap is now ${getPlayerIndex(playerId).toFixed(1)}`);
           });
         });
       }
@@ -4623,7 +4677,7 @@
                     <div class="text-[10px] font-bold uppercase tracking-widest text-gold-300">Handicap Estimate</div>
                     <div class="mt-1 flex items-baseline gap-2.5">
                       <span class="font-serif text-4xl sm:text-5xl font-bold tabular-nums leading-none">${ds.currentIndex.toFixed(1)}</span>
-                      <span class="text-xs text-cream-200/80">Est. Index</span>
+                      <span class="text-xs text-cream-200/80">Estimated handicap</span>
                     </div>
                   </div>
                   <div class="w-10 h-10 rounded-xl border ${trendBadgeClass} flex items-center justify-center shrink-0">
@@ -4914,7 +4968,7 @@
               putts: { label: 'Putts / Round', data: ds.puttsArr, color: '#c5a258', bg: 'rgba(197, 162, 88, 0.14)', unit: 'Putts', suffix: '' },
               gir: { label: 'GIR %', data: ds.girPctArr, color: '#059669', bg: 'rgba(5, 150, 105, 0.12)', unit: 'GIR %', suffix: '%' },
               fir: { label: 'FIR %', data: ds.firPctArr, color: '#0f766e', bg: 'rgba(15, 118, 110, 0.12)', unit: 'FIR %', suffix: '%' },
-              handicap: { label: 'Est. Handicap Index', data: ds.indexHistory, color: '#1f4f38', bg: 'rgba(31, 79, 56, 0.12)', unit: 'Index', suffix: '' }
+              handicap: { label: 'Estimated handicap', data: ds.indexHistory, color: '#1f4f38', bg: 'rgba(31, 79, 56, 0.12)', unit: 'Handicap', suffix: '' }
             };
             const cfg = cfgMap[metric] || cfgMap.score;
             scoreChartInstance = new Chart(canvas, {
@@ -5085,7 +5139,7 @@
                       </div>
                       <div class="text-right">
                         <div class="text-sm font-bold text-gold-300 tabular-nums">${avgIdx}</div>
-                        <div class="text-[10px] text-fairway-200 uppercase">Avg Index</div>
+                        <div class="text-[10px] text-fairway-200 uppercase">Avg handicap</div>
                       </div>
                     </div>
                     <div class="p-3 space-y-2 bg-cream-50/40 min-h-[160px]">
@@ -5414,7 +5468,7 @@
           {
             title: 'Lowest Handicap', icon: 'award', accent: 'from-fairway-800 to-fairway-700 text-cream-50 border-fairway-900',
             dark: true, player: lowHcpLeader ? lowHcpLeader.player : null,
-            val: lowHcpLeader ? `${lowHcpLeader.currentIndex.toFixed(1)} idx` : '—'
+            val: lowHcpLeader ? `${flHcp(lowHcpLeader.currentIndex)} handicap` : '—'
           },
           {
             title: 'Most Improved', icon: 'trending-down', accent: 'border-l-4 border-l-emerald-600',
@@ -5545,7 +5599,7 @@
                     <tr class="bg-cream-100/80 text-[11px] font-semibold uppercase tracking-wider text-stone-500 border-b border-cream-200">
                       <th class="px-3.5 py-3 w-10">#</th>
                       <th class="px-3.5 py-3">Player</th>
-                      <th class="px-3 py-3 text-right">Index</th>
+                      <th class="px-3 py-3 text-right">Handicap</th>
                       <th class="px-3 py-3 text-right">Gross Avg</th>
                       <th class="px-3 py-3 text-right">Low / High</th>
                       <th class="px-3 py-3 text-right">Putts</th>
@@ -10661,7 +10715,7 @@
             x.date = f.date.value || x.date; x.courseId = c.id; x.tee = f.tee.value; x.notes = f.notes.value.trim();
             x.editedAt = new Date().toISOString();
             saveState(); closeModal(); renderAll();
-            showToast(`Round updated. Handicap index is now ${getPlayerIndex(x.playerId).toFixed(1)}`);
+            showToast(`Round updated. Handicap is now ${getPlayerIndex(x.playerId).toFixed(1)}`);
           });
           const del = body.querySelector('#er2-del');
           del.addEventListener('click', () => {
@@ -11290,7 +11344,7 @@
                   <span class="w-14 h-14 rounded-full flex items-center justify-center text-lg font-bold text-white shadow ring-4 ring-gold-100 shrink-0" style="background:${me.color}">${flFace(me)}</span>
                   <div class="min-w-0">
                     <h3 class="font-serif text-xl font-bold text-fairway-800 truncate">${escapeHtml(me.name)}</h3>
-                    <p class="text-xs text-stone-500 truncate">${myIdx} Handicap Index · ${escapeHtml(me.homeClub)}</p>
+                    <p class="text-xs text-stone-500 truncate">Handicap ${flHcp(myIdx)} · ${escapeHtml(me.homeClub)}</p>
                   </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -11300,6 +11354,11 @@
               </div>
 
               <form id="profile-edit-form" class="space-y-3 pt-2 border-t border-cream-200">
+                <div class="col-span-full">
+                    <label class="block text-xs font-semibold text-stone-600 mb-1">Handicap</label>
+                    <input name="startIndex" type="number" step="0.1" min="0" max="54" value="${me.startIndex}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm tabular-nums" />
+                    ${flHcpHelp()}
+                  </div>
                 <div class="grid grid-cols-2 gap-3">
                   <div>
                     <label class="block text-xs font-semibold text-stone-600 mb-1">Full Name</label>
@@ -11315,10 +11374,7 @@
                     <label class="block text-xs font-semibold text-stone-600 mb-1">Initials</label>
                     <input name="initials" maxlength="3" value="${escapeHtml(me.initials)}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm uppercase" />
                   </div>
-                  <div>
-                    <label class="block text-xs font-semibold text-stone-600 mb-1">Start Index</label>
-                    <input name="startIndex" type="number" step="0.1" min="0" max="54" value="${me.startIndex}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm tabular-nums" />
-                  </div>
+                  
                   <div>
                     <label class="block text-xs font-semibold text-stone-600 mb-1">Home Club</label>
                     <input name="homeClub" value="${escapeHtml(me.homeClub)}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
@@ -11484,7 +11540,7 @@
           me.name = String(fd.get('name')).trim() || me.name;
           me.nickname = String(fd.get('nickname')).trim() || me.name.split(' ')[0];
           me.initials = (String(fd.get('initials')).trim() || me.initials).toUpperCase().slice(0, 3);
-          me.startIndex = Math.max(0, Math.min(54, parseFloat(fd.get('startIndex')) || me.startIndex));
+          { const h = parseFloat(fd.get('startIndex')); me.startIndex = isNaN(h) ? me.startIndex : Math.max(0, Math.min(54, h)); }
           me.homeClub = String(fd.get('homeClub')).trim() || me.homeClub;
           me.color = String(fd.get('color') || me.color);
           saveState();
@@ -12993,9 +13049,10 @@
                         <label class="block text-[11px] font-bold text-stone-600 mb-0.5">Nickname (optional)</label>
                         <input id="wel-nick" type="text" placeholder="e.g. Sarah" class="w-full min-h-[44px] px-3 py-2 rounded-xl border border-cream-300 bg-cream-50/40 text-sm" />
                       </div>
-                      <div>
+                      <div class="col-span-full">
                         <label class="block text-[11px] font-bold text-stone-600 mb-0.5">Handicap (optional)</label>
                         <input id="wel-idx" type="number" step="0.1" min="0" max="54" placeholder="18.0" class="w-full min-h-[44px] px-3 py-2 rounded-xl border border-cream-300 bg-cream-50/40 text-sm tabular-nums" />
+                        ${flHcpHelp()}
                       </div>
                     </div>
                     <div>
@@ -13156,7 +13213,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.6';
+      var VERSION = '2026.12.27.7';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
