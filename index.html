@@ -2147,6 +2147,15 @@
         };
       }
 
+      // A green in regulation follows from the score and putts, so it is always worked out
+      function flGir(h) { return Number(h.score) - Number(h.putts || 0) <= Number(h.par || 4) - 2; }
+      // Fairways used to be filled in as "hit". They only count when someone really recorded them.
+      function flFairways(holes) {
+        const list = holes.filter(h => Number(h.par || 4) !== 3);
+        if (!list.some(h => h.fwSet || h.fairway === 'left' || h.fairway === 'right')) return null;
+        const n = k => list.filter(h => h.fairway === k).length;
+        return { hit: n('hit'), left: n('left'), right: n('right'), opp: n('hit') + n('left') + n('right') };
+      }
       function computeRoundScoringMix(r) {
         const c = getCourse(r.courseId);
         const parTotal = Number(c && c.par ? c.par : 72);
@@ -2190,12 +2199,14 @@
         return { eagles, birdies, pars, bogeys, doublePlus, holes: eagles + birdies + pars + bogeys + doublePlus, exact: false };
       }
 
-      function computePlayerDeepStats(playerId) {
+      function computePlayerDeepStats(playerId, versus) {
         const p = getPlayer(playerId);
         const rds = getPlayerRounds(playerId); // oldest -> newest
         const startIndex = Number(p.startIndex ?? 18.0);
         const currentIndex = calcIndexFromRounds(rds, startIndex);
-        const targetHcp = Math.max(0, Math.round(currentIndex));
+        const targetHcp = versus == null ? Math.max(0, Math.round(currentIndex)) : versus;
+        const par = { 3: [0, 0], 4: [0, 0], 5: [0, 0] };
+        let threePutts = 0, puttHoles = 0, missLeft = 0, missRight = 0, putts18 = 0;
 
         const labels = [];
         const courseLabels = [];
@@ -2245,13 +2256,15 @@
             const logged = Object.values(r.holesData).filter(h => h && h.logged);
             if (logged.length > 0) {
               rPutts = logged.reduce((s, h) => s + Number(h.putts || 0), 0);
-              rGirHit = logged.filter(h => h.gir).length;
+              rGirHit = logged.filter(flGir).length;
               rGirOpp = logged.length;
-              const par45 = logged.filter(h => Number(h.par || 4) !== 3);
-              rFirHit = par45.filter(h => h.fairway === 'hit').length;
-              rFirOpp = par45.length;
+              const fw = flFairways(logged);
+              if (fw) { rFirHit = fw.hit; rFirOpp = fw.opp; missLeft += fw.left; missRight += fw.right; }
               logged.forEach(h => {
-                if (!h.gir) {
+                const pr = Number(h.par || 4);
+                if (par[pr]) { par[pr][0] += Number(h.score); par[pr][1]++; }
+                puttHoles++; if (Number(h.putts) >= 3) threePutts++;
+                if (!flGir(h)) {
                   scrambleLogged = true;
                   scrambleOpps++;
                   if (h.upAndDown || Number(h.score || h.par || 4) <= Number(h.par || 4)) scrambleSaves++;
@@ -2268,7 +2281,7 @@
                 }
                 if (Number(h.penalties || 0) > 0) penTotal += Number(h.penalties || 0);
               });
-              penRounds++;
+              if (logged.some(h => Number(h.penalties) > 0)) penRounds++;
             }
           }
           if (rPutts === null && r.putts !== undefined && r.putts !== null && r.putts !== '' && Number(r.putts) > 0) {
@@ -2278,26 +2291,27 @@
             rGirHit = Number(r.gir);
             rGirOpp = 18;
           }
-          if (rFirHit === null && r.fir !== undefined && r.fir !== null && r.fir !== '') {
+          const byHole = !!(flRoundHoles(r) || []).length; // the totals below are only for rounds typed in as a summary
+          if (!byHole && rFirHit === null && r.fir !== undefined && r.fir !== null && r.fir !== '') {
             rFirHit = Number(r.fir);
             rFirOpp = 14;
           }
-          if (r.sandShots !== undefined && r.sandShots !== null && r.sandShots !== '') {
+          if (!byHole && r.sandShots !== undefined && r.sandShots !== null && r.sandShots !== '') {
             sandLogged = true;
             sandShotsTotal += Math.max(0, Number(r.sandShots));
             sandOpps += Math.max(0, Number(r.sandShots));
           }
-          if (r.chipPitch !== undefined && r.chipPitch !== null && r.chipPitch !== '') {
+          if (!byHole && r.chipPitch !== undefined && r.chipPitch !== null && r.chipPitch !== '') {
             chipLogged = true;
             chipTotal += Math.max(0, Number(r.chipPitch));
           }
-          if (r.penalties !== undefined && r.penalties !== null && r.penalties !== '') {
+          if (!byHole && r.penalties !== undefined && r.penalties !== null && r.penalties !== '') {
             penTotal += Math.max(0, Number(r.penalties));
             penRounds++;
           }
 
           puttsArr.push(rPutts);
-          if (rPutts !== null) { puttsSum += rPutts; puttsCount++; }
+          if (rPutts !== null) { puttsSum += rPutts; puttsCount++; putts18 += rPutts * 18 / ((flRoundHoles(r) || []).length || 18); }
 
           if (rGirHit !== null && rGirOpp > 0) {
             const pct = Math.round((rGirHit / rGirOpp) * 100);
@@ -2348,7 +2362,7 @@
         const improvement = Math.round((startIndex - currentIndex) * 10) / 10;
 
         const avgGross = fullRounds ? Math.round((grossSum / fullRounds) * 10) / 10 : null;
-        const avgPutts = puttsCount ? Math.round((puttsSum / puttsCount) * 10) / 10 : null;
+        const avgPutts = puttsCount ? Math.round((putts18 / puttsCount) * 10) / 10 : null;
         const avgGirPct = girOppTotal ? Math.round((girHitTotal / girOppTotal) * 100) : null;
         const avgFirPct = firOppTotal ? Math.round((firHitTotal / firOppTotal) * 100) : null;
         const penPerRd = penRounds ? Math.round((penTotal / penRounds) * 10) / 10 : null;
@@ -2374,31 +2388,31 @@
         const sgApp = hasApp ? Math.round(((avgGirPct - b.girPct) * 0.14) * 10) / 10 : null;
 
         // Chip / Pitch (ARG): exact scramble% if hole-by-hole logged, else estimated from missed GIRs vs putts/gross
-        let sgArg = null, argDetail = 'Log rounds with GIR & putts';
+        let sgArg = null, argDetail = 'Enter scores and putts to track';
         if (scrambleLogged && scramblePct !== null) {
           sgArg = Math.round(((scramblePct - b.scramblePct) * 0.09) * 10) / 10;
-          argDetail = `${scramblePct}% scramble (${scrambleSaves}/${scrambleOpps})`;
+          argDetail = `Saved par on ${scrambleSaves} of ${scrambleOpps} missed greens`;
         } else if (chipLogged && rds.length) {
           const chipPerRd = chipTotal / rds.length;
           const bChips = Math.max(3, 18 * (1 - b.girPct / 100));
           sgArg = Math.round(((bChips - chipPerRd) * 0.22) * 10) / 10;
-          argDetail = `${chipPerRd.toFixed(1)} chips/rd (Est.)`;
+          argDetail = `${chipPerRd.toFixed(1)} chips a round`;
         } else if (avgGirPct !== null && avgPutts !== null && avgGross !== null) {
           const expectedGross = 72 + currentIndex;
           const shortGameSignal = (expectedGross - avgGross) - ((avgGirPct - b.girPct) * 0.14) - (b.putts - avgPutts);
           sgArg = Math.max(-3.5, Math.min(3.5, Math.round(shortGameSignal * 0.45 * 10) / 10));
-          argDetail = `Est. from missed GIRs & scoring`;
+          argDetail = 'Estimated from your scores';
         }
 
         // Sand (Bunkers)
-        let sgSand = null, sandDetail = 'Log sand shots to track';
+        let sgSand = null, sandDetail = 'Add bunker shots in the Full Tracker';
         if (sandLogged) {
           if (sandSaves > 0 && sandOpps > 0) {
             sgSand = Math.round(((sandSavePct - Math.max(15, 45 - targetHcp)) * 0.04) * 10) / 10;
-            sandDetail = `${sandSavePct}% sand save (${sandSaves}/${sandOpps})`;
+            sandDetail = `Saved par ${sandSaves} of ${sandOpps} times from sand`;
           } else if (sandPerRd !== null) {
             sgSand = Math.round(((b.sandPerRd - sandPerRd) * 0.35) * 10) / 10;
-            sandDetail = `${sandPerRd} bunker shots/rd`;
+            sandDetail = `${sandPerRd} bunker shots a round`;
           }
         }
 
@@ -2406,11 +2420,11 @@
         const sgPutt = hasPutt ? Math.round((b.putts - avgPutts) * 10) / 10 : null;
 
         const sgCategories = [
-          { key: 'OTT', label: 'Driving', fullLabel: 'Driving (OTT)', value: sgOtt, hasData: sgOtt !== null, isEst: true, detail: hasOtt ? `${avgFirPct}% FIR${penPerRd !== null ? ` · ${penPerRd} pen/rd` : ''}` : 'Log FIR% to track' },
-          { key: 'APP', label: 'Approach', fullLabel: 'Approach (APP)', value: sgApp, hasData: sgApp !== null, isEst: true, detail: hasApp ? `${avgGirPct}% GIR (target ${Math.round(b.girPct)}%)` : 'Log GIR% to track' },
-          { key: 'ARG', label: 'Chip / Pitch', fullLabel: 'Chip / Pitch (ARG)', value: sgArg, hasData: sgArg !== null, isEst: true, detail: argDetail },
-          { key: 'SAND', label: 'Sand', fullLabel: 'Sand (Bunkers)', value: sgSand, hasData: sgSand !== null, isEst: true, detail: sandDetail },
-          { key: 'PUTT', label: 'Putting', fullLabel: 'Putting (PUTT)', value: sgPutt, hasData: sgPutt !== null, isEst: true, detail: hasPutt ? `${avgPutts} putts/rd (target ${b.putts.toFixed(1)})` : 'Log putts to track' }
+          { key: 'OTT', label: 'Driving', fullLabel: 'Off the tee', value: sgOtt, hasData: sgOtt !== null, isEst: true, detail: hasOtt ? `${avgFirPct}% of fairways hit${penPerRd !== null ? ` · ${penPerRd} ${penPerRd === 1 ? 'penalty' : 'penalties'} a round` : ''}` : 'Tap left, hit or right for each fairway' },
+          { key: 'APP', label: 'Approach', fullLabel: 'Shots into the green', value: sgApp, hasData: sgApp !== null, isEst: true, detail: hasApp ? `${avgGirPct}% of greens hit · about ${Math.round(b.girPct)}% is typical` : 'Enter scores and putts to track' },
+          { key: 'ARG', label: 'Chip / Pitch', fullLabel: 'Chipping', value: sgArg, hasData: sgArg !== null, isEst: true, detail: argDetail },
+          { key: 'SAND', label: 'Sand', fullLabel: 'Bunkers', value: sgSand, hasData: sgSand !== null, isEst: true, detail: sandDetail },
+          { key: 'PUTT', label: 'Putting', fullLabel: 'Putting', value: sgPutt, hasData: sgPutt !== null, isEst: true, detail: hasPutt ? `${avgPutts} putts a round · about ${Math.round(b.putts)} is typical` : 'Enter putts to track' }
         ];
 
         const activeSg = sgCategories.filter(c => c.hasData);
@@ -2449,6 +2463,10 @@
           sandPerRd,
           sandSavePct,
           scramblePct,
+          bench: b,
+          parAvg: Object.fromEntries(Object.keys(par).map(k => [k, par[k][1] ? Math.round(par[k][0] / par[k][1] * 10) / 10 : null])),
+          threePuttPct: puttHoles ? Math.round(threePutts / puttHoles * 100) : null,
+          threePutts, missLeft, missRight,
           labels,
           courseLabels,
           grossArr,
@@ -2727,8 +2745,7 @@
         { id: 'pairings', label: 'Groups', fullTitle: 'Foursomes & Pairings', subtitle: 'Smart tee-time grouping & easy swaps', icon: 'users' },
         { id: 'poker', label: 'Games', fullTitle: 'Games', subtitle: 'Today’s games, the leaderboard and how to play', icon: 'spade' },
         { id: 'leaderboard', label: 'Leaders', fullTitle: 'Leaderboard & Awards', subtitle: 'Most improved, net leaders & weekly badges', icon: 'trophy' },
-        { id: 'scores', label: 'Scores', fullTitle: 'Scores & Handicaps', subtitle: 'Log rounds & follow your handicap', icon: 'clipboard-list' },
-        { id: 'gamelab', label: 'Game Lab', fullTitle: 'Game Lab & Drills', subtitle: 'SwingU-Pro strokes gained, club tracker & practice videos', icon: 'bar-chart-3' },
+        { id: 'scores', label: 'Scores', fullTitle: 'Scores & Practice', subtitle: 'Your rounds, stats and practice videos', icon: 'clipboard-list' },
         { id: 'profile', label: 'Profile', fullTitle: 'Player & Bag', subtitle: 'Customize your profile & club carry distances', icon: 'user-cog' }
       ];
 
@@ -3311,6 +3328,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.27.8', d: '2026-12-27', t: 'Game Lab moved into Scores', n: ['Scores now has three parts: Rounds, Stats and Practice.', 'Practice picks what to work on from your own rounds, with videos to match.', 'Stats are fairer: greens are worked out from your score and putts, and fairways only count when you record them.'] },
         { v: '2026.12.27.7', d: '2026-12-27', t: 'Handicap made simple', n: ['Your profile now asks for your handicap. Don’t know it? Enter what you usually shoot and the app works it out.', 'You can minimize the Clubhouse Feed, or just the app updates.'] },
         { v: '2026.12.27.6', d: '2026-12-27', t: 'App updates in the Clubhouse', n: ['Each time the app changes, a short note appears here.'] },
         { v: '2026.12.27.5', d: '2026-12-27', t: 'Track shots on your watch', n: ['Mark your spot, walk to the ball and save the distance. It updates your club distances.', 'Hazards ahead: reach, lay up and carry numbers on the watch and on the Caddy screen.'] },
@@ -4562,7 +4580,11 @@
         const seeAll = hasPerm(getCurrentPlayer(), 'editAnyRound');
         const selectedPid = state.scoreFilterPlayerId && flCanSee(state.scoreFilterPlayerId) ? state.scoreFilterPlayerId : state.currentPlayerId;
         const player = getPlayer(selectedPid);
-        const ds = computePlayerDeepStats(selectedPid);
+        const view = ['rounds', 'stats', 'practice'].includes(window._flScoresView) ? window._flScoresView : 'rounds';
+        const mine = selectedPid === state.currentPlayerId;
+        const versus = ['0', '5', '10', '15', '20', '25'].includes(String(state.benchHcp)) ? Number(state.benchHcp) : null;
+        const ds = computePlayerDeepStats(selectedPid, versus);
+        ds.versusOther = versus !== null;
         const metric = state.scoresChartMetric || 'score';
         const historyScope = seeAll ? (state.scoresHistoryScope || 'player') : 'player';
         const pRoundsDesc = [...ds.rounds].sort((a, b) => b.date.localeCompare(a.date));
@@ -4586,10 +4608,10 @@
         const trendText = ds.roundsCount === 0
           ? 'Log rounds to track trend'
           : dIdx < -0.05
-            ? `↓ ${Math.abs(dIdx).toFixed(1)} over ${deltaWindowLabel}`
+            ? `Down ${Math.abs(dIdx).toFixed(1)}, ${deltaWindowLabel}`
             : dIdx > 0.05
-              ? `↑ ${Math.abs(dIdx).toFixed(1)} over ${deltaWindowLabel}`
-              : `No change over ${deltaWindowLabel}`;
+              ? `Up ${Math.abs(dIdx).toFixed(1)}, ${deltaWindowLabel}`
+              : `No change, ${deltaWindowLabel}`;
         const trendBadgeClass = ds.roundsCount === 0
           ? 'bg-white/10 text-cream-200 border-white/15'
           : dIdx < -0.05
@@ -4611,9 +4633,9 @@
         const metricButtons = [
           { id: 'score', label: 'Score' },
           { id: 'putts', label: 'Putts' },
-          { id: 'gir', label: 'GIR %' },
-          { id: 'fir', label: 'FIR %' },
-          { id: 'mix', label: 'Scoring Mix' },
+          { id: 'gir', label: 'Greens' },
+          { id: 'fir', label: 'Fairways' },
+          { id: 'mix', label: 'Pars and bogeys' },
           { id: 'handicap', label: 'Handicap' }
         ];
 
@@ -4669,15 +4691,17 @@
                 </div>
               `;
             })()}
+            <div role="tablist" aria-label="Scores" class="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-cream-100 border border-cream-200">${[['rounds', 'Rounds'], ['stats', 'Stats'], ['practice', 'Practice']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${view === k}" data-sc-view="${k}" class="touch-target rounded-xl text-[13px] font-bold ${view === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600'}">${l}</button>`).join('')}</div>
+            ${view === 'rounds' ? `
             <!-- Handicap Estimate Hero + Low / High / Avg -->
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
               <div class="lg:col-span-5 rounded-2xl p-5 bg-gradient-to-br from-fairway-900 via-fairway-800 to-fairway-700 text-cream-50 shadow-md border border-fairway-900 flex flex-col justify-between gap-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
-                    <div class="text-[10px] font-bold uppercase tracking-widest text-gold-300">Handicap Estimate</div>
+                    <div class="text-[10px] font-bold uppercase tracking-widest text-gold-300">Handicap</div>
                     <div class="mt-1 flex items-baseline gap-2.5">
                       <span class="font-serif text-4xl sm:text-5xl font-bold tabular-nums leading-none">${ds.currentIndex.toFixed(1)}</span>
-                      <span class="text-xs text-cream-200/80">Estimated handicap</span>
+                      <span class="text-xs text-cream-200/80">from your rounds</span>
                     </div>
                   </div>
                   <div class="w-10 h-10 rounded-xl border ${trendBadgeClass} flex items-center justify-center shrink-0">
@@ -4694,93 +4718,58 @@
 
               <div class="lg:col-span-7 grid grid-cols-3 gap-2.5 sm:gap-3.5">
                 <div class="card-club rounded-2xl p-3.5 sm:p-4 border-t-4 border-t-emerald-600 flex flex-col justify-between">
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Low Round</div>
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Best</div>
                   <div class="mt-2 font-serif text-2xl sm:text-3xl font-bold text-fairway-900 tabular-nums">${ds.lowGross ?? '—'}</div>
                   <div class="mt-1 text-[10px] sm:text-[11px] text-stone-500 truncate">${ds.lowGrossRound ? escapeHtml(getCourse(ds.lowGrossRound.courseId).name) : 'No rounds yet'}</div>
                 </div>
                 <div class="card-club rounded-2xl p-3.5 sm:p-4 border-t-4 border-t-amber-500 flex flex-col justify-between">
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-amber-700">High Round</div>
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-amber-700">Highest</div>
                   <div class="mt-2 font-serif text-2xl sm:text-3xl font-bold text-fairway-900 tabular-nums">${ds.highGross ?? '—'}</div>
                   <div class="mt-1 text-[10px] sm:text-[11px] text-stone-500 truncate">${ds.highGrossRound ? escapeHtml(getCourse(ds.highGrossRound.courseId).name) : 'No rounds yet'}</div>
                 </div>
                 <div class="card-club rounded-2xl p-3.5 sm:p-4 border-t-4 border-t-gold-400 flex flex-col justify-between">
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-gold-600">Avg Score</div>
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-gold-600">Average</div>
                   <div class="mt-2 font-serif text-2xl sm:text-3xl font-bold text-fairway-900 tabular-nums">${ds.avgGross !== null ? ds.avgGross.toFixed(1) : '—'}</div>
-                  <div class="mt-1 text-[10px] sm:text-[11px] text-stone-500 truncate">${ds.lowNet !== null ? `Low Net: ${ds.lowNet}` : 'Log a round'}</div>
+                  <div class="mt-1 text-[10px] sm:text-[11px] text-stone-500 truncate">${ds.lowNet !== null ? `Best net ${ds.lowNet}` : 'Log a round'}</div>
                 </div>
               </div>
             </div>
 
-            <!-- Interactive Trend Chart + One-Tap Filter Buttons -->
-            <section class="card-club rounded-2xl p-4 sm:p-5 space-y-4">
-              <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div>
-                  <h3 class="font-serif text-lg font-bold text-fairway-800">${escapeHtml(player.nickname || player.name)}'s Trends</h3>
-                  <p class="text-xs text-stone-500">Tap any metric below to explore round-by-round progress</p>
-                </div>
-                <div class="flex flex-wrap gap-1.5" role="tablist" aria-label="Trend chart metric">
-                  ${metricButtons.map(b => `
-                    <button type="button" data-score-metric="${b.id}" class="px-3 py-1.5 rounded-full text-xs font-bold transition border ${
-                      metric === b.id
-                        ? 'bg-fairway-800 text-white border-fairway-800 shadow-sm'
-                        : 'bg-cream-50 text-stone-600 border-cream-300 hover:bg-cream-100'
-                    }">${b.label}</button>
-                  `).join('')}
+            <!-- Round History Table -->
+            <section class="card-club rounded-2xl overflow-hidden">
+              <div class="px-5 py-4 border-b border-cream-200 flex flex-wrap items-center justify-between gap-2">
+                <h3 class="font-serif text-lg font-bold text-fairway-800">${historyScope === 'all' ? 'Everyone’s rounds' : `${escapeHtml(player.nickname || player.name)}'s rounds`}</h3>
+                <div class="${seeAll ? 'inline-flex' : 'hidden'} p-1 rounded-xl bg-cream-100 border border-cream-200">
+                  <button type="button" data-score-history="player" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${historyScope === 'player' ? 'bg-fairway-800 text-white' : 'text-stone-600'}">${escapeHtml(player.nickname || 'Player')} (${pRoundsDesc.length})</button>
+                  <button type="button" data-score-history="all" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${historyScope === 'all' ? 'bg-fairway-800 text-white' : 'text-stone-600'}">All Group (${state.rounds.length})</button>
                 </div>
               </div>
-              ${metricHasData ? `
-                <div class="relative h-72 w-full">
-                  <canvas id="score-trend-chart"></canvas>
-                </div>
-              ` : `
-                <div class="h-56 rounded-xl bg-cream-50 border border-dashed border-cream-300 flex flex-col items-center justify-center text-center px-6 gap-2">
-                  <i data-lucide="bar-chart-3" class="w-7 h-7 text-stone-300"></i>
-                  <div class="text-sm font-semibold text-stone-600">No ${escapeHtml(metricButtons.find(b => b.id === metric)?.label || '')} data logged yet</div>
-                  <p class="text-xs text-stone-400 max-w-xs">Log a round with ${metric === 'putts' ? 'putts' : metric === 'gir' ? 'GIR' : metric === 'fir' ? 'FIR' : 'scores'} to see ${escapeHtml(player.nickname || player.name)}'s live trend chart.</p>
-                </div>
-              `}
-
-              <!-- Scoring Mix Summary Strip -->
-              <div class="pt-3 border-t border-cream-200">
-                <div class="flex items-center justify-between gap-2 mb-2">
-                  <span class="text-[11px] font-bold uppercase tracking-wider text-stone-500">Scoring Mix (${m.holes} holes${m.holes > 0 && !m.anyExact ? ' · Est. Bogey/Dbl+' : ''})</span>
-                  ${ds.avgPutts !== null ? `<span class="text-[11px] font-semibold text-stone-500 tabular-nums">Avg Putts: <strong class="text-fairway-800">${ds.avgPutts}</strong>${ds.avgGirPct !== null ? ` · GIR: <strong class="text-fairway-800">${ds.avgGirPct}%</strong>` : ''}${ds.avgFirPct !== null ? ` · FIR: <strong class="text-fairway-800">${ds.avgFirPct}%</strong>` : ''}</span>` : ''}
-                </div>
-                <div class="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                  ${mixItems.map(it => {
-                    const pct = m.holes > 0 ? Math.round((it.count / m.holes) * 100) : 0;
-                    return `
-                      <div class="rounded-xl border px-3 py-2 ${it.cls} flex items-center justify-between gap-1.5">
-                        <div class="min-w-0">
-                          <div class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider truncate">
-                            <span class="w-2 h-2 rounded-full ${it.dot} shrink-0"></span>
-                            ${it.label}
-                          </div>
-                          <div class="mt-0.5 text-lg font-bold tabular-nums leading-tight">${it.count}</div>
-                        </div>
-                        <span class="text-[11px] font-bold opacity-75 tabular-nums">${m.holes > 0 ? `${pct}%` : '—'}</span>
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
-              </div>
+              ${tableRounds.length === 0 ? '<div class="p-8 text-center text-sm text-stone-500">No rounds yet. Start one from Caddy, or tap <strong>Log Round</strong>.</div>' : `<div class="divide-y divide-cream-200">${tableRounds.map(r => {
+                const pl = getPlayer(r.playerId), c = getCourse(r.courseId), hs = flRoundHoles(r), n = hs ? hs.length : 18;
+                const parN = hs ? hs.reduce((s, h) => s + Number(h.par || 4), 0) : flCoursePar(c), d = Number(r.gross) - parN, fw = hs ? flFairways(hs) : null;
+                const bits = [r.putts ? `${r.putts} putts` : '', hs ? `${hs.filter(flGir).length} greens` : r.gir ? `${r.gir} greens` : '', fw ? `${fw.hit} of ${fw.opp} fairways` : ''].filter(Boolean).join(' · ');
+                return `<button type="button" data-fl-edit-round="${escapeHtml(r.id)}" class="w-full text-left px-4 py-3 flex items-center gap-3">
+                  <span class="w-14 shrink-0 text-center"><span class="block text-2xl font-extrabold text-fairway-900 tabular-nums leading-none">${r.gross}</span><span class="block text-xs font-bold mt-0.5 ${d < 0 ? 'text-red-700' : 'text-stone-500'}">${d === 0 ? 'Even' : d > 0 ? '+' + d : d}</span></span>
+                  <span class="flex-1 min-w-0">${historyScope === 'all' ? `<span class="block text-xs font-bold text-fairway-700">${escapeHtml(pl.name)}</span>` : ''}<span class="block text-sm font-bold text-fairway-900 truncate">${escapeHtml(c.name)}</span><span class="block text-xs text-stone-500">${escapeHtml(formatDateTiny(r.date))}${n < 18 ? ` · ${n} holes` : ''}</span><span class="block text-xs text-stone-500">${bits}</span></span>
+                  <span class="text-xs font-bold text-fairway-700 shrink-0">Card ›</span></button>`;
+              }).join('')}</div>`}
             </section>
-
+            ` : view === 'practice' ? flPracticeHtml(ds, mine) : !ds.roundsCount ? '<div class="card-club rounded-2xl p-8 text-center"><h3 class="font-serif text-xl font-bold text-fairway-900">No stats yet</h3><p class="mt-1 text-sm text-stone-600">Save a round and your numbers show up here.</p></div>' : `
             <!-- SwingU-Style Strokes Gained Breakdown Card -->
             <section class="card-club rounded-2xl p-4 sm:p-5 space-y-4">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <div class="flex flex-wrap items-center gap-2">
-                    <h3 class="font-serif text-lg font-bold text-fairway-800">Strokes Gained Breakdown</h3>
-                    <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gold-100 text-gold-700 border border-gold-300">Est. vs ${ds.targetHcp} HCP</span>
+                    <h3 class="font-serif text-lg font-bold text-fairway-800">Where you gain and lose shots</h3>
                   </div>
-                  <p class="text-xs text-stone-500">Derived from logged FIR%, GIR%, putts, penalties, chip/pitch &amp; sand shots per 18 holes</p>
+                  <p class="text-xs text-stone-500">Shots per round, estimated. Green is better than the golfers you compare with, red is worse.</p>
+                  <label class="mt-2 flex items-center gap-2 text-xs font-bold text-stone-700">Compare with<select id="sc-bench" class="px-2 py-2 rounded-lg border border-cream-300 bg-white text-sm">${[['own', 'My handicap level'], ['0', 'Scratch'], ['5', '5 handicap'], ['10', '10 handicap'], ['15', '15 handicap'], ['20', '20 handicap'], ['25', '25 handicap']].map(([k, l]) => `<option value="${k}" ${(versus === null ? 'own' : String(versus)) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
                 </div>
                 ${ds.sgTotal !== null ? `
                   <div class="px-3 py-1.5 rounded-xl border text-xs font-bold tabular-nums shrink-0 ${
                     ds.sgTotal >= 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'
                   }">
-                    Net Total: ${ds.sgTotal >= 0 ? '+' : ''}${ds.sgTotal.toFixed(1)} SG
+                    Total: ${ds.sgTotal >= 0 ? '+' : ''}${ds.sgTotal.toFixed(1)} shots
                   </div>
                 ` : ''}
               </div>
@@ -4789,11 +4778,11 @@
                 <div class="flex flex-wrap gap-2">
                   <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                     <i data-lucide="zap" class="w-3.5 h-3.5"></i>
-                    Strongest: ${escapeHtml(ds.strongestSg.label)} (${ds.strongestSg.value >= 0 ? '+' : ''}${ds.strongestSg.value.toFixed(1)})
+                    Strongest: ${escapeHtml(ds.strongestSg.fullLabel)} (${ds.strongestSg.value >= 0 ? '+' : ''}${ds.strongestSg.value.toFixed(1)})
                   </span>
                   <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                     <i data-lucide="target" class="w-3.5 h-3.5"></i>
-                    Biggest Gain Opportunity: ${escapeHtml(ds.opportunitySg.label)} (${ds.opportunitySg.value >= 0 ? '+' : ''}${ds.opportunitySg.value.toFixed(1)})
+                    Work on: ${escapeHtml(ds.opportunitySg.fullLabel)} (${ds.opportunitySg.value >= 0 ? '+' : ''}${ds.opportunitySg.value.toFixed(1)})
                   </span>
                 </div>
               ` : ''}
@@ -4829,7 +4818,7 @@
                         <span class="text-sm font-bold tabular-nums ${!cat.hasData ? 'text-stone-400' : isPos ? 'text-emerald-700' : 'text-rose-600'}">
                           ${cat.hasData ? `${isPos ? '+' : ''}${cat.value.toFixed(1)}` : '—'}
                         </span>
-                        ${cat.hasData ? `<span class="text-[9px] font-bold uppercase text-stone-400">SG</span>` : ''}
+                        ${cat.hasData ? `<span class="text-xs text-stone-500">shots</span>` : ''}
                       </div>
                     </div>
                   `;
@@ -4837,66 +4826,53 @@
               </div>
             </section>
 
-            <!-- Round History Table -->
-            <section class="card-club rounded-2xl overflow-hidden">
-              <div class="px-5 py-4 border-b border-cream-200 flex flex-wrap items-center justify-between gap-2">
-                <h3 class="font-serif text-lg font-bold text-fairway-800">${historyScope === 'all' ? 'All Group Rounds' : `${escapeHtml(player.nickname || player.name)}'s Round History`}</h3>
-                <div class="${seeAll ? 'inline-flex' : 'hidden'} p-1 rounded-xl bg-cream-100 border border-cream-200">
-                  <button type="button" data-score-history="player" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${historyScope === 'player' ? 'bg-fairway-800 text-white' : 'text-stone-600'}">${escapeHtml(player.nickname || 'Player')} (${pRoundsDesc.length})</button>
-                  <button type="button" data-score-history="all" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${historyScope === 'all' ? 'bg-fairway-800 text-white' : 'text-stone-600'}">All Group (${state.rounds.length})</button>
+            ${(() => {
+              const p = ds.parAvg, cells = [['Par 3s', p[3], 'average'], ['Par 4s', p[4], 'average'], ['Par 5s', p[5], 'average'], ['Putts', ds.avgPutts, 'a round'], ['Three-putts', ds.threePuttPct === null ? null : ds.threePuttPct + '%', 'of greens'], ['Greens hit', ds.avgGirPct === null ? null : ds.avgGirPct + '%', 'in regulation'], ['Par saves', ds.scramblePct === null ? null : ds.scramblePct + '%', 'after a miss'], ['Fairways', ds.avgFirPct === null ? null : ds.avgFirPct + '%', ds.missLeft + ds.missRight ? `${ds.missLeft} left, ${ds.missRight} right` : 'hit'], ['Penalties', ds.penPerRd, 'a round']].filter(x => x[1] !== null && x[1] !== undefined);
+              return cells.length ? `<section class="card-club rounded-2xl p-4"><h3 class="font-serif text-lg font-bold text-fairway-900">Key numbers</h3><div class="mt-2 grid grid-cols-3 gap-x-3 gap-y-4">${cells.map(x => `<div><div class="text-xs font-bold text-stone-600">${x[0]}</div><div class="text-2xl font-extrabold text-fairway-900 tabular-nums leading-tight">${x[1]}</div><div class="text-[11px] text-stone-500">${x[2]}</div></div>`).join('')}</div></section>` : '';
+            })()}
+            <!-- Interactive Trend Chart + One-Tap Filter Buttons -->
+            <section class="card-club rounded-2xl p-4 sm:p-5 space-y-4">
+              <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                  <h3 class="font-serif text-lg font-bold text-fairway-800">${escapeHtml(player.nickname || player.name)}'s Trends</h3>
+                  <p class="text-xs text-stone-500">Round by round. Tap to switch.</p>
+                </div>
+                <div class="flex flex-wrap gap-1.5" role="tablist" aria-label="Trend chart metric">
+                  ${metricButtons.map(b => `
+                    <button type="button" data-score-metric="${b.id}" class="px-3 py-1.5 rounded-full text-xs font-bold transition border ${
+                      metric === b.id
+                        ? 'bg-fairway-800 text-white border-fairway-800 shadow-sm'
+                        : 'bg-cream-50 text-stone-600 border-cream-300 hover:bg-cream-100'
+                    }">${b.label}</button>
+                  `).join('')}
                 </div>
               </div>
-              <div class="overflow-x-auto scroll-clean">
-                ${tableRounds.length === 0 ? `
-                  <div class="p-8 text-center text-sm text-stone-400">No rounds logged yet. Tap <strong>Log Round</strong> above to start tracking trends.</div>
-                ` : `
-                  <table class="w-full text-left border-collapse min-w-[660px]">
-                    <thead>
-                      <tr class="bg-cream-100/80 text-[11px] font-semibold uppercase tracking-wider text-stone-500 border-b border-cream-200">
-                        <th class="px-4 py-3">Date</th>
-                        ${historyScope === 'all' ? `<th class="px-4 py-3">Player</th>` : ''}
-                        <th class="px-4 py-3">Course &amp; Tees</th>
-                        <th class="px-3 py-3 text-right">Gross</th>
-                        <th class="px-3 py-3 text-right">Putts</th>
-                        <th class="px-3 py-3 text-right">FIR/GIR</th>
-                        <th class="px-3 py-3 text-right">E / B / P</th>
-                        <th class="px-4 py-3">Notes</th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y divide-cream-200 text-sm">
-                      ${tableRounds.map(r => {
-                        const pl = getPlayer(r.playerId);
-                        const c = getCourse(r.courseId);
-                        const rMix = computeRoundScoringMix(r);
-                        return `
-                          <tr class="hover:bg-cream-50/70 transition ${r.playerId === selectedPid && historyScope === 'all' ? 'bg-fairway-50/40' : ''}">
-                            <td class="px-4 py-2.5 text-xs text-stone-500 whitespace-nowrap">${escapeHtml(formatDateTiny(r.date))}<br><button type="button" data-fl-edit-round="${escapeHtml(r.id)}" class="touch-target mt-1 px-3 rounded-lg border border-cream-300 bg-white text-xs font-bold text-fairway-800">Scorecard</button></td>
-                            ${historyScope === 'all' ? `
-                              <td class="px-4 py-2.5 font-semibold text-fairway-900 whitespace-nowrap">
-                                <span class="inline-flex items-center gap-2">
-                                  <span class="w-6 h-6 rounded-full text-[9px] font-bold text-white flex items-center justify-center shrink-0" style="background:${pl.color}">${flFace(pl)}</span>
-                                  <span>${escapeHtml(pl.name)}</span>
-                                  ${renderNickPill(pl, false)}
-                                </span>
-                              </td>
-                            ` : ''}
-                            <td class="px-4 py-2.5 text-xs">
-                              <div class="font-semibold text-stone-800">${escapeHtml(c.name)}</div>
-                              <div class="text-stone-400">${r.routingLabel ? `${escapeHtml(r.routingLabel)} · ` : ''}${escapeHtml(r.tee)} Tees</div>
-                            </td>
-                            <td class="px-3 py-2.5 text-right font-bold text-fairway-900 tabular-nums">${r.gross}</td>
-                            <td class="px-3 py-2.5 text-right text-stone-600 tabular-nums">${r.putts ?? '—'}</td>
-                            <td class="px-3 py-2.5 text-right text-xs text-stone-500 tabular-nums">${r.fir ?? '—'}/${r.gir ?? '—'}</td>
-                            <td class="px-3 py-2.5 text-right text-xs text-stone-600 tabular-nums">${rMix.eagles}/${rMix.birdies}/${rMix.pars}</td>
-                            <td class="px-4 py-2.5 text-xs text-stone-500 max-w-[180px] truncate">${escapeHtml(r.notes || '')}</td>
-                          </tr>
-                        `;
-                      }).join('')}
-                    </tbody>
-                  </table>
-                `}
+              ${metricHasData ? `
+                <div class="relative h-72 w-full">
+                  <canvas id="score-trend-chart"></canvas>
+                </div>
+              ` : `
+                <div class="h-56 rounded-xl bg-cream-50 border border-dashed border-cream-300 flex flex-col items-center justify-center text-center px-6 gap-2">
+                  <i data-lucide="bar-chart-3" class="w-7 h-7 text-stone-300"></i>
+                  <div class="text-sm font-semibold text-stone-600">No ${escapeHtml(metricButtons.find(b => b.id === metric)?.label || '')} data logged yet</div>
+                  <p class="text-xs text-stone-400 max-w-xs">Log a round with ${metric === 'putts' ? 'putts' : metric === 'gir' ? 'GIR' : metric === 'fir' ? 'FIR' : 'scores'} to see ${escapeHtml(player.nickname || player.name)}'s live trend chart.</p>
+                </div>
+              `}
+
+              <!-- Scoring Mix Summary Strip -->
+              <div class="pt-3 border-t border-cream-200">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-stone-500">Your holes (${m.holes})</span>
+                  
+                </div>
+                <div class="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                  ${mixItems.map(it => `<div class="rounded-xl border px-3 py-2 ${it.cls}"><div class="text-xs font-bold">${it.label}</div><div class="text-lg font-extrabold tabular-nums leading-tight">${it.count}<span class="ml-1.5 text-xs font-bold opacity-75">${m.holes > 0 ? Math.round(it.count / m.holes * 100) + '%' : ''}</span></div></div>`).join('')}
+                </div>
               </div>
             </section>
+
+            ${mine ? flLearnedBagHtml(player) : ''}
+            `}
           </div>
         `;
 
@@ -4905,6 +4881,10 @@
           saveState();
           renderScoresTab(container);
         });
+        container.querySelectorAll('[data-sc-view]').forEach(b => b.addEventListener('click', () => { window._flScoresView = b.dataset.scView; renderScoresTab(container); if (window.lucide) lucide.createIcons(); window.scrollTo(0, 0); }));
+        container.querySelector('#sc-bench')?.addEventListener('change', e => { state.benchHcp = e.target.value; saveState(); renderScoresTab(container); if (window.lucide) lucide.createIcons(); });
+        container.querySelectorAll('[data-drill-filter]').forEach(b => b.addEventListener('click', () => { state.drillFilter = b.dataset.drillFilter; saveState(); const y = window.scrollY; renderScoresTab(container); window.scrollTo(0, y); }));
+        container.querySelectorAll('[data-drill-check]').forEach(c => c.addEventListener('change', () => { state.drillProgress[c.dataset.drillCheck] = c.checked; saveState(); const y = window.scrollY; renderScoresTab(container); window.scrollTo(0, y); }));
         container.querySelector('#scores-log-btn')?.addEventListener('click', openLogRoundModal);
         container.querySelectorAll('[data-fl-edit-round]').forEach(b => b.addEventListener('click', () => openEditRoundModal(b.dataset.flEditRound)));
         container.querySelector('#scores-goto-caddy')?.addEventListener('click', () => { state.activeTab = 'caddy'; saveState(); renderAll(); });
@@ -7609,7 +7589,7 @@
               <!-- Subtle Pre-Round Secondary Links (no duplicate Start Round, no clutter) -->
               <div class="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div class="flex items-center gap-1.5 overflow-x-auto scroll-clean">
-                  <button type="button" id="hud-jump-gamelab" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">Game Lab</button>
+                  <button type="button" id="hud-jump-gamelab" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">Stats and practice</button>
                   <button type="button" id="hud-jump-poker" class="px-3 py-1.5 rounded-xl border border-gold-300 bg-gold-50 hover:bg-gold-100 text-fairway-900 text-xs font-bold shrink-0 transition">♠ Poker &amp; CTP</button>
                   <button type="button" id="hud-jump-leaderboard" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">Leaderboard</button>
                 </div>
@@ -8077,7 +8057,7 @@
         if (endRoundBtn) endRoundBtn.addEventListener('click', () => openEndRoundModal(container));
         if (roundActive) bindQuickScoreDropdownEvents(container, course);
         const hudGl = container.querySelector('#hud-jump-gamelab');
-        if (hudGl) hudGl.addEventListener('click', () => { state.activeTab = 'gamelab'; saveState(); renderAll(); });
+        if (hudGl) hudGl.addEventListener('click', () => { window._flScoresView = 'stats'; state.activeTab = 'scores'; saveState(); renderAll(); });
         const hudPoker = container.querySelector('#hud-jump-poker');
         if (hudPoker) hudPoker.addEventListener('click', () => { state.activeTab = 'poker'; saveState(); renderAll(); });
         const hudLb = container.querySelector('#hud-jump-leaderboard');
@@ -8364,7 +8344,7 @@
           const s = Number(h.score), p = Number(h.putts) || 0;
           if (!h.logged && s === old) h.score = par;
           else if (h.logged && !!h.gir === (s - p <= old - 2)) h.gir = s - p <= par - 2;
-          if (par === 3) h.fairway = 'na'; else if (h.fairway === 'na') h.fairway = 'hit';
+          if (par === 3) h.fairway = 'na'; else if (h.fairway === 'na') h.fairway = '';
           h.par = par;
         });
       }
@@ -8381,14 +8361,14 @@
             par: meta.par,
             yards: meta.yards,
             score: meta.par,
-            fairway: meta.par === 3 ? 'na' : 'hit', // hit | left | right | na
+            fairway: meta.par === 3 ? 'na' : '', // '' (not recorded) | hit | left | right | na
             gir: true,
             putts: 2,
             sandShots: 0,
             chips: 0,
             upAndDown: null, // null | true | false
             penalties: 0,
-            driveYds: meta.par === 3 ? '' : 230,
+            driveYds: '',
             shots: [],
             logged: false
           };
@@ -8429,7 +8409,7 @@
         const roundRec = {
           id: 'r' + (Date.parse(ar.startedAt || '') || Date.now()) + '-' + me.id,
           playerId: me.id,
-          date: ar.date || flToday(),
+          date: Date.parse(ar.startedAt || '') ? flToday(new Date(ar.startedAt)) : ar.date || flToday(),
           courseId: course.id,
           tee: ar.tee || (course.tees && course.tees[0] && course.tees[0].name) || 'Standard',
           frontNine: ar.frontNine || null,
@@ -8437,7 +8417,7 @@
           routingLabel: ar.routingLabel || null,
           gross: sum.score,
           putts: sum.putts,
-          fir: sum.firHit,
+          fir: sum.firOpp ? sum.firHit : null,
           gir: sum.gir,
           eagles: sum.eagles,
           birdies: sum.birdies,
@@ -8478,8 +8458,8 @@
           const hp = Number(h.par || 4);
           score += hs;
           parSum += hp;
-          if (hp !== 3) { firOpp++; if (h.fairway === 'hit') firHit++; }
-          if (h.gir) gir++;
+          if (hp !== 3 && ['hit', 'left', 'right'].includes(h.fairway)) { firOpp++; if (h.fairway === 'hit') firHit++; }
+          if (flGir(h)) gir++;
           putts += Number(h.putts || 0);
           penalties += Number(h.penalties || 0);
           sandShots += Number(h.sandShots || 0);
@@ -8567,29 +8547,20 @@
                 </div>
               </div>
 
-              <!-- Compact Fairway & GIR Row -->
-              <div class="grid grid-cols-2 gap-2.5">
+              <!-- Fairway -->
+              <div class="${isPar3 ? 'hidden' : ''}">
                 <div>
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">Fairway</div>
-                  <input type="hidden" name="fairway" id="qs-fir-val" value="${isPar3 ? 'na' : (hData.fairway || 'hit')}" />
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">Fairway (optional)</div>
+                  <input type="hidden" name="fairway" id="qs-fir-val" value="${isPar3 ? 'na' : (hData.fairway || '')}" />
                   ${isPar3 ? `
                     <div class="py-1.5 px-2 rounded-lg bg-cream-100 border border-cream-200 text-center text-[11px] font-semibold text-stone-400">N/A (Par 3)</div>
                   ` : `
                     <div class="grid grid-cols-3 gap-1">
                       ${[['left', 'L'], ['hit', 'Hit'], ['right', 'R']].map(([k, lbl]) => `
-                        <button type="button" data-qs-fir="${k}" class="py-1.5 rounded-lg border text-[11px] font-bold transition ${(hData.fairway || 'hit') === k ? (k === 'hit' ? 'bg-emerald-700 text-white border-emerald-800' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-stone-600 border-cream-300 hover:bg-cream-100'}">${lbl}</button>
+                        <button type="button" data-qs-fir="${k}" class="py-1.5 rounded-lg border text-[11px] font-bold transition ${(hData.fairway || '') === k ? (k === 'hit' ? 'bg-emerald-700 text-white border-emerald-800' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-stone-600 border-cream-300 hover:bg-cream-100'}">${lbl}</button>
                       `).join('')}
                     </div>
                   `}
-                </div>
-                <div>
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">GIR</div>
-                  <input type="hidden" name="gir" id="qs-gir-val" value="${hData.gir ? 'yes' : 'no'}" />
-                  <div class="grid grid-cols-2 gap-1">
-                    ${[['yes', 'Yes'], ['no', 'No']].map(([k, lbl]) => `
-                      <button type="button" data-qs-gir="${k}" class="py-1.5 rounded-lg border text-[11px] font-bold transition ${(hData.gir ? 'yes' : 'no') === k ? (k === 'yes' ? 'bg-emerald-700 text-white border-emerald-800' : 'bg-stone-600 text-white border-stone-700') : 'bg-white text-stone-600 border-cream-300 hover:bg-cream-100'}">${lbl}</button>
-                    `).join('')}
-                  </div>
                 </div>
               </div>
 
@@ -8684,25 +8655,12 @@
         const firInp = dd.querySelector('#qs-fir-val');
         dd.querySelectorAll('[data-qs-fir]').forEach(btn => {
           btn.addEventListener('click', () => {
-            const k = btn.dataset.qsFir;
+            const k = firInp && firInp.value === btn.dataset.qsFir ? '' : btn.dataset.qsFir; // tap again to clear
             if (firInp) firInp.value = k;
             dd.querySelectorAll('[data-qs-fir]').forEach(b => {
               const bk = b.dataset.qsFir;
               const active = bk === k;
               b.className = `py-1.5 rounded-lg border text-[11px] font-bold transition ${active ? (bk === 'hit' ? 'bg-emerald-700 text-white border-emerald-800' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-stone-600 border-cream-300 hover:bg-cream-100'}`;
-            });
-          });
-        });
-
-        const girInp = dd.querySelector('#qs-gir-val');
-        dd.querySelectorAll('[data-qs-gir]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const k = btn.dataset.qsGir;
-            if (girInp) girInp.value = k;
-            dd.querySelectorAll('[data-qs-gir]').forEach(b => {
-              const bk = b.dataset.qsGir;
-              const active = bk === k;
-              b.className = `py-1.5 rounded-lg border text-[11px] font-bold transition ${active ? (bk === 'yes' ? 'bg-emerald-700 text-white border-emerald-800' : 'bg-stone-600 text-white border-stone-700') : 'bg-white text-stone-600 border-cream-300 hover:bg-cream-100'}`;
             });
           });
         });
@@ -8713,8 +8671,9 @@
           hData.hole = curNum;
           hData.score = Math.max(1, Math.min(15, parseInt(scoreInp ? scoreInp.value : hData.score, 10) || hData.par));
           hData.putts = Math.max(0, Math.min(8, parseInt(puttsInp ? puttsInp.value : hData.putts, 10) || 0));
-          hData.fairway = String(firInp ? firInp.value : (hData.par === 3 ? 'na' : 'hit'));
-          hData.gir = (girInp ? girInp.value : 'yes') === 'yes';
+          hData.fairway = String(firInp ? firInp.value : (hData.par === 3 ? 'na' : ''));
+          if (['hit', 'left', 'right'].includes(hData.fairway)) hData.fwSet = true;
+          hData.gir = flGir(hData);
           hData.logged = true;
           hData.updatedAt = new Date().toISOString();
           state.activeRound.courseId = course.id;
@@ -8776,7 +8735,7 @@
                   <h3 class="font-serif text-lg font-bold text-fairway-800">Hole Shot Tracker (1–18)</h3>
                   <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gold-100 text-gold-600">Pro Tracker</span>
                 </div>
-                <p class="text-xs text-stone-500">Log individual shots &amp; hole stats for <strong>${escapeHtml(course.name)}</strong> — feeds Game Lab Strokes Gained</p>
+                <p class="text-xs text-stone-500">Log individual shots &amp; hole stats for <strong>${escapeHtml(course.name)}</strong> — used in Scores, Stats</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <button id="ht-prev-hole" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white hover:bg-cream-100 text-xs font-bold text-fairway-800 whitespace-nowrap shrink-0">← Prev</button>
@@ -8874,16 +8833,10 @@
                     <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Fairway</label>
                     <select name="fairway" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 text-xs">
                       <option value="na" ${hData.fairway === 'na' ? 'selected' : ''}>N/A (Par 3)</option>
+                      <option value="" ${!hData.fairway ? 'selected' : ''}>Not recorded</option>
                       <option value="hit" ${hData.fairway === 'hit' ? 'selected' : ''}>Hit</option>
                       <option value="left" ${hData.fairway === 'left' ? 'selected' : ''}>Miss Left</option>
                       <option value="right" ${hData.fairway === 'right' ? 'selected' : ''}>Miss Right</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">GIR</label>
-                    <select name="gir" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 text-xs">
-                      <option value="yes" ${hData.gir ? 'selected' : ''}>Yes</option>
-                      <option value="no" ${!hData.gir ? 'selected' : ''}>No</option>
                     </select>
                   </div>
                   <div>
@@ -8915,7 +8868,7 @@
 
             <!-- Finish & Save Round Footer -->
             <div class="pt-3 border-t border-cream-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div class="text-xs text-stone-500">Saving pushes all logged holes, stats &amp; shot carries to <strong>Scores &amp; Game Lab</strong>.</div>
+              <div class="text-xs text-stone-500">Saving sends your holes, stats and shots to <strong>Scores</strong>.</div>
               <div class="flex items-center gap-2 shrink-0">
                 <button id="ht-reset-round" type="button" class="px-3 py-2 rounded-lg border border-cream-300 text-xs font-semibold text-stone-600 hover:bg-cream-100">Clear Active Round</button>
                 <button id="ht-finish-round" type="button" class="px-4 py-2 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold shadow-sm">Finish &amp; Save Round</button>
@@ -8987,8 +8940,9 @@
           const fd = new FormData(e.target);
           hData.score = Math.max(1, parseInt(fd.get('score'), 10) || hData.par);
           hData.putts = Math.max(0, parseInt(fd.get('putts'), 10) || 0);
-          hData.fairway = String(fd.get('fairway') || 'na');
-          hData.gir = fd.get('gir') === 'yes';
+          hData.fairway = Number(hData.par) === 3 ? 'na' : String(fd.get('fairway') || '');
+          if (['hit', 'left', 'right'].includes(hData.fairway)) hData.fwSet = true;
+          hData.gir = flGir(hData);
           hData.sandShots = Math.max(0, parseInt(fd.get('sandShots'), 10) || 0);
           hData.chips = Math.max(0, parseInt(fd.get('chips'), 10) || 0);
           hData.penalties = Math.max(0, parseInt(fd.get('penalties'), 10) || 0);
@@ -10701,7 +10655,7 @@
                 if (!s) continue;
                 const par = flPar(c, h), old = byHole[h] || {}, pt = num('p' + h) ?? 0;
                 const same = Number(old.score) === s && Number(old.putts) === pt && Number(old.par) === par;
-                holes[h] = Object.assign({ fairway: par === 3 ? 'na' : 'hit' }, old, { hole: h, par, score: s, putts: pt, logged: true, gir: same ? !!old.gir : s - pt <= par - 2 });
+                holes[h] = Object.assign({ fairway: par === 3 ? 'na' : '' }, old, { hole: h, par, score: s, putts: pt, logged: true, gir: s - pt <= par - 2 });
                 gross += s; putts += pt; if (holes[h].gir) gir++;
                 const d = s - par;
                 mix[d <= -2 ? 'eagles' : d === -1 ? 'birdies' : d === 0 ? 'pars' : d === 1 ? 'bogeys' : 'doublePlus']++;
@@ -11009,7 +10963,7 @@
         saveState();
       }
 
-      // ================= TAB 5.5: GAME LAB (SWINGU-PRO ANALYTICS & DRILLS) =================
+      // ================= PRACTICE: DRILLS AND VIDEOS (shown in Scores) =================
       const PRACTICE_DRILLS = [
         { id: 'd1', cat: 'Driving', title: 'Gate Tee-Shot Calibration', reps: '15 drives', goal: 'Hit 10/15 through a 25-yd target window', steps: 'Set two alignment sticks 20 yds ahead mimicking a fairway chute. Alternate smooth 80% swing and stock swing.', yt: 'https://www.youtube.com/results?search_query=golf+driver+accuracy+fairway+gate+drill+rick+shiels' },
         { id: 'd2', cat: 'Driving', title: 'Start-Line & Tempo Check', reps: '12 drives', goal: 'Zero two-way misses', steps: 'Pick one tree/sign behind the range. Pause briefly at the top and commit to your primary curve.', yt: 'https://www.youtube.com/results?search_query=stop+slicing+driver+golf+drill+danny+maude' },
@@ -11022,310 +10976,56 @@
         { id: 'd9', cat: 'Course Mgmt', title: 'Pre-Round Target & Miss Plan', reps: 'Before round', goal: 'Pick safe side on every Par 4/5 tee', steps: 'Before every approach, identify the BIG miss (water/deep bunker) and aim away from it using your Plays-Like yardage.', yt: 'https://www.youtube.com/results?search_query=golf+course+management+break+80+90+golf+sidekick' }
       ];
 
-      function computeProAnalytics(playerId, targetHcp) {
-        const rounds = state.rounds.filter(r => r.playerId === playerId);
-        // Benchmarks per 18 holes by target handicap
-        const b = {
-          firPct: Math.max(32, 68 - targetHcp * 1.1),
-          girPct: Math.max(18, 65 - targetHcp * 1.65),
-          putts: 28.5 + targetHcp * 0.28,
-          penalties: 0.4 + targetHcp * 0.14,
-          scramblePct: Math.max(18, 62 - targetHcp * 1.4)
-        };
-
-        let firHit = 0, firLeft = 0, firRight = 0, firOpp = 0;
-        let girHit = 0, holesTotal = 0;
-        let puttsTotal = 0, puttsOnGir = 0, threePutts = 0;
-        let sandOpps = 0, sandSaves = 0;
-        let scrambleOpps = 0, scrambleSaves = 0;
-        let penTotal = 0;
-        let drives = [];
-        let parSums = { 3: [0,0], 4: [0,0], 5: [0,0] };
-        let clubMap = {};
-
-        rounds.forEach(r => {
-          if (r.holesData && typeof r.holesData === 'object') {
-            Object.values(r.holesData).forEach(h => {
-              if (!h || !h.logged) return;
-              holesTotal++;
-              const p = Number(h.par || 4);
-              if (parSums[p]) { parSums[p][0] += Number(h.score || p); parSums[p][1]++; }
-              if (p !== 3) {
-                firOpp++;
-                if (h.fairway === 'hit') firHit++;
-                else if (h.fairway === 'left') firLeft++;
-                else if (h.fairway === 'right') firRight++;
-              }
-              if (h.gir) {
-                girHit++;
-                puttsOnGir += Number(h.putts || 0);
-              } else {
-                scrambleOpps++;
-                if (h.upAndDown || h.score <= p) scrambleSaves++;
-              }
-              if (Number(h.sandShots || 0) > 0) {
-                sandOpps++;
-                if (h.upAndDown || h.score <= p) sandSaves++;
-              }
-              const pt = Number(h.putts || 0);
-              puttsTotal += pt;
-              if (pt >= 3) threePutts++;
-              penTotal += Number(h.penalties || 0);
-              if (h.driveYds && Number(h.driveYds) > 50) drives.push(Number(h.driveYds));
-            });
-          } else {
-            // Fallback from summary round fields
-            holesTotal += 18;
-            firOpp += 14;
-            firHit += Number(r.fir || 0);
-            girHit += Number(r.gir || 0);
-            puttsTotal += Number(r.putts || 34);
-            penTotal += Number(r.penalties || 0);
-          }
-          if (Array.isArray(r.shots)) {
-            r.shots.forEach(s => {
-              if (s.club && s.club !== 'Putter' && Number(s.distance) > 10) {
-                if (!clubMap[s.club]) clubMap[s.club] = [];
-                clubMap[s.club].push(Number(s.distance));
-              }
-            });
-          }
-        });
-
-        const hasData = holesTotal > 0;
-        const eqRounds = hasData ? (holesTotal / 18) : 0;
-        const firPct = firOpp ? Math.round((firHit / firOpp) * 100) : 0;
-        const leftMissPct = (firLeft + firRight) ? Math.round((firLeft / (firLeft + firRight)) * 100) : 0;
-        const rightMissPct = (firLeft + firRight) ? Math.round((firRight / (firLeft + firRight)) * 100) : 0;
-        const girPct = holesTotal ? Math.round((girHit / holesTotal) * 100) : 0;
-        const puttsPerRd = eqRounds ? Math.round((puttsTotal / eqRounds) * 10) / 10 : 0;
-        const puttsPerGir = girHit ? Math.round((puttsOnGir / girHit) * 100) / 100 : 0;
-        const threePuttAvoid = holesTotal ? Math.round(((holesTotal - threePutts) / holesTotal) * 100) : 100;
-        const scramblePct = scrambleOpps ? Math.round((scrambleSaves / scrambleOpps) * 100) : 0;
-        const sandSavePct = sandOpps ? Math.round((sandSaves / sandOpps) * 100) : 0;
-        const penPerRd = eqRounds ? Math.round((penTotal / eqRounds) * 10) / 10 : 0;
-        const avgDrive = drives.length ? Math.round(drives.reduce((a, c) => a + c, 0) / drives.length) : null;
-        const longDrive = drives.length ? Math.max(...drives) : null;
-
-        // Estimated Strokes Gained vs Target Handicap per 18 holes
-        const sgDrive = hasData ? Math.round(((firPct - b.firPct) * 0.06) * 10) / 10 : 0;
-        const sgApp = hasData ? Math.round(((girPct - b.girPct) * 0.14) * 10) / 10 : 0;
-        const sgShort = hasData ? Math.round(((scramblePct - b.scramblePct) * 0.09) * 10) / 10 : 0;
-        const sgPutt = hasData ? Math.round((b.putts - puttsPerRd) * 10) / 10 : 0;
-        const sgPen = hasData ? Math.round((b.penalties - penPerRd) * 1.1 * 10) / 10 : 0;
-
-        const categories = [
-          { key: 'Driving', sg: sgDrive, relHcp: Math.max(0, Math.min(36, Math.round(targetHcp - sgDrive * 2.2))) },
-          { key: 'Approach', sg: sgApp, relHcp: Math.max(0, Math.min(36, Math.round(targetHcp - sgApp * 2.0))) },
-          { key: 'Short Game', sg: sgShort, relHcp: Math.max(0, Math.min(36, Math.round(targetHcp - sgShort * 2.2))) },
-          { key: 'Putting', sg: sgPutt, relHcp: Math.max(0, Math.min(36, Math.round(targetHcp - sgPutt * 2.2))) },
-          { key: 'Penalties', sg: sgPen, relHcp: Math.max(0, Math.min(36, Math.round(targetHcp - sgPen * 2.0))) }
-        ];
-        const priorityCat = [...categories].sort((a, c) => a.sg - c.sg)[0].key;
-
-        return {
-          hasData, holesTotal, roundsCount: rounds.length,
-          firPct, leftMissPct, rightMissPct, girPct,
-          puttsPerRd, puttsPerGir, threePuttAvoid,
-          scramblePct, sandSavePct, penPerRd,
-          avgDrive, longDrive, parSums,
-          categories, priorityCat, clubMap
-        };
+      const FL_FOCUS = { OTT: 'Driving', APP: 'Approach', ARG: 'Short Game', SAND: 'Bunkers', PUTT: 'Putting' };
+      const flYt = q => 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q);
+      // What to work on, and why, from the player's own rounds
+      function flFocus(ds) {
+        const o = ds.opportunitySg, me = Math.round(ds.currentIndex);
+        if (!ds.roundsCount || !o) return null;
+        const b = ds.bench, typical = ds.versusOther ? `a ${ds.targetHcp} handicap` : 'golfers at your handicap';
+        const why = {
+          OTT: `You hit ${ds.avgFirPct}% of fairways. For ${typical}, about ${Math.round(b.firPct)}% is typical.`,
+          APP: `You hit ${ds.avgGirPct}% of greens. For ${typical}, about ${Math.round(b.girPct)}% is typical.`,
+          ARG: ds.scramblePct !== null ? `You save par on ${ds.scramblePct}% of the greens you miss. For ${typical}, about ${Math.round(b.scramblePct)}% is typical.` : 'Your scores suggest shots are getting away around the green.',
+          SAND: 'Bunkers are costing you the most compared with ' + typical + '.',
+          PUTT: `You average ${ds.avgPutts} putts a round. For ${typical}, about ${Math.round(b.putts)} is typical.`
+        }[o.key];
+        return { key: o.key, cat: FL_FOCUS[o.key], title: o.fullLabel, why, good: o.value >= 0 };
       }
-
-      function renderGameLabTab(container) {
-        const me = getCurrentPlayer();
-        const targetHcp = Number(state.targetBenchmarkHcp ?? 10);
-        const a = computeProAnalytics(me.id, targetHcp);
-        const filter = state.drillFilter || 'priority';
-        const priorityMapped = a.priorityCat === 'Penalties' ? 'Course Mgmt' : a.priorityCat;
-        const activeFilterCat = filter === 'priority' ? priorityMapped : filter;
-        const filteredDrills = filter === 'All'
-          ? PRACTICE_DRILLS
-          : PRACTICE_DRILLS.filter(d => d.cat === activeFilterCat);
-
-        const bag = normalizeBag(me.bag).filter(b => b.type !== 'Putter' && b.carry > 0);
-
-        container.innerHTML = `
-          <div class="space-y-6">
-            <!-- Benchmark Bar -->
-            <section class="card-club rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div class="flex items-center gap-2">
-                  <h3 class="font-serif text-lg font-bold text-fairway-800">Game Lab · Pro Analytics</h3>
-                  <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gold-100 text-gold-600">Estimated SG</span>
-                </div>
-                <p class="text-xs text-stone-500">Strokes-Gained-style benchmarks vs. selected target handicap (${a.roundsCount} round${a.roundsCount === 1 ? '' : 's'} analyzed)</p>
-              </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <span class="text-[11px] font-semibold uppercase text-stone-500">Target Hcp:</span>
-                <select id="gl-bench-sel" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white text-xs font-bold text-fairway-900">
-                  ${[0, 5, 10, 15, 20, 25].map(v => `<option value="${v}" ${targetHcp === v ? 'selected' : ''}>${v === 0 ? 'Scratch (0)' : v + ' Hcp'}</option>`).join('')}
-                </select>
-              </div>
-            </section>
-
-            ${!a.hasData ? `
-              <section class="card-club rounded-2xl p-8 text-center space-y-3 bg-fairway-800 text-cream-50 border border-fairway-900">
-                <div class="w-12 h-12 rounded-full bg-gold-400/20 border border-gold-400/40 text-gold-300 flex items-center justify-center mx-auto">
-                  <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
-                </div>
-                <h3 class="font-serif text-2xl font-bold text-white">No Tracked Rounds Yet</h3>
-                <p class="text-xs sm:text-sm text-cream-100/85 max-w-md mx-auto">Log holes in the <strong>On-Course Caddy → Hole Shot Tracker</strong> (or enter a round in <strong>Scores</strong>) to unlock your Strokes-Gained breakdown, Relative Handicap by category, and #1 Practice Priority.</p>
-                <button id="gl-goto-caddy" class="px-5 py-2.5 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold transition">Open Hole Shot Tracker</button>
-              </section>
-            ` : `
-              <!-- #1 Practice Priority Banner -->
-              <section class="rounded-2xl p-5 bg-gradient-to-r from-fairway-800 to-fairway-700 text-cream-50 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <div class="text-[11px] uppercase tracking-wider text-gold-300 font-bold">#1 Practice Priority (vs. ${targetHcp === 0 ? 'Scratch' : targetHcp + ' Hcp'})</div>
-                  <div class="font-serif text-2xl font-bold text-white mt-0.5">${escapeHtml(a.priorityCat)}</div>
-                  <p class="text-xs text-cream-100/85 mt-1">Biggest estimated strokes-lost category. Personalized drills are queued below.</p>
-                </div>
-                <div class="px-4 py-2.5 rounded-xl bg-fairway-900/50 border border-gold-400/40 text-right shrink-0">
-                  <div class="text-[10px] uppercase text-gold-300 font-semibold">Holes Tracked</div>
-                  <div class="text-2xl font-bold text-white tabular-nums">${a.holesTotal}</div>
-                </div>
-              </section>
-
-              <!-- Estimated Strokes Gained + Relative Handicap Cards -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                ${a.categories.map(cat => {
-                  const pos = cat.sg >= 0;
-                  const pct = Math.min(100, Math.max(8, 50 + cat.sg * 10));
-                  return `
-                    <div class="card-club rounded-xl p-4 space-y-2 ${cat.key === a.priorityCat ? 'ring-2 ring-gold-400' : ''}">
-                      <div class="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                        <span>${escapeHtml(cat.key)}</span>
-                        ${cat.key === a.priorityCat ? '<span class="text-gold-600">Focus</span>' : ''}
-                      </div>
-                      <div class="text-2xl font-bold tabular-nums ${pos ? 'text-emerald-700' : 'text-red-700'}">${pos ? '+' : ''}${cat.sg.toFixed(1)}</div>
-                      <div class="w-full h-2 rounded-full bg-cream-200 overflow-hidden">
-                        <div class="h-full rounded-full ${pos ? 'bg-emerald-600' : 'bg-red-500'}" style="width:${pct}%"></div>
-                      </div>
-                      <div class="text-[11px] text-stone-500 tabular-nums">Plays like a <strong>${cat.relHcp} Hcp</strong></div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-
-              <!-- Key Stats Grid -->
-              <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-                <div class="card-club rounded-xl p-3.5"><div class="text-[10px] font-bold uppercase text-stone-500">Fairways Hit</div><div class="text-xl font-bold text-fairway-800 tabular-nums mt-0.5">${a.firPct}%</div><div class="text-[10px] text-stone-400">L ${a.leftMissPct}% / R ${a.rightMissPct}%</div></div>
-                <div class="card-club rounded-xl p-3.5"><div class="text-[10px] font-bold uppercase text-stone-500">Avg / Long Drive</div><div class="text-xl font-bold text-fairway-800 tabular-nums mt-0.5">${a.avgDrive ?? '—'}</div><div class="text-[10px] text-stone-400">Longest: ${a.longDrive ?? '—'}y</div></div>
-                <div class="card-club rounded-xl p-3.5"><div class="text-[10px] font-bold uppercase text-stone-500">GIR %</div><div class="text-xl font-bold text-fairway-800 tabular-nums mt-0.5">${a.girPct}%</div><div class="text-[10px] text-stone-400">Greens hit</div></div>
-                <div class="card-club rounded-xl p-3.5"><div class="text-[10px] font-bold uppercase text-stone-500">Scramble / Sand</div><div class="text-xl font-bold text-fairway-800 tabular-nums mt-0.5">${a.scramblePct}%</div><div class="text-[10px] text-stone-400">Sand Save: ${a.sandSavePct}%</div></div>
-                <div class="card-club rounded-xl p-3.5"><div class="text-[10px] font-bold uppercase text-stone-500">Putts / Rd</div><div class="text-xl font-bold text-fairway-800 tabular-nums mt-0.5">${a.puttsPerRd}</div><div class="text-[10px] text-stone-400">Per GIR: ${a.puttsPerGir || '—'} · 3-Putt Avoid: ${a.threePuttAvoid}%</div></div>
-                <div class="card-club rounded-xl p-3.5"><div class="text-[10px] font-bold uppercase text-stone-500">Penalties / Rd</div><div class="text-xl font-bold text-fairway-800 tabular-nums mt-0.5">${a.penPerRd}</div><div class="text-[10px] text-stone-400">P3: ${a.parSums[3][1] ? (a.parSums[3][0]/a.parSums[3][1]).toFixed(1) : '—'} · P4: ${a.parSums[4][1] ? (a.parSums[4][0]/a.parSums[4][1]).toFixed(1) : '—'} · P5: ${a.parSums[5][1] ? (a.parSums[5][0]/a.parSums[5][1]).toFixed(1) : '—'}</div></div>
-              </div>
-
-              <!-- Club Distance Tracker -->
-              <section class="card-club rounded-2xl overflow-hidden">
-                <div class="px-5 py-3.5 border-b border-cream-200 flex items-center justify-between">
-                  <h4 class="font-serif text-base font-bold text-fairway-800">Club Distance Tracker (Real Avg vs. Bag Baseline)</h4>
-                </div>
-                <div class="overflow-x-auto scroll-clean">
-                  <table class="w-full text-left border-collapse text-xs min-w-[440px]">
-                    <thead>
-                      <tr class="bg-cream-100 text-[10px] font-bold uppercase text-stone-500 border-b border-cream-200">
-                        <th class="px-4 py-2.5">Club</th>
-                        <th class="px-3 py-2.5 text-right">Bag Baseline</th>
-                        <th class="px-3 py-2.5 text-right">Tracked Avg</th>
-                        <th class="px-3 py-2.5 text-right">Shots Logged</th>
-                        <th class="px-4 py-2.5 text-right">Delta</th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y divide-cream-200 tabular-nums">
-                      ${bag.map(b => {
-                        const logged = a.clubMap[b.club] || [];
-                        const avg = logged.length ? Math.round(logged.reduce((s, v) => s + v, 0) / logged.length) : null;
-                        const delta = avg !== null ? avg - b.carry : null;
-                        return `
-                          <tr class="hover:bg-cream-50">
-                            <td class="px-4 py-2 font-bold text-fairway-900">${escapeHtml(b.club)}</td>
-                            <td class="px-3 py-2 text-right text-stone-600">${b.carry}y</td>
-                            <td class="px-3 py-2 text-right font-semibold text-fairway-800">${avg !== null ? avg + 'y' : '—'}</td>
-                            <td class="px-3 py-2 text-right text-stone-400">${logged.length}</td>
-                            <td class="px-4 py-2 text-right font-bold ${delta === null ? 'text-stone-300' : delta >= 0 ? 'text-emerald-700' : 'text-amber-700'}">${delta === null ? '—' : (delta >= 0 ? '+' : '') + delta + 'y'}</td>
-                          </tr>
-                        `;
-                      }).join('')}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            `}
-
-            <!-- Personalized Practice Drills & Instructional Video Library -->
-            <section class="card-club rounded-2xl p-5 space-y-4">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 class="font-serif text-lg font-bold text-fairway-800">Drills &amp; Video Library</h3>
-                  <p class="text-xs text-stone-500">Range-ready drills &amp; verified YouTube coaching searches tailored to your game</p>
-                </div>
-                <div class="flex flex-wrap gap-1.5">
-                  ${['priority', 'All', 'Driving', 'Approach', 'Short Game', 'Putting', 'Bunkers', 'Course Mgmt'].map(cat => `
-                    <button data-drill-filter="${cat}" class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
-                      filter === cat ? 'bg-fairway-700 text-white' : 'bg-cream-100 text-stone-600 hover:bg-cream-200'
-                    }">${cat === 'priority' ? '★ Priority' : cat}</button>
-                  `).join('')}
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                ${filteredDrills.map(d => {
-                  const done = !!state.drillProgress[d.id];
-                  return `
-                    <div class="p-4 rounded-xl border ${done ? 'bg-emerald-50/50 border-emerald-200' : 'bg-white border-cream-200'} flex flex-col justify-between gap-3">
-                      <div class="space-y-1.5">
-                        <div class="flex items-center justify-between gap-2">
-                          <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-gold-100 text-gold-600">${escapeHtml(d.cat)}</span>
-                          <span class="text-[10px] font-semibold text-stone-400">${escapeHtml(d.reps)}</span>
-                        </div>
-                        <h4 class="text-sm font-bold text-fairway-900">${escapeHtml(d.title)}</h4>
-                        <p class="text-xs text-stone-600 leading-relaxed">${escapeHtml(d.steps)}</p>
-                        <p class="text-[11px] font-semibold text-fairway-700">Goal: ${escapeHtml(d.goal)}</p>
-                      </div>
-                      <div class="pt-2.5 border-t border-cream-200 flex items-center justify-between gap-2">
-                        <label class="flex items-center gap-1.5 text-xs font-semibold text-stone-700 cursor-pointer whitespace-nowrap shrink-0">
-                          <input type="checkbox" data-drill-check="${d.id}" ${done ? 'checked' : ''} class="rounded border-cream-300 text-fairway-700" />
-                          <span>${done ? 'Completed' : 'Mark Done'}</span>
-                        </label>
-                        <a href="${d.yt}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[10px] font-bold transition whitespace-nowrap shrink-0">
-                          <i data-lucide="play" class="w-3 h-3 shrink-0"></i> YouTube
-                        </a>
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </section>
-          </div>
-        `;
-
-        const benchSel = container.querySelector('#gl-bench-sel');
-        if (benchSel) benchSel.addEventListener('change', (e) => {
-          state.targetBenchmarkHcp = parseInt(e.target.value, 10);
-          saveState();
-          renderGameLabTab(container);
-        });
-        const goCaddy = container.querySelector('#gl-goto-caddy');
-        if (goCaddy) goCaddy.addEventListener('click', () => { state.activeTab = 'caddy'; saveState(); renderAll(); });
-
-        container.querySelectorAll('[data-drill-filter]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            state.drillFilter = btn.dataset.drillFilter;
-            saveState();
-            renderGameLabTab(container);
-          });
-        });
-        container.querySelectorAll('[data-drill-check]').forEach(chk => {
-          chk.addEventListener('change', () => {
-            state.drillProgress[chk.dataset.drillCheck] = chk.checked;
-            saveState();
-            renderGameLabTab(container);
-          });
-        });
+      // Video searches written from this player's own numbers
+      function flVideos(ds, focus) {
+        const out = [], avg = ds.avgGross || 72 + ds.currentIndex, goal = [75, 80, 85, 90, 95, 100, 110].filter(g => g <= avg - 2).pop(), lvl = ds.currentIndex >= 18 ? 'high handicap golfer' : ds.currentIndex >= 9 ? 'mid handicap golfer' : 'low handicap golfer';
+        if (focus) {
+          if (focus.key === 'PUTT') out.push(ds.threePuttPct >= 10 ? { t: 'Stop three-putting', w: `You three-putted ${ds.threePutts} time${ds.threePutts === 1 ? '' : 's'}`, q: 'golf stop three putting distance control ' + lvl } : { t: 'Hole more short putts', w: 'Lower your putts per round', q: 'golf hole more short putts drill ' + lvl });
+          if (focus.key === 'OTT') out.push(ds.missRight > ds.missLeft ? { t: 'Stop missing right', w: 'Most of your fairway misses go right', q: 'golf driver fix miss right slice ' + lvl } : ds.missLeft > ds.missRight ? { t: 'Stop missing left', w: 'Most of your fairway misses go left', q: 'golf driver fix miss left hook ' + lvl } : { t: 'Hit more fairways', w: 'Keep the driver in play', q: 'golf hit more fairways driver ' + lvl });
+          if (focus.key === 'APP') out.push({ t: 'Hit more greens', w: 'Better contact with your irons', q: 'golf hit more greens iron contact ' + lvl });
+          if (focus.key === 'ARG') out.push({ t: 'Chip it closer', w: 'Save more pars when you miss the green', q: 'golf chipping get up and down ' + lvl });
+          if (focus.key === 'SAND') out.push({ t: 'Out of the sand first time', w: 'A simple bunker method', q: 'golf greenside bunker basics ' + lvl });
+        }
+        const p = ds.parAvg, over = [3, 4, 5].filter(k => p[k] != null).map(k => ({ k, d: p[k] - k })).sort((a, b) => b.d - a.d)[0];
+        if (over && over.d >= 1) out.push({ t: `Score better on par ${over.k}s`, w: `You average ${p[over.k]} on them`, q: `golf how to play par ${over.k}s course management ${lvl}` });
+        if (goal) out.push({ t: `Break ${goal}`, w: ds.avgGross ? `Your average is ${Math.round(ds.avgGross)}` : 'Based on your handicap', q: `golf how to break ${goal} course strategy` });
+        return out.slice(0, 3);
+      }
+      function flPracticeHtml(ds, mine) {
+        const focus = flFocus(ds), vids = flVideos(ds, focus), filter = state.drillFilter || 'priority';
+        const cat = filter === 'priority' ? (focus ? focus.cat : 'Course Mgmt') : filter;
+        const drills = filter === 'All' ? PRACTICE_DRILLS : PRACTICE_DRILLS.filter(d => d.cat === cat);
+        const play = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1l9 5-9 5z" fill="currentColor"/></svg>';
+        return `
+          <section class="rounded-2xl p-5 bg-fairway-800 text-cream-50 space-y-1.5">
+            <div class="text-xs font-bold text-gold-300">${focus ? 'Work on this first' : 'Your practice plan'}</div>
+            <h3 class="font-serif text-2xl font-bold text-white">${focus ? escapeHtml(focus.title) : 'Play a round to get yours'}</h3>
+            <p class="text-sm text-cream-100 leading-relaxed">${focus ? escapeHtml(focus.why) : 'Once you save a round with putts, we will pick what to practice from your own numbers.'}</p>
+            ${focus && ds.roundsCount < 3 ? `<p class="text-xs text-fairway-200">Based on ${ds.roundsCount} round${ds.roundsCount === 1 ? '' : 's'}. It gets better with more.</p>` : ''}
+          </section>
+          ${vids.length ? `<section class="card-club rounded-2xl p-4"><h3 class="font-serif text-lg font-bold text-fairway-900">Videos for ${mine ? 'you' : escapeHtml(ds.player.nickname || ds.player.name.split(' ')[0])}</h3><p class="text-xs text-stone-500">Each one opens a YouTube search made from ${mine ? 'your' : 'their'} rounds.</p>
+            <div class="mt-2 divide-y divide-cream-200">${vids.map(x => `<a href="${flYt(x.q)}" target="_blank" rel="noopener" data-fl-video class="touch-target flex items-center gap-3 py-3"><span class="w-9 h-9 rounded-full bg-red-600 text-white flex items-center justify-center shrink-0">${play}</span><span class="min-w-0 flex-1"><span class="block text-sm font-bold text-fairway-900">${escapeHtml(x.t)}</span><span class="block text-xs text-stone-500">${escapeHtml(x.w)}</span></span><span aria-hidden="true" class="text-stone-400 text-lg">›</span></a>`).join('')}</div></section>` : ''}
+          <section class="card-club rounded-2xl p-4 space-y-3">
+            <h3 class="font-serif text-lg font-bold text-fairway-900">Drills</h3>
+            <div class="flex gap-1.5 overflow-x-auto scroll-clean -mx-1 px-1">${['priority', 'All', 'Driving', 'Approach', 'Short Game', 'Putting', 'Bunkers', 'Course Mgmt'].map(c => `<button type="button" data-drill-filter="${c}" aria-pressed="${filter === c}" class="touch-target shrink-0 px-3 rounded-full text-xs font-bold ${filter === c ? 'bg-fairway-800 text-white' : 'bg-cream-100 text-stone-700'}">${c === 'priority' ? 'Picked for you' : c === 'Course Mgmt' ? 'Strategy' : c}</button>`).join('')}</div>
+            <div class="divide-y divide-cream-200">${drills.map(d => { const done = !!state.drillProgress[d.id]; return `<div class="py-3.5 space-y-1.5"><div class="flex items-baseline justify-between gap-2"><h4 class="text-sm font-bold text-fairway-900">${escapeHtml(d.title)}</h4><span class="text-xs text-stone-500 shrink-0">${escapeHtml(d.reps)}</span></div><p class="text-[13px] text-stone-700 leading-relaxed">${escapeHtml(d.steps)}</p><p class="text-xs font-bold text-fairway-700">Goal: ${escapeHtml(d.goal)}</p><div class="flex items-center justify-between gap-2 pt-1">${mine ? `<label class="touch-target flex items-center gap-2 text-xs font-bold text-stone-700"><input type="checkbox" data-drill-check="${d.id}" ${done ? 'checked' : ''} class="w-5 h-5 rounded border-cream-300">${done ? 'Done' : 'Mark done'}</label>` : '<span></span>'}<a href="${d.yt}" target="_blank" rel="noopener" class="touch-target inline-flex items-center gap-1.5 px-3 rounded-xl bg-red-600 text-white text-xs font-bold">${play} Watch</a></div></div>`; }).join('')}</div>
+          </section>`;
       }
 
       // ================= TAB 6: PROFILE & BAG =================
@@ -11425,7 +11125,7 @@
                       ${bag.length} / 14 clubs
                     </span>
                   </div>
-                  <p class="text-xs text-stone-500">Auto-sorted by carry distance — powers Caddy, Hole Shot Tracker &amp; Game Lab</p>
+                  <p class="text-xs text-stone-500">Auto-sorted by carry distance — used by Caddy and shot tracking</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 shrink-0">
                   <button type="button" id="reset-bag-btn" class="px-3 py-2 rounded-xl border border-cream-300 bg-white hover:bg-cream-100 text-stone-700 text-[11px] font-semibold transition">Reset 14-Club Set</button>
@@ -12804,6 +12504,7 @@
       }
 
       function renderAll() {
+        if (state.activeTab === 'gamelab') { state.activeTab = 'scores'; window._flScoresView = 'practice'; } // Game Lab moved into Scores
         renderNav();
         const main = document.getElementById('app-main');
         main.classList.remove('tab-fade');
@@ -12817,7 +12518,6 @@
         else if (state.activeTab === 'pairings') renderPairingsTab(main);
         else if (state.activeTab === 'leaderboard') renderLeaderboardTab(main);
         else if (state.activeTab === 'caddy') renderCaddyTab(main);
-        else if (state.activeTab === 'gamelab') renderGameLabTab(main);
         else if (state.activeTab === 'poker') renderPuttingPokerTab(main);
         else if (state.activeTab === 'profile') renderProfileTab(main);
 
@@ -13213,7 +12913,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.7';
+      var VERSION = '2026.12.27.8';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

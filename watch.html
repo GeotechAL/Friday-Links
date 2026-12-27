@@ -1055,7 +1055,7 @@
           const s = Number(h.score), p = Number(h.putts) || 0;
           if (!h.logged && s === old) h.score = par;
           else if (h.logged && !!h.gir === (s - p <= old - 2)) h.gir = s - p <= par - 2;
-          if (par === 3) h.fairway = 'na'; else if (h.fairway === 'na') h.fairway = 'hit';
+          if (par === 3) h.fairway = 'na'; else if (h.fairway === 'na') h.fairway = '';
           h.par = par;
         });
       }
@@ -1112,14 +1112,14 @@
             par: m.par,
             yards: m.yards,
             score: m.par,
-            fairway: m.par === 3 ? 'na' : 'hit',
+            fairway: m.par === 3 ? 'na' : '',
             gir: true,
             putts: 2,
             sandShots: 0,
             chips: 0,
             upAndDown: null,
             penalties: 0,
-            driveYds: m.par === 3 ? '' : 230,
+            driveYds: '',
             shots: [],
             logged: false
           };
@@ -2477,7 +2477,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.7';
+      var VERSION = '2026.12.27.8';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
