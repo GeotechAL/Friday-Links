@@ -10081,7 +10081,7 @@
       const FL_PIC = {
         n: x => `<span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-gold-400 text-fairway-900 text-[11px] font-extrabold shrink-0">${x}</span>`,
         phone: h => `<div aria-hidden="true" class="mx-auto w-60 rounded-[30px] border-[7px] border-stone-800 bg-[#f2f2f7] px-3 pt-4 pb-4 space-y-2 text-[12px] text-stone-800 leading-snug">${h}</div>`,
-        watch: h => `<div aria-hidden="true" class="mx-auto w-44 h-52 rounded-[42px] border-[9px] border-stone-700 bg-black px-3 py-4 space-y-2 text-[12px] text-white leading-snug overflow-hidden">${h}</div>`,
+        watch: (h, round) => `<div aria-hidden="true" class="mx-auto border-[9px] border-stone-700 bg-black space-y-2 text-[12px] text-white leading-snug overflow-hidden ${round ? 'w-52 h-52 rounded-full px-6 py-5' : 'w-44 h-52 rounded-[42px] px-3 py-4'}">${h}</div>`,
         act: (icon, h) => `<div class="rounded-xl bg-white px-3 py-2.5 shadow-sm flex items-start gap-2"><span class="shrink-0">${icon}</span><div class="flex-1 min-w-0">${h}</div></div>`,
         v: x => `<span class="inline-block rounded-md bg-blue-100 text-blue-700 px-1.5 font-semibold">${x}</span>`,
         bar: (l, m, r) => `<div class="flex items-center justify-between gap-1 text-[12px]"><span class="text-blue-600 font-semibold">${l}</span><strong class="truncate">${m}</strong><span class="text-blue-600 font-semibold flex items-center gap-1">${r}</span></div>`,
@@ -10129,10 +10129,20 @@
           { title: 'Share it with the group', pic: P.phone(P.tools({ share: n(1) }) + P.row('Copy iCloud Link', '') + `<div class="rounded-xl bg-white px-3 py-2.5 text-blue-700 flex items-center gap-2">${n(2)}icloud.com/shortcuts/…</div>`),
             text: say(['In your shortcut, tap the <strong>share</strong> button at the bottom (the box with an arrow), then <strong>Copy iCloud Link</strong>.', 'Paste it here and tap Save. Everyone’s setup becomes copy, add, paste.']),
             extra: `<form id="ws-share" class="space-y-2"><input name="u" type="url" value="${escapeHtml(shared)}" placeholder="https://www.icloud.com/shortcuts/…" autocomplete="off" aria-label="iCloud shortcut link" class="w-full px-3 py-2.5 rounded-xl border border-cream-300 bg-white text-base"><p id="ws-err" role="alert" class="text-xs font-bold text-red-700"></p><button type="submit" class="${btnCls(true)}">Save for everyone</button>${shared ? `<button type="button" id="ws-unshare" class="${btnCls(false)}">Stop using this shortcut</button>` : ''}</form>` }];
+        const store = 'https://play.google.com/store/apps/details?id=com.sec.android.app.sbrowser';
+        const shortUrl = new URL('w', location.href.split(/[?#]/)[0]).href.replace(/^https?:\/\//, '');
+        const locked = !!flShareHash();
         const android = [
-          { title: 'Get a browser on your watch', pic: P.watch(`<div class="font-bold text-[13px]">Play Store</div><div class="rounded-2xl bg-stone-800 px-3 py-3">Samsung Internet</div><div class="rounded-full bg-emerald-600 text-center font-bold py-2">Install</div>`), text: '<p class="text-sm text-stone-700">On your watch, open the <strong>Play Store</strong> and install <strong>Samsung Internet Browser</strong>. It works on most Wear OS watches, not only Samsung.</p>' },
-          { title: 'Text yourself your link', pic: P.phone(`<div class="text-center text-stone-500">Messages</div><div class="ml-8 rounded-2xl bg-blue-600 text-white px-3 py-2">Friday Links watch link<br><u>https://…</u></div>`), text: '<p class="text-sm text-stone-700">Tap the button and send the message to your own number. Do not share this link: it opens the watch as you.</p>', extra: `<button type="button" data-ws-text class="${btnCls(true)}">Text it to myself</button><button type="button" data-ws-copy class="${btnCls(false)}">Copy my link</button>` },
-          { title: 'Open it on your watch', pic: P.watch(`<div class="font-bold text-[13px]">Messages</div><div class="rounded-2xl bg-stone-800 px-3 py-3 flex items-center justify-between"><u>https://…</u>${n(1)}</div><div class="rounded-2xl bg-stone-800 px-3 py-2 flex items-center justify-between">☆ Bookmark ${n(2)}</div>`), text: say(['On your watch, open that message and tap the link.', 'Bookmark the page so you can open it again.']) }];
+          { title: 'Get the browser on your watch', pic: P.watch(`<div class="text-center font-bold text-[13px] pt-1">Play Store</div><div class="rounded-full bg-stone-800 px-3 py-2 text-center">Samsung Browser</div><div class="rounded-full bg-emerald-600 font-bold py-2 flex items-center justify-center gap-2">Install ${n(1)}</div>`, true),
+            text: say(['On your watch, open <strong>Play Store</strong>, search for <strong>Samsung Browser</strong> and install it.']) + '<p class="text-xs text-stone-500 mt-2">It works on most Android watches, including Pixel Watch. You can also install it from your phone: tap below, then pick your watch from the device list.</p>',
+            extra: `<a href="${store}" target="_blank" rel="noopener" class="${btnCls(false)}">Open Play Store on this phone</a>` },
+          { title: 'Open Friday Links on it', pic: P.watch(`<div class="text-center font-bold text-[13px] pt-1">Messages</div><div class="rounded-2xl bg-stone-800 px-3 py-3 flex items-center justify-between"><span>Friday Links<br><u class="text-sky-300">https://…</u></span>${n(2)}</div>`, true),
+            text: say(['Tap <strong>Text it to myself</strong> and send it to your own number.', 'On your watch, open <strong>Messages</strong> and tap the link.']) + (locked ? '' : `<div class="mt-3 rounded-xl bg-cream-100 px-3 py-2.5 text-sm text-stone-700"><strong class="text-fairway-900">Link won’t open on the watch?</strong><br>Open Samsung Browser on the watch and type this, then tap your name:<div class="mt-1.5 font-mono text-[13px] font-bold text-fairway-900 break-all">${escapeHtml(shortUrl)}</div></div>`),
+            extra: `<button type="button" data-ws-text class="${btnCls(true)}">Text it to myself</button>` },
+          { title: 'Save it for next time', pic: P.watch(`<div class="text-center font-bold text-[13px] pt-2">Friday Links</div><div class="rounded-full bg-stone-800 py-2 flex items-center justify-center gap-2">☆ Add bookmark ${n(1)}</div><div class="text-center text-stone-400">Samsung Browser menu</div>`, true),
+            text: say(['With Friday Links open, scroll to the browser menu and tap <strong>Add bookmark</strong>.']) + '<p class="text-xs text-stone-500 mt-2">From then on, open Samsung Browser and tap Friday Links. It remembers who you are.</p>' },
+          { title: 'Start your round', pic: P.watch(`<div class="text-center text-gold-400 font-extrabold text-base">H1</div><div class="flex items-center justify-between"><span class="text-xl">‹</span><span class="text-4xl font-extrabold">148</span><span class="text-xl">›</span></div><div class="flex justify-around font-bold"><span class="text-emerald-400">136</span><span class="text-gold-400">161</span></div><div class="rounded-full bg-emerald-600 text-center font-bold py-1.5">SCORE</div>`, true),
+            text: say(['Start the round on your phone. The watch picks it up by itself.', 'When the watch asks for your location, tap <strong>Allow</strong>. If it offers <strong>Precise</strong>, keep that on.', 'Enter scores on either one. They stay in step.']) + '<p class="text-xs text-stone-500 mt-2">No shortcut needed: the watch reads its own GPS. If it says “GPS blocked”, open the watch’s Settings, find Samsung Browser under Apps and allow location.</p>' }];
         const start = !apple ? android : shared ? quick : build.concat(onWatch);
         const show = (steps, at) => {
           const s = steps[at], last = at === steps.length - 1;
@@ -12916,7 +12926,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.2';
+      var VERSION = '2026.12.27.3';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

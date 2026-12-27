@@ -597,6 +597,40 @@
     });
     document.addEventListener('dblclick', function (e) { if (!(e.target.closest && e.target.closest('.leaflet-container'))) e.preventDefault(); }, { passive: false });
   </script>
+  <style>
+    /* Round watches (Android): keep everything inside the circle */
+    html.round body { padding: 0 16px 64px; }
+    html.round .hero-screen { position: relative; min-height: 0; padding-top: 12px; justify-content: flex-start; gap: 2px; }
+    html.round .top-bar { justify-content: center; }
+    html.round .top-bar .nav-btn { position: absolute; top: calc(50vw - 23px); width: 40px; height: 40px; min-width: 40px; min-height: 40px; font-size: 25px; z-index: 2; }
+    html.round #prev-hole-btn { left: -10px; }
+    html.round #next-hole-btn { right: -10px; }
+    html.round .hole-badge { font-size: 22px; }
+    html.round .hole-sub { font-size: 12px; }
+    html.round .yardage-hero { flex: none; }
+    html.round .yardage-center { font-size: 27vw; line-height: 0.95; }
+    html.round .fb-row { margin-top: 4px; padding: 4px 24px 0; border-top: 0; }
+    html.round .fb-val { font-size: 12.5vw; }
+    html.round .gps-line { margin-top: 5px; max-width: 72%; font-size: 11px; }
+    html.round .hero-actions { margin-top: 14px; }
+    html.round .section-block { padding: 12px 10px; }
+    html.round .stepper { grid-template-columns: minmax(38px, 1fr) auto minmax(38px, 1fr); gap: 5px; }
+    html.round .score-display { min-width: 42px; }
+    @media (max-width: 210px) { html.round body { padding-left: 12px; padding-right: 12px; } html.round .section-block { padding: 12px 6px; } html.round #prev-hole-btn { left: -8px; } html.round #next-hole-btn { right: -8px; } }
+    html.round #score-section { scroll-margin-top: 14px; }
+    html.round .section-head { flex-direction: column; justify-content: center; gap: 2px; }
+    html.round .section-head .course-mini { max-width: 78%; }
+    html.round .drawer { padding: 30px 20px 72px; }
+    html.round .toast { top: 30px; max-width: 74vw; }
+    html.round #who-panel, html.round #done-panel { padding: 30px 22px 72px !important; }
+  </style>
+  <script>
+    // Android watches are round. Phones are far bigger and Apple Watch is taller than it is wide.
+    (function () {
+      var a = innerWidth, b = screen.height;
+      if (/Android/i.test(navigator.userAgent) && a > 0 && a < 300 && Math.abs(screen.width - b) <= 24) document.documentElement.classList.add('round');
+    })();
+  </script>
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -1790,7 +1824,7 @@
           back = '--';
           labelEl.textContent = 'Card Yds';
           if (gpsError) {
-            gpsEl.textContent = gpsError === 'No signal' ? gpsError : gpsError + ' · Tap shortcut';
+            gpsEl.textContent = gpsError === 'No signal' ? gpsError : gpsError + (/Android/i.test(navigator.userAgent) ? ' · Allow location' : ' · Tap shortcut');
             gpsEl.className = 'gps-line warn';
           } else if (gpsPos) {
             gpsEl.textContent = green ? 'Off-course · Card' : 'Green not set · Card';
@@ -2159,7 +2193,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.2';
+      var VERSION = '2026.12.27.3';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
