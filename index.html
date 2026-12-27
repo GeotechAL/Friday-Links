@@ -1251,12 +1251,32 @@
         return !!base && !flSame(merged, remote);
       }
 
+      // Update synced data in place. Buttons already on screen keep pointing at the live data,
+      // so a sync that lands while someone is typing cannot swallow what they do next.
+      function flAdopt(old, now) {
+        if (!old || !now || typeof old !== 'object' || typeof now !== 'object' || Array.isArray(old) !== Array.isArray(now)) return now;
+        if (Array.isArray(now)) {
+          const byId = new Map(old.filter(x => x && typeof x === 'object' && x.id != null).map(x => [x.id, x]));
+          const next = now.map(x => {
+            const o = x && typeof x === 'object' && x.id != null ? byId.get(x.id) : null;
+            if (!o) return x;
+            byId.delete(x.id);
+            return flAdopt(o, x);
+          });
+          old.length = 0;
+          next.forEach(x => old.push(x));
+          return old;
+        }
+        Object.keys(old).forEach(k => { if (!(k in now)) delete old[k]; });
+        Object.keys(now).forEach(k => { old[k] = flAdopt(old[k], now[k]); });
+        return old;
+      }
       function applySharedSnapshot(snap) {
         if (!snap || typeof snap !== 'object') return false;
         supaApplyingRemote = true;
         try {
           SHARED_STATE_KEYS.forEach(k => {
-            if (snap[k] !== undefined) state[k] = snap[k];
+            if (snap[k] !== undefined) state[k] = flAdopt(state[k], snap[k]);
           });
           // The group's saved list may predate newer built-in courses
           if (Array.isArray(state.courses)) SEED_COURSES.forEach(sc => { if (!state.courses.some(c => c && c.id === sc.id)) state.courses.push(flClone(sc)); });
@@ -2675,8 +2695,8 @@
         { id: 'outing', label: 'Outing', fullTitle: 'This Friday', subtitle: 'Weekly outing, RSVPs & clubhouse feed', icon: 'calendar-check' },
         { id: 'caddy', label: 'Caddy', fullTitle: 'On-Course Caddy', subtitle: 'Live satellite GPS, shot tracker & club engine', icon: 'compass' },
         { id: 'pairings', label: 'Groups', fullTitle: 'Foursomes & Pairings', subtitle: 'Smart tee-time grouping & easy swaps', icon: 'users' },
-        { id: 'poker', label: 'Side Games', fullTitle: 'Side Games Hub', subtitle: 'Best Ball, Stableford, Wolf, Sixes, Poker & Closest to the Pin', icon: 'spade' },
-        { id: 'leaderboard', label: 'Awards', fullTitle: 'Leaderboard & Awards', subtitle: 'Most improved, net leaders & weekly badges', icon: 'trophy' },
+        { id: 'poker', label: 'Games', fullTitle: 'Games', subtitle: 'Today’s games, the leaderboard and how to play', icon: 'spade' },
+        { id: 'leaderboard', label: 'Leaders', fullTitle: 'Leaderboard & Awards', subtitle: 'Most improved, net leaders & weekly badges', icon: 'trophy' },
         { id: 'scores', label: 'Scores', fullTitle: 'Scores & Handicaps', subtitle: 'Log rounds & track rolling USGA-style index', icon: 'clipboard-list' },
         { id: 'gamelab', label: 'Game Lab', fullTitle: 'Game Lab & Drills', subtitle: 'SwingU-Pro strokes gained, club tracker & practice videos', icon: 'bar-chart-3' },
         { id: 'profile', label: 'Profile', fullTitle: 'Player & Bag', subtitle: 'Customize your profile & club carry distances', icon: 'user-cog' }
@@ -2709,12 +2729,12 @@
         const mNav = document.getElementById('mobile-nav');
         mNav.className = 'lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-cream-200 px-1.5 py-1.5 grid grid-cols-6 gap-0.5 shadow-[0_-4px_16px_rgba(20,61,43,0.06)]';
         mNav.innerHTML = MOBILE_TABS.map(item => {
-          const active = state.activeTab === item.id;
+          const active = state.activeTab === item.id || (item.id === 'poker' && state.activeTab === 'leaderboard');
           return `
             <button data-nav="${item.id}" class="touch-target flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
               active ? 'text-fairway-900 bg-fairway-100 font-bold' : 'text-stone-500 hover:text-fairway-700'
             }">
-              <i data-lucide="${item.icon}" class="w-5 h-5 mb-0.5 ${active ? 'text-fairway-800' : ''}"></i>
+              <span class="relative"><i data-lucide="${item.icon}" class="w-5 h-5 mb-0.5 ${active ? 'text-fairway-800' : ''}"></i>${item.id === 'poker' && flInPlay() ? `<span aria-label="${flInPlay()} in play" class="absolute -top-1 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold leading-4 text-center">${flInPlay()}</span>` : ''}</span>
               <span class="text-[10px] leading-tight">${item.label}</span>
             </button>
           `;
@@ -5274,7 +5294,7 @@
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <h3 class="font-serif text-lg font-bold text-fairway-900">Live On-Course Leaderboard</h3>
+                  <h3 class="font-serif text-lg font-bold text-fairway-900">Live Leaderboard</h3>
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-100 text-emerald-800"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>Live</span>
                 </div>
                 <p class="text-[11px] text-stone-500">Today's rounds only. Net uses each player's course handicap. Hole-by-hole scores are private: tap your own row to see yours.</p>
@@ -5285,7 +5305,6 @@
                     <button type="button" data-livelb-mode="${k}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${mode === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600 hover:text-fairway-900'}">${lbl}</button>
                   `).join('')}
                 </div>
-                <button type="button" id="lb-jump-poker" class="px-3 py-1.5 rounded-xl border border-gold-300 bg-gold-50 hover:bg-gold-100 text-fairway-900 text-[11px] font-bold">Games</button>
               </div>
             </div>
 
@@ -5293,12 +5312,12 @@
               <table class="w-full text-xs border-collapse">
                 <thead>
                   <tr class="bg-cream-100 text-[10px] uppercase tracking-wider text-stone-500 border-b border-cream-200">
-                    <th class="px-2.5 py-2 text-center font-bold">POS</th>
+                    <th class="px-2.5 py-2 text-center font-bold">Pos</th>
                     <th class="px-2.5 py-2 text-left font-bold">Player</th>
                     <th class="px-2 py-2 text-center font-bold">Net</th>
                     <th class="px-2 py-2 text-center font-bold">Gross</th>
                     <th class="px-2 py-2 text-center font-bold">Thru</th>
-                    <th class="px-2.5 py-2 text-right font-bold">Putts / Birdies</th>
+                    <th class="hidden sm:table-cell px-2.5 py-2 text-right font-bold">Putts / Birdies</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-cream-100 bg-white">
@@ -5310,21 +5329,20 @@
                       <tr data-livelb-row="${r.player.id}" class="cursor-pointer hover:bg-cream-50 transition ${isOpen ? 'bg-fairway-50/50' : ''}">
                         <td class="px-2.5 py-2.5 text-center font-bold tabular-nums text-fairway-900">${r.pos}</td>
                         <td class="px-2.5 py-2.5">
-                          <div class="flex items-center gap-2 min-w-[130px]">
+                          <div class="flex items-center gap-2 min-w-0">
                             <span class="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0" style="background:${r.player.color}">${flFace(r.player)}</span>
                             <div class="min-w-0">
                               <div class="flex flex-wrap items-center gap-1">
-                                <span class="font-bold text-fairway-900 truncate">${escapeHtml(r.player.name)}</span>
-                                ${renderNickPill(r.player, false)}
+                                <span class="font-bold text-fairway-900"><span class="sm:hidden">${escapeHtml(flNick(r.player.id))}</span><span class="hidden sm:inline">${escapeHtml(r.player.name)}</span></span>
+                                <span class="hidden sm:inline">${renderNickPill(r.player, false)}</span>
                               </div>
-                              <div class="mt-0.5">${roleBadgeHtml(r.player, true)}</div>
                             </div>
                           </div>
                         </td>
                         <td class="px-2 py-2.5 text-center tabular-nums ${n.cls}">${n.text}</td>
                         <td class="px-2 py-2.5 text-center tabular-nums ${g.cls}">${g.text}</td>
                         <td class="px-2 py-2.5 text-center font-semibold text-stone-600 tabular-nums">${r.thruLabel}</td>
-                        <td class="px-2.5 py-2.5 text-right tabular-nums text-[11px] text-stone-600">${r.thru ? `${r.puttsSum}p · <strong>${r.birdies}B</strong>` : '—'}</td>
+                        <td class="hidden sm:table-cell px-2.5 py-2.5 text-right tabular-nums text-[11px] text-stone-600">${r.thru ? `${r.puttsSum}p · <strong>${r.birdies}B</strong>` : '—'}</td>
                       </tr>
                       ${isOpen ? `<tr><td colspan="6" class="px-3 pb-3 bg-cream-50/50">${renderMiniScorecardHtml(r.holes)}</td></tr>` : ''}
                     `;
@@ -5413,7 +5431,13 @@
         });
 
         container.innerHTML = `
-          <div class="space-y-6">
+          <div class="space-y-4">
+            ${flGamesTabsHtml('board')}
+            <!-- Live On-Course Leaderboard (preserved) -->
+            ${renderLiveOnCourseSectionHtml()}
+            <button type="button" id="fl-recap" class="touch-target w-full px-3 py-2.5 rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Make a round recap picture</button>
+            ${flSeasonHtml()}
+
             <!-- Category Leaders Grid -->
             <section class="space-y-3">
               <div class="flex items-center justify-between gap-2">
@@ -5529,11 +5553,6 @@
               </div>
             </section>
 
-            <!-- Live On-Course Leaderboard (preserved) -->
-            ${renderLiveOnCourseSectionHtml()}
-            <button type="button" id="fl-recap" class="touch-target w-full px-3 py-2.5 rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Make a round recap picture</button>
-            ${flSeasonHtml()}
-
             <!-- Customizable Weekly Side-Game Badges -->
             <section class="card-club rounded-2xl p-5">
               <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -5576,6 +5595,7 @@
         `;
 
         flBindSeason(container);
+        flBindGamesTabs(container);
         container.querySelector('#fl-recap')?.addEventListener('click', openRecapModal);
         container.querySelectorAll('[data-livelb-mode]').forEach(btn => {
           btn.addEventListener('click', () => {
@@ -6626,9 +6646,8 @@
           startingHole: 1,
           partners: [],
           trackScores: true,
-          sideGames: { poker: false, ctp: false, sixes: false },
-          buyIn: 0,
-          customBuyIn: ''
+          sideGames: { bestball: false, stableford: false, wolf: false, sixes: false, poker: false, ctp: false },
+          stakes: {}, teams: {}, order: [], hcps: {}, hcpKey: '', basis: 'net', balls: 1, format: 'stroke', rulesOpen: ''
         };
 
         // Includes courses just found by GPS that are not saved to the group yet
@@ -7038,53 +7057,71 @@
 
           // Step 3 — Side Games, Money / Buy-In & Tee Off
           const otherPlayers = state.players.filter(p => p.id !== me.id);
-          const anyGameOn = !!(wizard.sideGames.sixes || wizard.sideGames.poker || wizard.sideGames.ctp);
-          const activeStake = wizard.customBuyIn !== '' ? Math.max(0, parseFloat(wizard.customBuyIn) || 0) : Number(wizard.buyIn || 0);
+          const gCourse = wizardCourse();
+          const inGame = [me.id, ...wizard.partners.filter(id => id !== me.id)];
+          wizard.order = wizard.order.filter(id => inGame.includes(id)).concat(inGame.filter(id => !wizard.order.includes(id)));
+          inGame.forEach((id, i) => { if (!wizard.teams[id]) wizard.teams[id] = i % 2 ? 'B' : 'A'; });
+          // Suggested handicaps for this course and tee. Typed changes are kept until either one changes.
+          if (wizard.hcpKey !== wizard.courseId + '|' + wizard.tee) { wizard.hcps = {}; wizard.hcpKey = wizard.courseId + '|' + wizard.tee; }
+          inGame.forEach(id => { if (wizard.hcps[id] == null) wizard.hcps[id] = getCourseHandicap(getPlayerIndex(id), gCourse, wizard.tee); });
+          const already = Object.fromEntries(Object.keys(FL_ALL_GAMES).map(k => [k, !!flGameToday(k, me.id)]));
+          const picked = Object.keys(FL_ALL_GAMES).filter(k => wizard.sideGames[k] && !already[k]);
+          const anyGameOn = picked.length > 0;
+          const problem = k => {
+            const g = FL_ALL_GAMES[k], n = inGame.length;
+            if (k === 'sixes' && wizard.roundType !== '18') return 'Sixes needs all 18 holes.';
+            if (n < g.min) return `Needs ${g.min === g.max ? '' : 'at least '}${g.min} players. Add ${g.min - n} more above.`;
+            if (n > g.max) return `Needs exactly ${g.max} players. You have ${n}.`;
+            if (k === 'bestball') {
+              const size = {};
+              inGame.forEach(id => { size[wizard.teams[id]] = (size[wizard.teams[id]] || 0) + 1; });
+              const teams = Object.values(size);
+              if (teams.length < 2) return 'Put players on at least 2 teams.';
+              if (wizard.format === 'match' && teams.length !== 2) return 'Match play needs exactly 2 teams.';
+              if (Math.min(...teams) < Number(wizard.balls)) return 'To count 2 balls, every team needs 2 players.';
+            }
+            return '';
+          };
+          const nm = id => escapeHtml(flNick(id));
+          const selCls = 'px-2 py-2 rounded-lg border border-cream-300 bg-white text-sm';
+          const gameExtra = k => {
+            const o = wizard.order;
+            if (k === 'bestball') return `<div class="grid grid-cols-2 gap-2"><select data-sr-opt="format" aria-label="Format" class="${selCls}"><option value="stroke" ${wizard.format === 'stroke' ? 'selected' : ''}>Stroke play</option><option value="match" ${wizard.format === 'match' ? 'selected' : ''}>Match play</option></select><select data-sr-opt="balls" aria-label="Balls that count" class="${selCls}"><option value="1" ${Number(wizard.balls) === 1 ? 'selected' : ''}>Best 1 ball</option><option value="2" ${Number(wizard.balls) === 2 ? 'selected' : ''}>Best 2 balls</option></select></div>
+              <div class="flex flex-wrap gap-1.5">${inGame.map(id => `<label class="inline-flex items-center gap-1 text-xs font-semibold text-stone-700">${nm(id)}<select data-sr-team="${escapeHtml(id)}" aria-label="Team for ${nm(id)}" class="${selCls}">${['A', 'B', 'C', 'D'].map(x => `<option ${wizard.teams[id] === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>`;
+            if (k === 'wolf' && inGame.length === 4) return `<div class="flex items-center justify-between gap-2 text-xs text-stone-700"><span><strong>Tee order:</strong> ${o.map(nm).join(', ')}</span><button type="button" data-sr-shuffle class="touch-target shrink-0 px-3 rounded-lg border border-cream-300 bg-white font-bold text-fairway-800">Shuffle</button></div>`;
+            if (k === 'sixes' && inGame.length === 4) return `<div class="flex items-center justify-between gap-2 text-xs text-stone-700"><span><strong>First 6:</strong> ${nm(o[0])} + ${nm(o[1])} vs ${nm(o[2])} + ${nm(o[3])}</span><button type="button" data-sr-shuffle class="touch-target shrink-0 px-3 rounded-lg border border-cream-300 bg-white font-bold text-fairway-800">Shuffle</button></div>`;
+            if (k === 'ctp') { const b = getRoundHoleBounds({ roundType: wizard.roundType }), p3 = []; for (let h = b.start; h <= b.end; h++) if (flPar(gCourse, h) === 3) p3.push(h); return `<div class="text-xs text-stone-700">${p3.length ? `<strong>Holes:</strong> ${p3.join(', ')}` : 'This course has no par 3s set. Add holes on the Games screen.'}</div>`; }
+            return '';
+          };
+          const gameCard = k => {
+            const g = FL_ALL_GAMES[k], on = already[k] || !!wizard.sideGames[k], open = wizard.rulesOpen === k, bad = on && !already[k] ? problem(k) : '';
+            return `<div class="rounded-xl border ${on ? 'border-fairway-700 bg-fairway-50' : 'border-cream-300 bg-white'}">
+              <div class="flex items-center">
+                <button type="button" data-sr-side="${k}" ${already[k] ? 'disabled' : ''} aria-pressed="${on}" class="touch-target flex-1 min-w-0 flex items-center gap-3 text-left px-3 py-2.5">
+                  <span class="w-6 h-6 shrink-0 rounded-md border-2 flex items-center justify-center text-sm font-black ${on ? 'bg-fairway-700 border-fairway-700 text-white' : 'border-stone-300 bg-white'}">${on ? '✓' : ''}</span>
+                  <span class="min-w-0"><span class="block text-sm font-bold text-fairway-900">${g.icon} ${g.name}</span><span class="block text-xs text-stone-500">${already[k] ? 'Already set up for today. You are in.' : g.short}</span></span>
+                </button>
+                <button type="button" data-sr-rules="${k}" aria-expanded="${open}" class="touch-target px-3 text-xs font-bold text-fairway-700">${open ? 'Hide' : 'Rules'}</button>
+              </div>
+              ${open ? `<div class="px-3 pb-3">${flRulesHtml(k)}</div>` : ''}
+              ${on && !already[k] ? `<div class="px-3 pb-3 space-y-2.5">
+                <label class="flex items-center justify-between gap-2 text-xs font-semibold text-stone-700">${g.stake.replace('$', 'Dollars')}<input data-sr-stake="${k}" type="number" inputmode="decimal" min="0" step="0.25" value="${escapeHtml(String(wizard.stakes[k] ?? ''))}" placeholder="0 for fun" class="w-28 ${selCls} text-right"></label>
+                ${gameExtra(k)}
+                ${bad ? `<p role="alert" class="text-xs font-bold text-red-700">${bad}</p>` : ''}
+              </div>` : ''}
+            </div>`;
+          };
+          const netOn = picked.some(k => FL_ALL_GAMES[k].strokes);
+          const scrollWas = (document.getElementById('modal-body') || {}).scrollTop || 0;
 
           body.innerHTML = `
             <div class="space-y-4">
               ${stepPillsHtml}
 
-              <!-- Opt-in Side Games -->
-              <div>
-                <label class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1.5">Side Games (Optional)</label>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  ${[
-                    { k: 'sixes', label: '6s (Sixes)', desc: '6-6-6 rotating teams' },
-                    { k: 'poker', label: '♠ Putting Poker', desc: 'Cards for 1-putts' },
-                    { k: 'ctp', label: 'Closest to Pin', desc: 'Par-3 pot' }
-                  ].map(g => `
-                    <button type="button" data-sr-side="${g.k}" class="text-left p-3 rounded-xl border transition ${wizard.sideGames[g.k] ? 'bg-fairway-800 text-white border-fairway-900 shadow-sm' : 'bg-white text-stone-700 border-cream-300 hover:border-gold-400'}">
-                      <div class="flex items-center justify-between gap-1">
-                        <span class="text-xs font-extrabold">${g.label}</span>
-                        <span class="w-4 h-4 rounded-full border flex items-center justify-center text-[10px] ${wizard.sideGames[g.k] ? 'bg-gold-400 border-gold-400 text-fairway-900 font-black' : 'border-stone-300'}">${wizard.sideGames[g.k] ? '✓' : ''}</span>
-                      </div>
-                      <div class="text-[10px] mt-0.5 ${wizard.sideGames[g.k] ? 'text-fairway-200' : 'text-stone-400'}">${g.desc}</div>
-                    </button>
-                  `).join('')}
-                </div>
-              </div>
-
-              ${anyGameOn ? `
-                <!-- Money / Buy-In Selector -->
-                <div class="rounded-2xl border border-gold-300/80 bg-gold-50/70 p-3.5 space-y-2.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-bold uppercase tracking-wider text-fairway-900">Buy-In / Stakes</span>
-                    <span class="text-xs font-extrabold text-fairway-900 tabular-nums">${activeStake > 0 ? `$${activeStake} / player` : '$0 / Fun'}</span>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    ${[0, 1, 5, 10, 20, 50].map(amt => `
-                      <button type="button" data-sr-buyin="${amt}" class="px-3 py-1.5 rounded-lg border text-xs font-bold transition tabular-nums ${(wizard.customBuyIn === '' && Number(wizard.buyIn) === amt) ? 'bg-fairway-800 text-gold-200 border-fairway-900' : 'bg-white text-stone-700 border-cream-300 hover:border-gold-400'}">${amt === 0 ? '$0 / Fun' : `$${amt}`}</button>
-                    `).join('')}
-                    <input id="sr-custom-buyin" type="number" min="0" step="1" value="${escapeHtml(wizard.customBuyIn)}" placeholder="Custom $" class="w-24 px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-bold text-fairway-900 tabular-nums" />
-                  </div>
-                </div>
-              ` : ''}
-
               <!-- Playing Partners (Optional) -->
               <div>
                 <div class="flex items-center justify-between gap-2 mb-1.5">
-                  <label class="block text-xs font-bold uppercase tracking-wider text-stone-500">Playing Partners (Optional)</label>
+                  <label class="block text-xs font-bold uppercase tracking-wider text-stone-500">Who are you playing with?</label>
                   <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-fairway-800 cursor-pointer">
                     <input type="checkbox" id="sr-track-scores" ${wizard.trackScores ? 'checked' : ''} class="rounded border-cream-300 text-fairway-700" />
                     <span>Track Scores</span>
@@ -7102,10 +7139,23 @@
                 `}
               </div>
 
+              <!-- Games -->
+              <div>
+                <div class="text-xs font-bold uppercase tracking-wider text-stone-500 mb-1.5">Games (optional)</div>
+                <p class="text-xs text-stone-500 mb-2">New to a game? Tap Rules.</p>
+                <div class="space-y-3">${FL_GAME_TYPES.map(c => `<div><div class="text-[13px] font-bold text-fairway-900 mb-1.5">${c.name}</div><div class="space-y-2">${c.games.map(gameCard).join('')}</div></div>`).join('')}</div>
+              </div>
+              ${netOn ? `
+                <div class="rounded-xl border border-cream-300 bg-white p-3 space-y-2.5">
+                  <div class="flex items-center justify-between gap-2"><span class="text-sm font-bold text-fairway-900">Strokes</span><select data-sr-opt="basis" aria-label="Net or gross" class="${selCls}"><option value="net" ${wizard.basis === 'net' ? 'selected' : ''}>Net, off low man</option><option value="gross" ${wizard.basis === 'gross' ? 'selected' : ''}>Gross, no strokes</option></select></div>
+                  ${wizard.basis === 'net' ? `<p class="text-xs text-stone-500">Course handicaps from these tees. Change any that look wrong.</p>
+                  <div class="grid grid-cols-2 gap-2">${inGame.map(id => `<label class="flex items-center justify-between gap-2 text-xs font-semibold text-stone-700"><span class="truncate">${nm(id)}</span><input data-sr-hcp="${escapeHtml(id)}" type="number" inputmode="numeric" value="${escapeHtml(String(wizard.hcps[id]))}" class="w-16 ${selCls} text-center"></label>`).join('')}</div>` : ''}
+                </div>` : ''}
+
               <!-- Final Round Summary -->
               <div class="rounded-xl bg-fairway-50 border border-fairway-200 px-3.5 py-2.5 text-[11px] text-fairway-900 flex flex-wrap items-center justify-between gap-2">
                 <span><strong>${escapeHtml(course.name)}</strong> · ${escapeHtml(routingLabel)} · ${escapeHtml(wizard.tee)}</span>
-                <span class="text-fairway-700 font-bold">${anyGameOn ? (activeStake > 0 ? `$${activeStake} game` : 'Fun game') : 'Casual'}</span>
+                <span class="text-fairway-700 font-bold">${anyGameOn ? picked.map(k => FL_ALL_GAMES[k].name).join(', ') : 'No new games'}</span>
               </div>
 
               <div class="flex items-center justify-between pt-2 border-t border-cream-200">
@@ -7125,17 +7175,17 @@
               renderStep(body);
             });
           });
-          body.querySelectorAll('[data-sr-buyin]').forEach(btn => {
-            btn.addEventListener('click', () => {
-              wizard.buyIn = Number(btn.dataset.srBuyin) || 0;
-              wizard.customBuyIn = '';
-              renderStep(body);
-            });
-          });
-          const customInp = body.querySelector('#sr-custom-buyin');
-          if (customInp) customInp.addEventListener('input', (e) => {
-            wizard.customBuyIn = e.target.value;
-          });
+          { const mb = document.getElementById('modal-body'); if (mb && wizard.step3Seen) mb.scrollTop = scrollWas; wizard.step3Seen = true; }
+          body.querySelectorAll('[data-sr-rules]').forEach(b => b.addEventListener('click', () => { wizard.rulesOpen = wizard.rulesOpen === b.dataset.srRules ? '' : b.dataset.srRules; renderStep(body); }));
+          body.querySelectorAll('[data-sr-stake]').forEach(x => x.addEventListener('input', () => { wizard.stakes[x.dataset.srStake] = x.value; }));
+          body.querySelectorAll('[data-sr-hcp]').forEach(x => x.addEventListener('input', () => { wizard.hcps[x.dataset.srHcp] = x.value; }));
+          body.querySelectorAll('[data-sr-team]').forEach(x => x.addEventListener('change', () => { wizard.teams[x.dataset.srTeam] = x.value; renderStep(body); }));
+          body.querySelectorAll('[data-sr-opt]').forEach(x => x.addEventListener('change', () => { wizard[x.dataset.srOpt] = x.value; renderStep(body); }));
+          body.querySelectorAll('[data-sr-shuffle]').forEach(b => b.addEventListener('click', () => {
+            const o = wizard.order;
+            for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+            renderStep(body);
+          }));
           body.querySelectorAll('[data-sr-partner]').forEach(btn => {
             btn.addEventListener('click', () => {
               const pid = btn.dataset.srPartner;
@@ -7149,7 +7199,12 @@
           });
           body.querySelector('#sr-launch-btn').addEventListener('click', () => {
             const c = getCourse(wizard.courseId);
-            const finalStake = wizard.customBuyIn !== '' ? Math.max(0, parseFloat(wizard.customBuyIn) || 0) : Number(wizard.buyIn || 0);
+            const stuck = picked.find(problem);
+            if (stuck) {
+              body.querySelector(`[data-sr-side="${stuck}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' });
+              showToast(`${FL_ALL_GAMES[stuck].name}: ${problem(stuck)}`, 'error');
+              return;
+            }
             flKeepDropped();
             state.activeRound = {
               started: true,
@@ -7166,29 +7221,9 @@
               partners: [...wizard.partners],
               trackScores: wizard.trackScores,
               sideGames: { ...wizard.sideGames },
-              buyIn: anyGameOn ? finalStake : 0,
               holes: {}
             };
-            // Sync active side game buy-ins & Sixes foursome cleanly when opted in
-            if (wizard.sideGames.poker && state.poker && finalStake > 0) {
-              state.poker.buyIn = finalStake;
-            }
-            if (wizard.sideGames.ctp && state.ctp && finalStake > 0) {
-              state.ctp.buyIn = finalStake;
-            }
-            if (wizard.sideGames.sixes) {
-              if (!state.sixes || typeof state.sixes !== 'object') {
-                state.sixes = { buyIn: 0, mode: 'bestball', scoreBasis: 'gross', players: [], results: {} };
-              }
-              state.sixes.buyIn = Math.max(0, finalStake);
-              const chosen = [me.id, ...(wizard.partners || []).filter(id => id !== me.id)];
-              for (const p of state.players) {
-                if (chosen.length >= 4) break;
-                if (!chosen.includes(p.id)) chosen.push(p.id);
-              }
-              state.sixes.players = chosen.slice(0, 4);
-              state.sixes.results = {};
-            }
+            const madeGames = flSetUpGames(wizard, c, inGame);
             state.caddy.courseId = c.id;
             state.caddy.holeIndex = Math.max(0, (Number(wizard.startingHole) || 1) - 1);
             state.caddy.pinKey = null;
@@ -7205,7 +7240,7 @@
             pushGroupStateNow(false).catch(() => {}).then(() => pushLiveScoreNow());
             closeModal();
             renderAll();
-            showToast(`Round started: ${c.name} (${routingShort} · ${wizard.tee})!`);
+            showToast(`Round started: ${c.name}${madeGames.length ? ' with ' + madeGames.map(k => FL_ALL_GAMES[k].name).join(', ') : ''}!`);
             // Auto-locate golfer on round start so map shows player proximity to green
             if (navigator.geolocation) {
               navigator.geolocation.getCurrentPosition((pos) => {
@@ -9381,6 +9416,170 @@
         return local;
       }
 
+      // ================= ALL GAMES: RULES AND SETUP =================
+      // Keep these in step with how each game is really scored
+      const FL_GAME_TYPES = [
+        { name: 'Team games', note: 'You and a partner against the others', games: ['bestball', 'sixes'] },
+        { name: 'Every player for themselves', note: 'Collect the most points', games: ['stableford', 'wolf'] },
+        { name: 'Side bets', note: 'Add these on top of any game', games: ['poker', 'ctp'] }
+      ];
+      const FL_ALL_GAMES = {
+        bestball: { icon: '🤝', name: 'Team Best Ball', level: 'Easy', short: 'Your team counts its best score', players: '3 or more', min: 3, max: 99, stake: '$ each', strokes: true,
+          goal: 'Post the lowest score as a team.',
+          steps: ['Split into two or more teams.', 'Everyone plays their own ball the whole way.', 'On each hole, only your team’s <strong>best score</strong> counts. You can also choose to count the best 2.'],
+          win: ['<strong>Stroke play:</strong> lowest team total after the last hole.', '<strong>Match play</strong> (2 teams): the lower team score wins each hole. Win the most holes.'],
+          money: 'The winning team splits the pot. If every team ties, nobody pays.',
+          example: 'You make a 6 and your partner makes a 4. Your team’s score is 4.',
+          app: 'Just enter scores. A hole counts once everyone on the team has one.' },
+        sixes: { icon: '🔄', name: 'Sixes', level: 'Easy', short: 'New partner every 6 holes', players: 'Exactly 4, for 18 holes', min: 4, max: 4, stake: '$ each', strokes: true,
+          goal: 'Win holes with three different partners.',
+          steps: ['Play two against two.', 'Change partners after holes 6 and 12, so you team up with everyone once.', 'On each hole, compare the <strong>best score</strong> from each side. The lower one wins.'],
+          win: ['Win a hole: <strong>1 point</strong> for you and your partner.', 'Tie a hole: <strong>half a point</strong> for everyone.', 'Most points after 18 wins.'],
+          money: 'The player with the most points takes the whole pot. Ties split it.',
+          example: 'You and Bob win 4 of the first 6 holes and lose 2. You each have 4 points, and the other two have 2. Now you switch partners.',
+          app: 'Partners switch on their own, and points fill in from the scores. The High-Low option compares each side’s worse score too.' },
+        stableford: { icon: '⭐', name: 'Stableford', level: 'Easy', short: 'Points on every hole', players: '2 or more', min: 2, max: 99, stake: '$ each', strokes: true,
+          goal: 'Collect the most points. High score wins here.',
+          steps: ['Play your own ball as normal.', 'Each hole gives you points for your score after strokes.', 'Out of the hole? Pick up. A blow-up costs you no more than a double bogey.'],
+          win: ['Double bogey or worse <strong>0</strong> · Bogey <strong>1</strong> · Par <strong>2</strong>', 'Birdie <strong>3</strong> · Eagle <strong>4</strong> · Albatross <strong>5</strong>'],
+          money: 'The player with the most points takes the pot. Ties split it.',
+          example: 'You make a 5 on a par 4 where you get a stroke. That counts as a 4, which is par, so you get 2 points.',
+          app: 'Just enter scores. If you pick up, enter a high score like 10 so you get 0 points.' },
+        wolf: { icon: '🐺', name: 'Wolf', level: 'Trickier', short: 'Pick a partner or go alone', players: 'Exactly 4', min: 4, max: 4, stake: '$ per point', strokes: true,
+          goal: 'Collect the most points by choosing well when you are the wolf.',
+          steps: ['One player is the <strong>wolf</strong> on each hole. The turn passes in tee order.', 'The others tee off. After watching, the wolf <strong>picks a partner</strong>, or goes alone against all three.', 'Finish the hole. The best score on each side is compared.', 'On the last two holes, whoever is in last place is the wolf.'],
+          win: ['Wolf and partner win: <strong>2 points each</strong>.', 'The other two win: <strong>3 points each</strong>.', 'The wolf wins alone: <strong>4 points</strong>.', 'The wolf loses alone: <strong>1 point</strong> to each opponent.', 'Tied hole: no points.'],
+          money: 'At the end, compare points with each player. The one with fewer pays the difference times the stake.',
+          example: 'You are the wolf and pick Bob. Your side’s best is 4 and theirs is 5, so you and Bob get 2 points each. At $1 a point, the other two each owe you $2 and owe Bob $2.',
+          app: 'On the Games screen, tap who the wolf picked on every hole. A hole without a pick does not count.' },
+        poker: { icon: '♠', name: 'Putting Poker', level: 'Easy', short: 'Good putting earns cards', players: 'Any number', min: 1, max: 99, stake: '$ per nine',
+          goal: 'Putt well to earn cards, then make the best poker hand.',
+          steps: ['Earn cards on every green (see below).', 'After nine holes, tap <strong>Deal</strong>. Everyone gets the cards they earned.', 'Trade in up to 2 cards, once per nine.', 'Tap <strong>Final Call</strong> to show the hands. The best 5 cards win.'],
+          win: ['1 putt, or a chip-in: <strong>2 cards</strong>', '2 putts: <strong>1 card</strong>', '3 putts or more: <strong>no cards</strong>'],
+          money: 'Each nine has its own pot. Best hand over all 18 is for bragging rights.',
+          example: 'On the front nine you have three 1-putts, five 2-putts and one 3-putt. That is 6 + 5 + 0 = 11 cards to make your best 5 from.',
+          app: 'Enter your putts with each score, and your cards are counted for you.' },
+        ctp: { icon: '🎯', name: 'Closest to the Pin', level: 'Easy', short: 'Best tee shot on the par 3s', players: 'Any number', min: 1, max: 99, stake: '$ each',
+          goal: 'Hit your tee shot closest to the hole on a par 3.',
+          steps: ['On each par 3, everyone hits their tee shot.', 'Your ball must be <strong>on the green</strong> to count, unless the captain says otherwise.', 'No tape needed. Before anyone putts, <strong>one person</strong> walks heel to toe from the hole to each ball and counts the steps. A quarter, half or three-quarter step counts too.', 'That same person paces every ball on the hole, so shoe size makes no difference.', 'More than one group? Pick pacers with about the same shoe size.'],
+          win: ['Fewest steps wins the hole.', 'Tied? Pace both balls again.'],
+          money: 'The pot is split evenly between the par 3s. Ties split a hole. If nobody wins a hole, that money goes back to everyone.',
+          example: 'Bob paces off your ball at 9½ steps and Carl’s at 11. You win the hole. With $5 each from four players and four par 3s, each hole is worth $5.',
+          app: 'Enter the steps on the Games screen. The par 3s are added for you when you start a round.' }
+      };
+      function flRulesHtml(k) {
+        const g = FL_ALL_GAMES[k];
+        const head = x => `<h4 class="text-xs font-extrabold text-fairway-800">${x}</h4>`;
+        const list = (a, tag) => `<${tag} class="mt-1 space-y-1 ${tag === 'ol' ? 'list-decimal' : 'list-disc'} pl-5">${a.map(x => `<li>${x}</li>`).join('')}</${tag}>`;
+        return `<div class="space-y-3 text-[13px] text-stone-700 leading-relaxed">
+          <p><strong class="text-fairway-900">${g.goal}</strong><br>Players: ${g.players}.</p>
+          <div>${head('How to play')}${list(g.steps, 'ol')}</div>
+          <div>${head(k === 'poker' ? 'Earning cards' : k === 'bestball' || k === 'ctp' ? 'Winning' : 'Points')}${list(g.win, 'ul')}</div>
+          <div class="rounded-xl bg-gold-50 border border-gold-300/60 px-3 py-2">${head('Example')}<p class="mt-0.5">${g.example}</p></div>
+          <div>${head('Money')}<p class="mt-0.5">${g.money}</p></div>
+          <div>${head('In the app')}<p class="mt-0.5">${g.app}</p></div>
+        </div>`;
+      }
+      function flGamesTabsHtml(on) {
+        return `<div role="tablist" aria-label="Games" class="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-cream-100 border border-cream-200">${[['today', 'Today'], ['board', 'Leaderboard'], ['learn', 'How to play']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${on === k}" data-fl-view="${k}" class="touch-target rounded-xl text-[13px] font-bold ${on === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600'}">${l}</button>`).join('')}</div>`;
+      }
+      function flOpenGamesView(k) {
+        window._flGamesView = k === 'learn' ? 'learn' : 'today';
+        state.activeTab = k === 'board' ? 'leaderboard' : 'poker';
+        saveState(); renderAll(); window.scrollTo(0, 0);
+      }
+      function flBindGamesTabs(c) { c.querySelectorAll('[data-fl-view]').forEach(b => b.addEventListener('click', () => flOpenGamesView(b.dataset.flView))); }
+      function flLearnHtml() {
+        const open = window._flRulesOpen = window._flRulesOpen || {};
+        const row = (k, icon, name, sub, html, level) => `<details data-fl-rule="${k}" ${open[k] ? 'open' : ''} class="group"><summary class="touch-target flex items-center gap-3 cursor-pointer list-none py-3"><span class="text-xl w-7 text-center shrink-0">${icon}</span><span class="flex-1 min-w-0"><span class="block text-sm font-bold text-fairway-900">${name}</span><span class="block text-xs text-stone-500">${sub}</span></span>${level ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${level === 'Easy' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${level}</span>` : ''}<span aria-hidden="true" class="text-stone-400 text-lg leading-none transition-transform group-open:rotate-90">›</span></summary><div class="pb-4">${html}</div></details>`;
+        return `<div id="fl-rules" class="space-y-4">
+          <p class="text-sm text-stone-600">New to these? Start with <strong>Team Best Ball</strong> or <strong>Stableford</strong>, and add <strong>Closest to the Pin</strong> for fun.</p>
+          ${FL_GAME_TYPES.map(c => `<section class="card-club rounded-2xl px-4 pt-4 pb-1"><h2 class="font-serif text-lg font-bold text-fairway-900">${c.name}</h2><p class="text-xs text-stone-500">${c.note}</p><div class="mt-1 divide-y divide-cream-200">${c.games.map(k => { const g = FL_ALL_GAMES[k]; return row(k, g.icon, g.name, g.short, flRulesHtml(k) + `<button type="button" data-fl-add="${k}" class="touch-target mt-3 w-full rounded-xl bg-fairway-700 text-white text-sm font-bold">Set up ${g.name}</button>`, g.level); }).join('')}</div></section>`).join('')}
+          <section class="card-club rounded-2xl px-4 pt-4 pb-1"><h2 class="font-serif text-lg font-bold text-fairway-900">Golf words</h2><div class="divide-y divide-cream-200">${row('words', '📖', 'Strokes, net, gross and pot', 'What the words mean', `<dl class="space-y-2 text-[13px] text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Gross</dt><dd>The shots you really took.</dd></div><div><dt class="font-bold text-fairway-900">Strokes</dt><dd>Free shots that let players of different levels compete. The best player gets none. Everyone else gets the difference between their handicaps, starting on the hardest holes.</dd></div><div><dt class="font-bold text-fairway-900">Net</dt><dd>Your score after taking off your strokes. A 5 with one stroke is a net 4.</dd></div><div><dt class="font-bold text-fairway-900">Pot</dt><dd>The money everyone puts in, paid to the winner.</dd></div></dl>`)}</div></section>
+        </div>`;
+      }
+      // Opens setup for a game, or its section if it is one of the shared ones
+      function flEndBtn(k) { return `<button type="button" data-fl-end="${k}" class="touch-target px-3 py-2 rounded-xl text-xs font-semibold text-red-700">Remove from today</button>`; }
+      function flAddGame(k) {
+        if (FL_GAME_META[k]) { openNewGameModal(k); return; }
+        if (state[k].gameDate !== flToday()) {
+          const ar = state.activeRound || {}, on = !!ar.started, roster = state.players.map(p => p.id);
+          let ids = on ? [state.currentPlayerId, ...(ar.partners || [])] : roster;
+          if (k === 'sixes') {
+            if (roster.length < 4) { showToast('Sixes needs 4 players in your group.', 'error'); return; }
+            ids = ids.concat(roster.filter(id => !ids.includes(id))).slice(0, 4);
+          }
+          const outing = getSelectedOuting();
+          const c = getCourse((on && ar.courseId) || (outing && outing.courseId) || state.caddy.courseId);
+          flSetUpGames({ sideGames: { [k]: true }, stakes: {}, order: ids, basis: 'net', roundType: on ? ar.roundType || '18' : '18' }, c, ids);
+          (window._flFold = window._flFold || {})[k] = true;
+        }
+        window._flGamesView = 'today'; state.activeTab = 'poker';
+        closeModal(); saveState(); renderAll();
+        document.getElementById('fl-sec-' + k)?.scrollIntoView({ block: 'start' });
+      }
+      // Who is in a shared pot. Without a list, everyone on the roster is (as before).
+      function flPool(pot) {
+        const ids = state.players.map(p => p.id);
+        const l = pot && Array.isArray(pot.players) ? pot.players.filter(id => ids.includes(id)) : [];
+        return l.length ? l : ids;
+      }
+      function flPoolChipsHtml(kind, canManage) {
+        const inIt = flPool(state[kind]);
+        return `<div><div class="text-[11px] font-bold text-stone-600 mb-1">Who is in (${inIt.length})${canManage ? ' · tap to change' : ''}</div><div class="flex flex-wrap gap-1.5">${state.players.map(p => `<button type="button" ${canManage ? '' : 'disabled'} data-fl-pool="${kind}|${escapeHtml(p.id)}" aria-pressed="${inIt.includes(p.id)}" class="touch-target px-3 rounded-full border text-xs font-semibold ${inIt.includes(p.id) ? 'bg-fairway-700 text-white border-fairway-800' : 'bg-white text-stone-500 border-cream-300'}">${escapeHtml(flNick(p.id))}</button>`).join('')}</div></div>`;
+      }
+      function flTogglePool(kind, id) {
+        const pot = state[kind], now = flPool(pot);
+        const next = now.includes(id) ? now.filter(x => x !== id) : now.concat(id);
+        if (!next.length) { showToast('Keep at least one player in.', 'gold'); return; }
+        pot.players = next;
+        saveState(); renderAll();
+      }
+      // A game of this kind already set up today that includes this player
+      function flGameToday(k, pid) {
+        const day = flToday();
+        if (FL_GAME_META[k]) return flGames().find(g => g.type === k && g.date === day && !g.closed && g.players.includes(pid)) || null;
+        const pot = state[k];
+        return pot && pot.gameDate === day && Array.isArray(pot.players) && pot.players.includes(pid) ? pot : null;
+      }
+      function flMyGamesToday() { return Object.keys(FL_ALL_GAMES).filter(k => flGameToday(k, state.currentPlayerId)); }
+
+      // Creates everything picked in Start Round
+      function flSetUpGames(w, course, players) {
+        const day = flToday(), me = state.currentPlayerId;
+        const stake = k => Math.max(0, Number(w.stakes[k]) || 0);
+        const order = w.order.filter(id => players.includes(id));
+        const made = [];
+        Object.keys(FL_ALL_GAMES).filter(k => w.sideGames[k] && !flGameToday(k, me)).forEach(k => {
+          made.push(k);
+          if (FL_GAME_META[k]) {
+            const list = k === 'wolf' ? order.slice(0, 4) : players;
+            flGames().push({
+              id: 'g' + Date.now() + Math.random().toString(36).slice(2, 6), type: k, date: day, createdAt: new Date().toISOString(), createdBy: me,
+              courseId: course.id, holes: w.roundType === '18' ? '18' : w.roundType, basis: w.basis, stake: stake(k), players: list.slice(),
+              hcps: Object.fromEntries(list.map(id => [id, parseInt(w.hcps[id], 10) || 0])),
+              ...(k === 'bestball' ? { teams: Object.fromEntries(list.map(id => [id, w.teams[id] || 'A'])), balls: Number(w.balls) || 1, format: w.format } : {}),
+              picks: {}, scores: {}, closed: false
+            });
+          } else if (k === 'sixes') {
+            state.sixes = Object.assign({ mode: 'bestball' }, state.sixes, { buyIn: stake(k), scoreBasis: w.basis, players: order.slice(0, 4), results: {}, gameDate: day });
+          } else {
+            const pot = state[k];
+            const sameDay = pot.gameDate === day; // another foursome already started it: join their pot
+            if (!sameDay && k === 'poker') Object.assign(pot, { manualOverrides: {}, dealtFront: {}, dealtBack: {}, tradedFront: {}, tradedBack: {}, revealed: false, locked: false, buyInFront: stake(k), buyInBack: stake(k) });
+            if (!sameDay && k === 'ctp') {
+              pot.buyIn = stake(k);
+              const b = getRoundHoleBounds({ roundType: w.roundType });
+              pot.holes = [];
+              for (let h = b.start; h <= b.end; h++) if (flPar(course, h) === 3) pot.holes.push({ id: 'ctp-' + day + '-' + h, holeNum: h, yards: getHoleMeta(course, h).yards, note: '', entries: [] });
+            }
+            pot.players = sameDay ? [...new Set((pot.players || []).concat(players))] : players.slice();
+            pot.gameDate = day;
+          }
+        });
+        return made;
+      }
+
       // ================= GROUP GAMES UI (BEST BALL, STABLEFORD, WOLF) =================
       function flGames() {
         if (!Array.isArray(state.groupGames)) state.groupGames = [];
@@ -9398,7 +9597,26 @@
         return out;
       }
 
-      function flGameCardHtml(g, canManage) {
+      // One line per game. Tap to open. Open or closed is remembered while the app refreshes.
+      function flFold(id, k, badge, line, html, openByDefault) {
+        const f = window._flFold = window._flFold || {};
+        const open = f[id] === undefined ? !!openByDefault : f[id];
+        const cls = badge === 'In play' ? 'bg-emerald-100 text-emerald-800' : badge === 'Final' ? 'bg-gold-400 text-fairway-900' : 'bg-cream-100 text-stone-600';
+        return `<details data-fl-fold="${escapeHtml(id)}" ${open ? 'open' : ''} class="card-club rounded-2xl group/fold"><summary class="touch-target flex items-center gap-3 cursor-pointer list-none px-4 py-3">
+          <span class="text-xl w-7 text-center shrink-0">${FL_ALL_GAMES[k].icon}</span>
+          <span class="flex-1 min-w-0"><span class="block text-[15px] font-bold text-fairway-900">${FL_ALL_GAMES[k].name}</span><span class="block text-xs text-stone-600 truncate">${line}</span></span>
+          <span class="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${cls}">${badge}</span>
+          <span aria-hidden="true" class="text-stone-400 text-lg leading-none transition-transform group-open/fold:rotate-90">›</span>
+        </summary><div class="px-4 pb-4 space-y-3">${html}</div></details>`;
+      }
+      function flSub(id, label, html) {
+        return `<details data-fl-fold="${escapeHtml(id)}" ${(window._flFold || {})[id] ? 'open' : ''} class="group/sub border-t border-cream-200"><summary class="touch-target flex items-center justify-between cursor-pointer list-none text-[13px] font-bold text-fairway-800"><span>${label}</span><span aria-hidden="true" class="text-stone-400 text-lg leading-none transition-transform group-open/sub:rotate-90">›</span></summary><div class="pb-2 space-y-3">${html}</div></details>`;
+      }
+      function flInPlay() {
+        const day = flToday();
+        return flGames().filter(g => !g.closed && g.date >= day).length + ['sixes', 'poker', 'ctp'].filter(k => state[k] && state[k].gameDate === day).length;
+      }
+      function flGameCardHtml(g, canManage, openByDefault, when) {
         const meta = FL_GAME_META[g.type] || FL_GAME_META.bestball;
         const r = flGameResult(g);
         const course = getCourse(g.courseId);
@@ -9428,15 +9646,14 @@
               </div>
             </div>`;
         }
-        return `
-          <div class="card-club rounded-2xl p-4 space-y-3" data-flg-card="${g.id}">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="font-serif text-base font-bold text-fairway-900">${meta.icon} ${meta.name}</div>
-                <div class="text-[11px] text-stone-500">${escapeHtml(course ? course.name : '')} · ${holesTxt} · ${fmt} · ${stakeTxt}</div>
-              </div>
-              <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${status === 'Final' ? 'bg-gold-400 text-fairway-900' : status === 'Live' ? 'bg-emerald-100 text-emerald-800' : 'bg-cream-100 text-stone-500'}">${status}</span>
-            </div>
+        const names = row => row.ids.map(id => escapeHtml(flNick(id))).join(' + ');
+        const won = r.winners && r.winners.length ? r.winners.map(id => escapeHtml(flNick(id))).join(' + ') : '';
+        const best = r.rows[0];
+        const line = (when ? when + ' · ' : '') + (status === 'Final' ? (won ? won + ' won' : 'No winner') : status === 'Live' && best ? (r.rows.length > 1 && r.rows[1].text === best.text ? `Tied at ${best.text}` : `${names(best)} · ${best.text}`) : 'Waiting for the first score');
+        const wolfNext = g.type === 'wolf' && !g.closed ? r.holes.find(h => !r.detail[h].result) : null;
+        const lead = wolfNext && r.detail[wolfNext].wolf ? `Hole ${wolfNext}: ${escapeHtml(flNick(r.detail[wolfNext].wolf))} ${r.detail[wolfNext].pick ? 'is the wolf' : 'to pick a partner'}` : line;
+        return flFold(g.id, g.type, status === 'Final' ? 'Final' : 'In play', lead, `
+          <div class="space-y-3" data-flg-card="${g.id}">
             <div class="divide-y divide-cream-200 rounded-xl border border-cream-200 overflow-hidden">
               ${r.rows.map((row, i) => {
                 const win = r.winners && row.ids.some(id => r.winners.includes(id));
@@ -9449,7 +9666,7 @@
               }).join('')}
             </div>
             ${wolfHtml}
-            <div class="text-[11px] text-stone-600">${strokesTxt}</div>
+            <div class="text-[11px] text-stone-600">${escapeHtml(course ? course.name : '')} · ${holesTxt} · ${fmt} · ${stakeTxt}<br>${strokesTxt}</div>
             ${g.basis !== 'gross' && flIsCardEstimated(course) ? `<div class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900"><strong>Check the scorecard.</strong> This course's pars and hole handicaps are estimates, so strokes may land on the wrong holes. <button type="button" data-flg-card-setup="${escapeHtml(g.courseId)}" class="underline font-bold">Fix it</button></div>` : ''}
             ${transfers.length ? `<div class="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs space-y-1">${transfers.map(t => `<div class="flex justify-between gap-2"><span><strong>${escapeHtml(flNick(t.fromId))}</strong> owes <strong>${escapeHtml(flNick(t.toId))}</strong></span><strong class="tabular-nums">$${t.amount.toFixed(2)}</strong></div>`).join('')}</div>` : ''}
             ${mine ? `<div class="flex flex-wrap gap-2">
@@ -9458,32 +9675,35 @@
                 <button type="button" data-flg-finish="${g.id}" class="touch-target px-3 py-2 rounded-xl bg-gold-400 text-xs font-bold text-fairway-900">Finish game</button>`}
               <button type="button" data-flg-delete="${g.id}" class="touch-target px-3 py-2 rounded-xl text-xs font-semibold text-red-700">Delete</button>
             </div>` : ''}
-          </div>`;
+          </div>`, openByDefault);
       }
 
-      function renderGroupGamesHtml(canManage) {
-        const games = flGames().slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-        const today = games.filter(g => g.date === flToday() || (!g.closed && g.date > flToday()));
-        const past = games.filter(g => !today.includes(g)).slice(0, 12);
-        return `
-          <section class="space-y-3" id="fl-group-games">
-            <div class="card-club rounded-2xl p-4 space-y-3">
-              <div>
-                <h2 class="font-serif text-xl font-bold text-fairway-900">Group Games</h2>
-                <p class="text-xs text-stone-500">Scores fill in from everyone's phones and watches. Strokes come off the low man.</p>
-              </div>
-              <div class="grid grid-cols-3 gap-2">
-                ${Object.keys(FL_GAME_META).map(k => `<button type="button" data-flg-new="${k}" class="touch-target px-2 py-2.5 rounded-xl bg-fairway-700 text-white text-xs font-bold">${FL_GAME_META[k].icon}<br>${FL_GAME_META[k].name}</button>`).join('')}
-              </div>
-              <button type="button" id="flg-board" class="touch-target w-full px-3 py-2 rounded-xl border border-fairway-300 bg-white text-fairway-800 text-xs font-bold">Leaderboard and season standings</button>
-              <div class="grid grid-cols-2 gap-2">
-                <button type="button" id="flg-recap" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Round recap</button>
-                <button type="button" id="flg-alerts" aria-pressed="${flAlertsOn()}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Alerts: ${flAlertsOn() ? 'On' : 'Off'}</button>
-              </div>
-            </div>
-            ${today.map(g => flGameCardHtml(g, canManage)).join('')}
-            ${past.length ? `<details class="card-club rounded-2xl p-3.5"><summary class="text-xs font-extrabold text-fairway-900">Past games (${past.length})</summary><div class="mt-3 space-y-3">${past.map(g => `<div><div class="text-[11px] font-bold text-stone-500 mb-1">${escapeHtml(formatDateShort(g.date))}</div>${flGameCardHtml(g, canManage)}</div>`).join('')}</div></details>` : ''}
-          </section>`;
+      function flTodayGroupGames() {
+        return flGames().filter(g => g.date === flToday() || (!g.closed && g.date > flToday())).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      }
+      function flEmptyGamesHtml() {
+        const live = !!(state.activeRound && state.activeRound.started);
+        return `<div class="card-club rounded-2xl p-5 text-center space-y-3">
+          <div><h2 class="font-serif text-xl font-bold text-fairway-900">No games in play</h2><p class="text-sm text-stone-600 mt-1">${live ? 'Add one now. It will use the scores you have already entered.' : 'Start a round and pick your games.'}</p></div>
+          ${live ? '' : '<button type="button" id="flg-start" class="touch-target w-full rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Start a round</button>'}
+        </div>`;
+      }
+      function openAddGameModal() {
+        const on = flTodayGroupGames().filter(g => !g.closed).map(g => g.type).concat(['sixes', 'poker', 'ctp'].filter(k => state[k].gameDate === flToday()));
+        openModal('Add a game', `<div class="space-y-4">${FL_GAME_TYPES.map(c => `<div><div class="text-[13px] font-bold text-fairway-900 mb-1.5">${c.name}</div><div class="space-y-2">${c.games.map(k => `<button type="button" data-fl-add="${k}" class="touch-target w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-cream-300 bg-white text-left"><span class="text-xl w-7 text-center">${FL_ALL_GAMES[k].icon}</span><span class="flex-1"><span class="block text-sm font-bold text-fairway-900">${FL_ALL_GAMES[k].name}</span><span class="block text-xs text-stone-500">${FL_ALL_GAMES[k].short}</span></span>${on.includes(k) ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">In play</span>' : ''}</button>`).join('')}</div></div>`).join('')}</div>`, body => {
+          body.querySelectorAll('[data-fl-add]').forEach(b => b.addEventListener('click', () => flAddGame(b.dataset.flAdd)));
+        });
+      }
+      function flGamesToolsHtml() {
+        return `<div class="grid grid-cols-2 gap-2">
+          <button type="button" id="flg-recap" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Round recap</button>
+          <button type="button" id="flg-alerts" aria-pressed="${flAlertsOn()}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Alerts: ${flAlertsOn() ? 'On' : 'Off'}</button>
+        </div>`;
+      }
+      function flMoreHtml(canManage) {
+        const now = flTodayGroupGames();
+        const past = flGames().filter(g => !now.includes(g)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 12);
+        return flSub('games-more', 'More', `${flGamesToolsHtml()}${past.length ? `<div class="text-xs font-bold text-stone-500">Past games</div>${past.map(g => flGameCardHtml(g, canManage, false, escapeHtml(formatDateShort(g.date)))).join('')}` : ''}${state.pokerHistory.length ? `<div class="text-xs font-bold text-stone-500">Past poker</div>${state.pokerHistory.map(h => `<div class="rounded-xl border border-cream-200 bg-white px-3 py-2 text-xs"><strong>${escapeHtml(h.date)}</strong><br>Front: ${escapeHtml(h.frontSummary)}<br>Back: ${escapeHtml(h.backSummary)}</div>`).join('')}` : ''}`);
       }
 
       function flUpdateGame(id, fn) {
@@ -9509,6 +9729,17 @@
       function bindGroupGames(container) {
         const on = (sel, fn) => container.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => fn(b)));
         on('#flg-recap', openRecapModal);
+        flBindGamesTabs(container);
+        on('#flg-add', openAddGameModal);
+        container.querySelectorAll('[data-fl-fold]').forEach(d => d.addEventListener('toggle', () => { (window._flFold = window._flFold || {})[d.dataset.flFold] = d.open; }));
+        on('[data-fl-end]', b => openModal('Remove from today?', `<p class="text-sm text-stone-700 mb-4">This takes ${FL_ALL_GAMES[b.dataset.flEnd].name} off today’s games for everyone. Scores are not affected.</p><div class="flex justify-end gap-2"><button type="button" id="flg-no" class="touch-target px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold">Cancel</button><button type="button" id="flg-yes" class="touch-target px-4 py-2 rounded-xl bg-red-700 text-white text-xs font-bold">Remove</button></div>`, body => {
+          body.querySelector('#flg-no').addEventListener('click', closeModal);
+          body.querySelector('#flg-yes').addEventListener('click', () => { state[b.dataset.flEnd].gameDate = 'removed'; closeModal(); saveState(); renderAll(); });
+        }));
+        on('#flg-start', () => openStartRoundModal());
+        on('[data-fl-add]', b => flAddGame(b.dataset.flAdd));
+        container.querySelectorAll('[data-fl-rule]').forEach(d => d.addEventListener('toggle', () => { (window._flRulesOpen = window._flRulesOpen || {})[d.dataset.flRule] = d.open; }));
+        on('[data-fl-pool]', b => { const [k, id] = b.dataset.flPool.split('|'); flTogglePool(k, id); });
         on('#flg-alerts', () => {
           const turnOn = !flAlertsOn();
           storageSet(FL_ALERT_KEY, turnOn ? 'on' : 'off');
@@ -9516,8 +9747,6 @@
           renderAll();
           showToast(turnOn ? 'You will see birdies and lead changes while the app is open.' : 'Live alerts are off.');
         });
-        on('#flg-board', () => { state.activeTab = 'leaderboard'; saveState(); renderAll(); window.scrollTo(0, 0); });
-        on('[data-flg-new]', b => openNewGameModal(b.dataset.flgNew));
         on('[data-flg-scores]', b => openGameScoresModal(b.dataset.flgScores));
         on('[data-flg-card-setup]', b => openCourseSetupModal(b.dataset.flgCardSetup));
         on('[data-flg-reopen]', b => flUpdateGame(b.dataset.flgReopen, g => {
@@ -9939,7 +10168,7 @@
         return `<section class="card-club rounded-2xl p-4 space-y-3" id="fl-season">
           <div class="flex items-center justify-between gap-2"><h3 class="font-serif text-lg font-bold text-fairway-900">Season Standings</h3>
           <select id="fl-season-year" aria-label="Season" class="px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-sm">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
-          <p class="text-xs text-stone-500">Best net each day earns 10, 7, 5 and 3 points, then 1 for playing. It takes at least 2 players with full rounds at the same course. Money is from Group Games. Tap a name for head-to-head.</p>
+          <p class="text-xs text-stone-500">Best net each day earns 10, 7, 5 and 3 points, then 1 for playing. It takes at least 2 players with full rounds at the same course. Money is from Best Ball, Stableford and Wolf. Tap a name for head-to-head.</p>
           ${rows.length ? `<table class="w-full text-xs tabular-nums"><thead><tr class="text-left text-stone-500"><th class="py-1">#</th><th>Player</th><th class="text-right">Pts</th><th class="text-right">Rds</th><th class="text-right">Wins</th><th class="text-right">Money</th></tr></thead><tbody>
           ${rows.map((r, i) => `<tr data-fl-season="${escapeHtml(r.id)}" class="border-t border-cream-200 cursor-pointer"><td class="py-2.5">${i + 1}</td><td class="font-bold text-fairway-900">${escapeHtml(flNick(r.id))}</td><td class="text-right font-extrabold">${num(r.pts)}</td><td class="text-right">${r.rounds}</td><td class="text-right">${r.wins}</td><td class="text-right ${r.money > 0 ? 'text-emerald-700' : r.money < 0 ? 'text-red-700' : ''}">${flMoney(r.money)}</td></tr>
           ${open === r.id ? `<tr><td></td><td colspan="5" class="pb-2 text-[11px] text-stone-600">${Object.keys(r.h2h).length ? Object.keys(r.h2h).map(o => `vs ${escapeHtml(flNick(o))}: <strong>${r.h2h[o].w}-${r.h2h[o].l}${r.h2h[o].t ? '-' + r.h2h[o].t : ''}</strong>`).join(' · ') : 'No head-to-head rounds yet.'}</td></tr>` : ''}`).join('')}
@@ -11162,7 +11391,8 @@
         if (!Array.isArray(holesData) || !holesData.length) return 0;
         let cards = 0;
         holesData.forEach(h => {
-          if (!h || h.hole < nineStart || h.hole > nineEnd) return;
+          if (!h || Number(h.hole) < nineStart || Number(h.hole) > nineEnd) return;
+          if (h.putts === null || h.putts === undefined || h.putts === '') return;
           const putts = Number(h.putts);
           const score = Number(h.score);
           const par = Number(h.par) || 4;
@@ -11203,12 +11433,13 @@
             source: 'manual'
           };
         }
-        const playerRounds = (state.rounds || []).filter(r => r.playerId === playerId && Array.isArray(r.holesData) && r.holesData.length > 0);
-        if (playerRounds.length) {
-          const latest = playerRounds[playerRounds.length - 1];
+        // Putts from today's round, live or saved
+        let holes = flScoresFor(playerId).holes;
+        if (!holes.length && poker.gameDate) holes = flScoresFor(playerId, poker.gameDate).holes;
+        if (holes.length) {
           return {
-            front: computeCardsEarnedFromHoles(latest.holesData, 1, 9, poker),
-            back: computeCardsEarnedFromHoles(latest.holesData, 10, 18, poker),
+            front: computeCardsEarnedFromHoles(holes, 1, 9, poker),
+            back: computeCardsEarnedFromHoles(holes, 10, 18, poker),
             source: 'round'
           };
         }
@@ -11225,10 +11456,12 @@
         const totalByPlayer = {};
         playerIds.forEach(id => {
           const won = (fWinners.includes(id) ? fEach : 0) + (bWinners.includes(id) ? bEach : 0);
+          // Nobody owes anything for a nine that has not been dealt
+          const paid = (fWinners.length ? bf : 0) + (bWinners.length ? bb : 0);
           totalByPlayer[id] = {
             buyIn: +(bf + bb).toFixed(2),
             won: +won.toFixed(2),
-            net: +(won - (bf + bb)).toFixed(2)
+            net: +(won - paid).toFixed(2)
           };
         });
         return { bf, bb, fPot, bPot, totalPot: +(fPot + bPot).toFixed(2), fEach, bEach, totalByPlayer };
@@ -11248,6 +11481,12 @@
         return `${ft}' ${inc}"`;
       }
 
+      // Closest to the pin is paced heel to toe. A step is stored as 12 parts so quarter steps sort correctly.
+      function flSteps(total) {
+        const n = Math.max(0, Math.round(Number(total) || 0)), w = Math.floor(n / 12), q = { 3: '¼', 6: '½', 9: '¾' }[n % 12] || '';
+        return `${w || !q ? w : ''}${q} ${n > 12 || n === 0 ? 'steps' : 'step'}`;
+      }
+      const flCtpDist = e => e.unit === 'steps' ? flSteps(e.totalInches) : formatFeetInches(e.totalInches);
       function computeCtpHoleStandings(hole) {
         const entries = Array.isArray(hole && hole.entries) ? hole.entries : [];
         const sorted = entries
@@ -11276,7 +11515,9 @@
           return { holeId: h.id, holeNum: h.holeNum, winners: st.winners, bestInches: st.bestInches, pot: perHolePot, each };
         });
         playerIds.forEach(id => {
-          if (byPlayer[id]) byPlayer[id].net = +(byPlayer[id].won - byPlayer[id].buyIn).toFixed(2);
+          // Money for holes nobody has won stays with the players
+          const decided = activeHoles.length ? holeResults.filter(h => h.winners.length).length / activeHoles.length : 0;
+          if (byPlayer[id]) byPlayer[id].net = +(byPlayer[id].won - byPlayer[id].buyIn * decided).toFixed(2);
         });
         return { buyIn: b, totalPot, perHolePot, holeResults, byPlayer };
       }
@@ -11302,16 +11543,84 @@
         const me = getCurrentPlayer();
         const bagClubs = normalizeBag(me.bag).filter(b => b.type !== 'Putter').map(b => b.club);
         return `
-          <section class="card-club rounded-2xl p-4 sm:p-5 space-y-4 border border-fairway-200/80">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-cream-200">
-              <div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <h2 class="font-serif text-xl font-bold text-fairway-900">🎯 Closest to the Pin (CTP)</h2>
-                  <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gold-100 text-gold-600">${ctpPay.totalPot > 0 ? `$${ctpPay.totalPot.toFixed(2)} Pot` : 'Fun Mode'}</span>
-                </div>
-                <p class="text-xs text-stone-500">Log distance in feet &amp; inches — shortest shot wins (ties split pot automatically)</p>
+          <div class="space-y-3">
+            ${ctp.holes.length === 0 ? `
+              <div class="rounded-xl border border-dashed border-cream-300 bg-cream-50/60 p-5 text-center text-xs text-stone-500">
+                No par 3s picked yet.${canManage ? ' Add one under Settings.' : ' Ask your captain to add one.'}
               </div>
-              <div class="flex flex-wrap items-center gap-2">
+            ` : `
+              <div class="space-y-3">
+                ${ctp.holes.map(h => {
+                  const st = computeCtpHoleStandings(h);
+                  const hr = ctpPay.holeResults.find(x => x.holeId === h.id) || { pot: 0, each: 0 };
+                  return `
+                    <div class="rounded-xl border border-cream-200 bg-white px-3 pt-3 pb-1 space-y-2">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div class="text-sm font-bold text-fairway-900">Hole ${h.holeNum}${h.yards ? ` · ${h.yards}y` : ''}${h.note ? ` · <span class="font-normal text-stone-500">${escapeHtml(h.note)}</span>` : ''}</div>
+                          <div class="text-[11px] text-stone-500">${hr.pot > 0 ? `$${hr.pot.toFixed(2)}` : 'For fun'}${st.winners.length > 1 ? ' · Tied. Pace both again to break it.' : ''}</div>
+                        </div>
+                        ${canManage ? `<button type="button" data-ctp-del-hole="${h.id}" class="text-[11px] font-semibold text-red-600 hover:underline">Remove</button>` : ''}
+                      </div>
+
+                      <!-- Ranked Entries -->
+                      <div class="space-y-1.5">
+                        ${st.sorted.length === 0 ? '' : st.sorted.map(en => {
+                          const p = getPlayer(en.playerId);
+                          const isWin = st.winners.includes(en.playerId);
+                          const canDel = canManage || en.playerId === me.id;
+                          return `
+                            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isWin ? 'bg-gold-50 border-gold-400' : 'bg-cream-50/60 border-cream-200'} text-xs">
+                              <div class="flex items-center gap-2 min-w-0">
+                                <span class="flex flex-wrap items-center gap-1.5 font-bold text-fairway-900">${isWin ? '🏆 ' : ''}<span>${escapeHtml(p.name)}</span>${renderNickPill(p, false)}</span>
+                                ${en.club ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-cream-200 text-stone-600">${escapeHtml(en.club)}</span>` : ''}
+                              </div>
+                              <div class="flex items-center gap-2 shrink-0">
+                                <span class="font-bold tabular-nums text-fairway-900">${flCtpDist(en)}</span>
+                                ${isWin && hr.each > 0 ? `<span class="text-[10px] font-bold text-emerald-700">+$${hr.each.toFixed(2)}</span>` : ''}
+                                ${canDel ? `<button type="button" data-ctp-del-entry="${h.id}:${en.id}" class="text-stone-400 hover:text-red-600 font-bold text-sm leading-none">×</button>` : ''}
+                              </div>
+                            </div>
+                          `;
+                        }).join('')}
+                      </div>
+                      ${flSub('ctp-log-' + h.id, 'Log a shot', `
+                      <p class="text-xs text-stone-600">Walk heel to toe from the hole to the ball and count your steps. The same person paces every ball on this hole.</p>
+                      <form data-ctp-log-form="${h.id}" class="grid grid-cols-12 gap-2 items-end">
+                        <div class="col-span-12 sm:col-span-3">
+                          <label class="block text-[9px] font-bold uppercase text-stone-500 mb-0.5">Player</label>
+                          <select name="playerId" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-cream-50 text-xs font-semibold">
+                            ${(canManage ? state.players : [me]).map(p => `<option value="${p.id}" ${p.id === me.id ? 'selected' : ''}>${escapeHtml(formatPlayerOption(p))}</option>`).join('')}
+                          </select>
+                        </div>
+                        <div class="col-span-3 sm:col-span-2">
+                          <label class="block text-[11px] font-bold text-stone-600 mb-0.5">Steps</label>
+                          <input name="feet" type="number" inputmode="numeric" min="0" max="150" placeholder="0" required aria-label="Heel-to-toe steps" class="w-full px-2 py-2 rounded-lg border border-cream-300 bg-white text-sm font-bold tabular-nums text-center" />
+                        </div>
+                        <div class="col-span-3 sm:col-span-2">
+                          <label class="block text-[11px] font-bold text-stone-600 mb-0.5">Plus</label>
+                          <select name="inches" aria-label="Part of a step" class="w-full px-2 py-2 rounded-lg border border-cream-300 bg-white text-sm font-bold"><option value="0">0</option><option value="3">¼</option><option value="6">½</option><option value="9">¾</option></select>
+                        </div>
+                        <div class="col-span-6 sm:col-span-3">
+                          <label class="block text-[9px] font-bold uppercase text-stone-500 mb-0.5">Club (opt)</label>
+                          <select name="club" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-cream-50 text-xs">
+                            <option value="">—</option>
+                            ${bagClubs.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
+                          </select>
+                        </div>
+                        <div class="col-span-12 sm:col-span-2">
+                          <button type="submit" class="w-full py-1.5 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold">Log Shot</button>
+                        </div>
+                      </form>
+
+                      `)}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+            ${flSub('ctp-set', 'Settings', `
+              <div class="flex flex-wrap items-center gap-1.5"><span class="text-xs font-semibold text-stone-600">Dollars each</span>
                 ${[0, 1, 2, 5, 10].map(v => `<button type="button" data-ctp-buyin="${v}" ${!canManage ? 'disabled' : ''} class="px-2 py-1 rounded-lg text-[11px] font-bold border ${Number(ctp.buyIn) === v ? 'bg-fairway-800 text-white border-fairway-800' : 'bg-cream-50 text-stone-600 border-cream-300'}">$${v}</button>`).join('')}
                 <input id="ctp-buyin-input" type="number" min="0" step="0.5" value="${Number(ctp.buyIn)}" ${!canManage ? 'disabled' : ''} class="w-16 px-2 py-1 rounded-lg border border-cream-300 bg-white text-xs font-bold tabular-nums" />
                 <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-stone-600 ml-1 cursor-pointer">
@@ -11319,8 +11628,7 @@
                   <span>Must hit green</span>
                 </label>
               </div>
-            </div>
-
+              ${flPoolChipsHtml('ctp', canManage)}
             ${canManage ? `
               <form id="ctp-add-hole-form" class="grid grid-cols-12 gap-2 items-end bg-cream-50/70 rounded-xl p-3 border border-cream-200">
                 <div class="col-span-4 sm:col-span-3">
@@ -11341,80 +11649,9 @@
               </form>
             ` : ''}
 
-            ${ctp.holes.length === 0 ? `
-              <div class="rounded-xl border border-dashed border-cream-300 bg-cream-50/60 p-5 text-center text-xs text-stone-500">
-                No CTP holes configured yet.${canManage ? ' Add a Par 3 hole above to start tracking!' : ' Ask your Club Captain or Starter to add a CTP hole.'}
-              </div>
-            ` : `
-              <div class="space-y-3">
-                ${ctp.holes.map(h => {
-                  const st = computeCtpHoleStandings(h);
-                  const hr = ctpPay.holeResults.find(x => x.holeId === h.id) || { pot: 0, each: 0 };
-                  return `
-                    <div class="rounded-xl border border-cream-200 bg-white p-3.5 space-y-3">
-                      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-cream-100">
-                        <div>
-                          <div class="text-sm font-bold text-fairway-900">Hole #${h.holeNum}${h.yards ? ` · ${h.yards}y` : ''}${h.note ? ` · <span class="font-normal text-stone-500">${escapeHtml(h.note)}</span>` : ''}</div>
-                          <div class="text-[11px] text-stone-500">${hr.pot > 0 ? `Hole Pot: $${hr.pot.toFixed(2)}` : 'Bragging Rights'}${st.winners.length ? ` · Leader: <strong>${st.winners.map(id => escapeHtml(getPlayer(id).name)).join(', ')}</strong> (${formatFeetInches(st.bestInches)})` : ''}</div>
-                        </div>
-                        ${canManage ? `<button type="button" data-ctp-del-hole="${h.id}" class="text-[11px] font-semibold text-red-600 hover:underline">Remove Hole</button>` : ''}
-                      </div>
-
-                      <!-- Log CTP Entry -->
-                      <form data-ctp-log-form="${h.id}" class="grid grid-cols-12 gap-2 items-end">
-                        <div class="col-span-12 sm:col-span-3">
-                          <label class="block text-[9px] font-bold uppercase text-stone-500 mb-0.5">Player</label>
-                          <select name="playerId" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-cream-50 text-xs font-semibold">
-                            ${(canManage ? state.players : [me]).map(p => `<option value="${p.id}" ${p.id === me.id ? 'selected' : ''}>${escapeHtml(formatPlayerOption(p))}</option>`).join('')}
-                          </select>
-                        </div>
-                        <div class="col-span-3 sm:col-span-2">
-                          <label class="block text-[9px] font-bold uppercase text-stone-500 mb-0.5">Feet</label>
-                          <input name="feet" type="number" min="0" max="150" value="12" required class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-bold tabular-nums text-center" />
-                        </div>
-                        <div class="col-span-3 sm:col-span-2">
-                          <label class="block text-[9px] font-bold uppercase text-stone-500 mb-0.5">Inches</label>
-                          <input name="inches" type="number" min="0" max="11" value="6" required class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-bold tabular-nums text-center" />
-                        </div>
-                        <div class="col-span-6 sm:col-span-3">
-                          <label class="block text-[9px] font-bold uppercase text-stone-500 mb-0.5">Club (opt)</label>
-                          <select name="club" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-cream-50 text-xs">
-                            <option value="">—</option>
-                            ${bagClubs.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
-                          </select>
-                        </div>
-                        <div class="col-span-12 sm:col-span-2">
-                          <button type="submit" class="w-full py-1.5 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold">Log Shot</button>
-                        </div>
-                      </form>
-
-                      <!-- Ranked Entries -->
-                      <div class="space-y-1.5">
-                        ${st.sorted.length === 0 ? `<div class="text-xs text-stone-400 italic">No shots logged yet.</div>` : st.sorted.map(en => {
-                          const p = getPlayer(en.playerId);
-                          const isWin = st.winners.includes(en.playerId);
-                          const canDel = canManage || en.playerId === me.id;
-                          return `
-                            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isWin ? 'bg-gold-50 border-gold-400' : 'bg-cream-50/60 border-cream-200'} text-xs">
-                              <div class="flex items-center gap-2 min-w-0">
-                                <span class="flex flex-wrap items-center gap-1.5 font-bold text-fairway-900">${isWin ? '🏆 ' : ''}<span>${escapeHtml(p.name)}</span>${renderNickPill(p, false)}</span>
-                                ${en.club ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-cream-200 text-stone-600">${escapeHtml(en.club)}</span>` : ''}
-                              </div>
-                              <div class="flex items-center gap-2 shrink-0">
-                                <span class="font-bold tabular-nums text-fairway-900">${formatFeetInches(en.totalInches)}</span>
-                                ${isWin && hr.each > 0 ? `<span class="text-[10px] font-bold text-emerald-700">+$${hr.each.toFixed(2)}</span>` : ''}
-                                ${canDel ? `<button type="button" data-ctp-del-entry="${h.id}:${en.id}" class="text-stone-400 hover:text-red-600 font-bold text-sm leading-none">×</button>` : ''}
-                              </div>
-                            </div>
-                          `;
-                        }).join('')}
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            `}
-          </section>
+              ${flEndBtn('ctp')}
+            `)}
+          </div>
         `;
       }
 
@@ -11545,7 +11782,7 @@
         const byPlayer = {};
         activeIds.forEach(id => {
           const wonAmt = winners.includes(id) ? eachWin : 0;
-          byPlayer[id] = { buyIn: b, won: wonAmt, net: +(wonAmt - b).toFixed(2) };
+          byPlayer[id] = { buyIn: b, won: wonAmt, net: hasAny ? +(wonAmt - b).toFixed(2) : 0 };
         });
         const settlements = totalPot > 0 && hasAny ? computeSixesSettlements(activeIds, byPlayer) : [];
         return { segments: segs, segMeta, stats, winners, maxWon: maxPts, maxPts, buyIn: b, totalPot, eachWin, byPlayer, settlements, hasAny };
@@ -11612,47 +11849,62 @@
         const fmtMoney = amt => `$${Number(amt || 0).toFixed(2).replace(/\.00$/, '')}`;
 
         return `
-          <section class="card-club rounded-2xl p-4 sm:p-5 space-y-4 border border-fairway-200/80">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-cream-200">
-              <div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <h2 class="font-serif text-xl font-bold text-fairway-900">🔁 Sixes (6-6-6) Rotating Teams</h2>
-                  <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gold-100 text-gold-600">${sixesStandings.totalPot > 0 ? `$${sixesStandings.totalPot.toFixed(2)} Pot` : 'Bragging Rights ($0)'}</span>
-                </div>
-                <p class="text-xs text-stone-500">Auto-rotates partners every 6 holes: H1–6 (A+B vs C+D) · H7–12 (A+C vs B+D) · H13–18 (A+D vs B+C)</p>
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5">
-                ${[0, 1, 2, 5, 10].map(v => `<button type="button" data-sixes-buyin="${v}" ${!canManage ? 'disabled' : ''} class="px-2 py-1 rounded-lg text-[11px] font-bold border ${Number(sx.buyIn) === v ? 'bg-fairway-800 text-white border-fairway-800' : 'bg-cream-50 text-stone-600 border-cream-300'}">$${v}</button>`).join('')}
-                <input id="sixes-buyin-input" type="number" min="0" step="0.5" value="${Number(sx.buyIn)}" ${!canManage ? 'disabled' : ''} class="w-16 px-2 py-1 rounded-lg border border-cream-300 bg-white text-xs font-bold tabular-nums" />
-              </div>
-            </div>
-
+          <div class="space-y-3">
             ${myBannerHtml}
+            ${activeIds.length < 4 ? '<p class="text-sm text-stone-600">Sixes needs 4 players.</p>' : `
+              <!-- Individual Standings Summary -->
+              <div class="overflow-x-auto scroll-clean rounded-xl border border-cream-200">
+                <table class="w-full text-xs border-collapse">
+                  <thead>
+                    <tr class="bg-cream-100 text-[10px] uppercase tracking-wider text-stone-500 border-b border-cream-200">
+                      <th class="px-3 py-2 text-left font-bold">Player</th>
+                      <th class="px-2 py-2 text-center font-bold">Pts</th>
+                      <th class="px-3 py-2 text-right font-bold">Net $</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-cream-100 bg-white tabular-nums">
+                    ${activeIds.slice().sort((a, b) => (sixesStandings.stats[b].points || 0) - (sixesStandings.stats[a].points || 0)).map(id => {
+                      const st = sixesStandings.stats[id];
+                      const isWin = sixesStandings.winners.includes(id);
+                      const net = sixesStandings.byPlayer[id] ? sixesStandings.byPlayer[id].net : 0;
+                      return `
+                        <tr class="${isWin ? 'bg-gold-50/70' : ''}">
+                          <td class="px-3 py-2 font-bold text-fairway-900">${isWin ? '🏆 ' : ''}${escapeHtml(pName(id))}${id === myId ? ' <span class="text-[10px] text-fairway-600 font-semibold">(You)</span>' : ''}</td>
+                          <td class="px-2 py-2 text-center font-black text-fairway-900">${st.points} <span class="text-[10px] text-stone-400 font-normal">(${st.won}–${st.lost}–${st.halved})</span></td>
+                          <td class="px-3 py-2 text-right font-bold ${net > 0 ? 'text-emerald-700' : net < 0 ? 'text-red-700' : 'text-stone-500'}">${sixesStandings.totalPot > 0 ? (net >= 0 ? '+$' + net.toFixed(2) : '-$' + Math.abs(net).toFixed(2)) : 'Bragging'}</td>
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
 
-            <!-- Controls Row -->
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <select id="sixes-mode-sel" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-semibold">
-                  <option value="bestball" ${sx.mode === 'bestball' ? 'selected' : ''}>Best Ball (Low Ball)</option>
-                  <option value="highlow" ${sx.mode === 'highlow' ? 'selected' : ''}>High-Low Combined</option>
-                </select>
-                <select id="sixes-basis-sel" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-semibold">
-                  <option value="gross" ${sx.scoreBasis === 'gross' ? 'selected' : ''}>Gross</option>
-                  <option value="net" ${sx.scoreBasis === 'net' ? 'selected' : ''}>Net, off low man</option>
-                </select>
+              ${settlements.length ? `
+              <!-- Who Owes Whom Settlement -->
+              <div class="rounded-xl border ${settlements.length ? 'border-emerald-200 bg-emerald-50/70' : 'border-cream-200 bg-cream-50/60'} p-3.5 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold text-fairway-900">Who owes whom</span>
+                  <span class="text-[10px] font-bold text-stone-500">${sixesStandings.totalPot > 0 ? `${fmtMoney(sixesStandings.buyIn)} / player` : '$0 / Fun'}</span>
+                </div>
+                ${sixesStandings.totalPot <= 0 ? `
+                  <p class="text-xs text-stone-500">Playing for bragging rights ($0 buy-in). Set a buy-in above or in Start Round Step 3 to calculate payouts.</p>
+                ` : !sixesStandings.hasAny ? `
+                  <p class="text-xs text-stone-500">Score at least one hole above (live scores fill in on their own) to calculate who owes whom.</p>
+                ` : settlements.length === 0 ? `
+                  <p class="text-xs font-semibold text-fairway-800">All square — everyone tied, so no money changes hands.</p>
+                ` : `
+                  <ul class="space-y-1">
+                    ${settlements.map(t => `
+                      <li class="flex items-center justify-between text-xs bg-white rounded-lg border border-emerald-200/80 px-3 py-1.5">
+                        <span class="text-fairway-900"><strong>${escapeHtml(pName(t.fromId))}</strong> owes <strong>${escapeHtml(pName(t.toId))}</strong></span>
+                        <span class="font-extrabold text-emerald-700 tabular-nums">${fmtMoney(t.amount)}</span>
+                      </li>
+                    `).join('')}
+                  </ul>
+                `}
               </div>
-              <div class="flex flex-wrap gap-1.5">
-                <button type="button" id="sixes-load-foursome" class="px-3 py-1.5 rounded-lg border border-fairway-300 bg-white hover:bg-fairway-50 text-[11px] font-bold text-fairway-800">Load Roster 4</button>
-                <button type="button" id="sixes-shuffle-btn" class="px-3 py-1.5 rounded-lg border border-cream-300 bg-cream-50 hover:bg-cream-100 text-[11px] font-bold text-stone-700">Shuffle / Reassign</button>
-                <button type="button" id="sixes-auto-calc" class="px-3 py-1.5 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-[11px] font-bold">Use live scores</button>
-              </div>
-            </div>
-
-            ${activeIds.length < 4 ? `
-              <div class="rounded-xl border border-dashed border-cream-300 bg-cream-50/60 p-4 text-center text-xs text-stone-500">
-                Need 4 players to start Sixes (6-6-6). Currently ${state.players.length} in roster — add or invite players, then tap <strong>Load Roster 4</strong>.
-              </div>
-            ` : `
+              ` : ''}
+              ${flSub('sixes-holes', 'Hole by hole', `
               <!-- 3 Rotating Segments -->
               <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
                 ${sixesStandings.segments.map(sg => {
@@ -11689,64 +11941,35 @@
                 `; }).join('')}
               </div>
 
-              <!-- Individual Standings Summary -->
-              <div class="overflow-x-auto scroll-clean rounded-xl border border-cream-200">
-                <table class="w-full text-xs border-collapse">
-                  <thead>
-                    <tr class="bg-cream-100 text-[10px] uppercase tracking-wider text-stone-500 border-b border-cream-200">
-                      <th class="px-3 py-2 text-left font-bold">Player</th>
-                      <th class="px-2 py-2 text-center font-bold">Pts</th>
-                      <th class="px-2 py-2 text-center font-bold">Seg 1</th>
-                      <th class="px-2 py-2 text-center font-bold">Seg 2</th>
-                      <th class="px-2 py-2 text-center font-bold">Seg 3</th>
-                      <th class="px-3 py-2 text-right font-bold">Net $</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-cream-100 bg-white tabular-nums">
-                    ${activeIds.slice().sort((a, b) => (sixesStandings.stats[b].points || 0) - (sixesStandings.stats[a].points || 0)).map(id => {
-                      const st = sixesStandings.stats[id];
-                      const isWin = sixesStandings.winners.includes(id);
-                      const net = sixesStandings.byPlayer[id] ? sixesStandings.byPlayer[id].net : 0;
-                      return `
-                        <tr class="${isWin ? 'bg-gold-50/70' : ''}">
-                          <td class="px-3 py-2 font-bold text-fairway-900">${isWin ? '🏆 ' : ''}${escapeHtml(pName(id))}${id === myId ? ' <span class="text-[10px] text-fairway-600 font-semibold">(You)</span>' : ''}</td>
-                          <td class="px-2 py-2 text-center font-black text-fairway-900">${st.points} <span class="text-[10px] text-stone-400 font-normal">(${st.won}–${st.lost}–${st.halved})</span></td>
-                          <td class="px-2 py-2 text-center text-stone-600 font-semibold">${st.segPoints[1]} <span class="text-[10px] text-stone-400 font-normal">(${st.segRecords[1] || '0-0-0'})</span></td>
-                          <td class="px-2 py-2 text-center text-stone-600 font-semibold">${st.segPoints[2]} <span class="text-[10px] text-stone-400 font-normal">(${st.segRecords[2] || '0-0-0'})</span></td>
-                          <td class="px-2 py-2 text-center text-stone-600 font-semibold">${st.segPoints[3]} <span class="text-[10px] text-stone-400 font-normal">(${st.segRecords[3] || '0-0-0'})</span></td>
-                          <td class="px-3 py-2 text-right font-bold ${net > 0 ? 'text-emerald-700' : net < 0 ? 'text-red-700' : 'text-stone-500'}">${sixesStandings.totalPot > 0 ? (net >= 0 ? '+$' + net.toFixed(2) : '-$' + Math.abs(net).toFixed(2)) : 'Bragging'}</td>
-                        </tr>
-                      `;
-                    }).join('')}
-                  </tbody>
-                </table>
-              </div>
-
-              <!-- Who Owes Whom Settlement -->
-              <div class="rounded-xl border ${settlements.length ? 'border-emerald-200 bg-emerald-50/70' : 'border-cream-200 bg-cream-50/60'} p-3.5 space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-extrabold uppercase tracking-wider text-fairway-900">💸 Payout Settlement (Who Owes Whom)</span>
-                  <span class="text-[10px] font-bold text-stone-500">${sixesStandings.totalPot > 0 ? `${fmtMoney(sixesStandings.buyIn)} / player` : '$0 / Fun'}</span>
-                </div>
-                ${sixesStandings.totalPot <= 0 ? `
-                  <p class="text-xs text-stone-500">Playing for bragging rights ($0 buy-in). Set a buy-in above or in Start Round Step 3 to calculate payouts.</p>
-                ` : !sixesStandings.hasAny ? `
-                  <p class="text-xs text-stone-500">Score at least one hole above (live scores fill in on their own) to calculate who owes whom.</p>
-                ` : settlements.length === 0 ? `
-                  <p class="text-xs font-semibold text-fairway-800">All square — everyone tied, so no money changes hands.</p>
-                ` : `
-                  <ul class="space-y-1">
-                    ${settlements.map(t => `
-                      <li class="flex items-center justify-between text-xs bg-white rounded-lg border border-emerald-200/80 px-3 py-1.5">
-                        <span class="text-fairway-900"><strong>${escapeHtml(pName(t.fromId))}</strong> owes <strong>${escapeHtml(pName(t.toId))}</strong></span>
-                        <span class="font-extrabold text-emerald-700 tabular-nums">${fmtMoney(t.amount)}</span>
-                      </li>
-                    `).join('')}
-                  </ul>
-                `}
-              </div>
+              `)}
             `}
-          </section>
+            ${flSub('sixes-set', 'Settings', `
+              <div class="flex flex-wrap items-center gap-1.5"><span class="text-xs font-semibold text-stone-600">Dollars each</span>
+                ${[0, 1, 2, 5, 10].map(v => `<button type="button" data-sixes-buyin="${v}" ${!canManage ? 'disabled' : ''} class="px-2 py-1 rounded-lg text-[11px] font-bold border ${Number(sx.buyIn) === v ? 'bg-fairway-800 text-white border-fairway-800' : 'bg-cream-50 text-stone-600 border-cream-300'}">$${v}</button>`).join('')}
+                <input id="sixes-buyin-input" type="number" min="0" step="0.5" value="${Number(sx.buyIn)}" ${!canManage ? 'disabled' : ''} class="w-16 px-2 py-1 rounded-lg border border-cream-300 bg-white text-xs font-bold tabular-nums" />
+              </div>
+            <!-- Controls Row -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="sixes-mode-sel" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-semibold">
+                  <option value="bestball" ${sx.mode === 'bestball' ? 'selected' : ''}>Best Ball (Low Ball)</option>
+                  <option value="highlow" ${sx.mode === 'highlow' ? 'selected' : ''}>High-Low Combined</option>
+                </select>
+                <select id="sixes-basis-sel" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-semibold">
+                  <option value="gross" ${sx.scoreBasis === 'gross' ? 'selected' : ''}>Gross</option>
+                  <option value="net" ${sx.scoreBasis === 'net' ? 'selected' : ''}>Net, off low man</option>
+                </select>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" id="sixes-load-foursome" class="px-3 py-1.5 rounded-lg border border-fairway-300 bg-white hover:bg-fairway-50 text-[11px] font-bold text-fairway-800">Load Roster 4</button>
+                <button type="button" id="sixes-shuffle-btn" class="px-3 py-1.5 rounded-lg border border-cream-300 bg-cream-50 hover:bg-cream-100 text-[11px] font-bold text-stone-700">Shuffle / Reassign</button>
+                <button type="button" id="sixes-auto-calc" class="px-3 py-1.5 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-[11px] font-bold">Use live scores</button>
+              </div>
+            </div>
+
+              ${flEndBtn('sixes')}
+            `)}
+          </div>
         `;
       }
 
@@ -11755,7 +11978,8 @@
         const poker = state.poker || (state.poker = { buyInPer9: 5, rulePreset: 'classic', threePuttPenalty: true, splitDeck: true, locked: false, date: flToday(), manualOverrides: {}, dealtFront: {}, dealtBack: {} });
         const canManage = hasPerm(me, 'manageTeeTimes'); // Club Captain & Starter
 
-        const playerRows = state.players.map(p => {
+        const pokerIds = flPool(poker);
+        const playerRows = state.players.filter(p => pokerIds.includes(p.id)).map(p => {
           const earned = getPlayerPokerCounts(p.id, poker);
           const fCards = Array.isArray(poker.dealtFront[p.id]) ? poker.dealtFront[p.id] : [];
           const bCards = Array.isArray(poker.dealtBack[p.id]) ? poker.dealtBack[p.id] : [];
@@ -11772,13 +11996,16 @@
         const buyInBack = poker.buyInBack != null ? Math.max(0, Number(poker.buyInBack) || 0) : 1;
         const buyIn = +(buyInFront + buyInBack).toFixed(2);
         const playerIds = state.players.map(p => p.id);
-        const pay = computePokerPayouts(playerIds, buyInFront, buyInBack, fWinners, bWinners);
+        const pay = computePokerPayouts(pokerIds, buyInFront, buyInBack, fWinners, bWinners);
         const ctpState = state.ctp || (state.ctp = { buyIn: 1, mustHitGreen: true, holes: [] });
-        const ctpPay = computeCtpPayouts(playerIds, ctpState.buyIn, ctpState.holes);
+        const ctpPay = computeCtpPayouts(flPool(ctpState), ctpState.buyIn, ctpState.holes);
         const sixesState = state.sixes || (state.sixes = { buyIn: 0, mode: 'bestball', scoreBasis: 'gross', players: [], results: {} });
         if (!sixesState.players.length && state.players.length >= 4) sixesState.players = state.players.slice(0, 4).map(p => p.id);
         const sixesStandings = computeSixesStandings(sixesState.players, flSixesResults(sixesState), sixesState.buyIn);
-        const combinedTotals = computeCombinedSideGameTotals(playerIds, pay, ctpPay, sixesStandings);
+        const today = flToday();
+        const shown = ['sixes', 'poker', 'ctp'].filter(k => state[k].gameDate === today);
+        const inTotal = k => shown.includes(k);
+        const combinedTotals = computeCombinedSideGameTotals(playerIds, inTotal('poker') ? pay : null, inTotal('ctp') ? ctpPay : null, inTotal('sixes') ? sixesStandings : null);
         const groupNet = flTodayGamesNet(playerIds);
         playerIds.forEach(id => { combinedTotals[id].gamesNet = +groupNet[id].toFixed(2); combinedTotals[id].totalNet = +(combinedTotals[id].totalNet + groupNet[id]).toFixed(2); });
 
@@ -11789,123 +12016,38 @@
           return `<div class="text-xs text-fairway-900"><strong>${label}:</strong> ${names}${winners.length > 1 ? ' (Tie)' : ''}${amt}</div>`;
         };
 
-        container.innerHTML = `
-          <div class="space-y-4">
-            ${renderGroupGamesHtml(canManage)}
-
-            <!-- Header & Action Buttons -->
-            <section class="card-club rounded-2xl p-4 sm:p-5 space-y-3">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <h2 class="font-serif text-xl font-bold text-fairway-900">♠ Digital Putting Poker</h2>
-                    ${poker.locked ? '<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">Locked</span>' : ''}
-                  </div>
-                  <p class="text-xs text-stone-500">Pulls Front 9 / Back 9 cards earned from logged putts — or override counts manually below</p>
-                </div>
-                <div class="flex flex-wrap gap-2">
-                  <button type="button" id="poker-deal-front" ${poker.locked ? 'disabled' : ''} class="touch-target px-3.5 py-2 rounded-xl bg-fairway-700 hover:bg-fairway-600 disabled:opacity-50 text-white text-xs font-bold transition">Deal Front 9</button>
-                  <button type="button" id="poker-deal-back" ${poker.locked ? 'disabled' : ''} class="touch-target px-3.5 py-2 rounded-xl bg-fairway-700 hover:bg-fairway-600 disabled:opacity-50 text-white text-xs font-bold transition">Deal Back 9</button>
-                  <button type="button" id="poker-deal-both" ${poker.locked ? 'disabled' : ''} class="touch-target px-3.5 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 disabled:opacity-50 text-fairway-900 text-xs font-bold transition">Deal Both</button>
-                  <button type="button" id="poker-reveal-btn" class="touch-target px-3.5 py-2 rounded-xl ${poker.revealed ? 'bg-emerald-600 text-white' : 'bg-fairway-900 hover:bg-fairway-800 text-gold-200 border border-gold-400/50'} text-xs font-extrabold transition">${poker.revealed ? '✓ Revealed (Hide)' : 'Final Call / Reveal'}</button>
-                  ${canManage ? `<button type="button" id="poker-lock-btn" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-semibold text-stone-700">${poker.locked ? 'Unlock' : 'Lock'}</button>` : ''}
-                </div>
-              </div>
-
-              <!-- Read-Only Active Round Games & Stakes Summary -->
-              ${(() => {
-                const ar = state.activeRound || {};
-                const sg = ar.sideGames || {};
-                const activeNames = [
-                  sg.sixes ? '6s (Sixes)' : null,
-                  sg.poker ? '♠ Putting Poker' : null,
-                  sg.ctp ? 'Closest to Pin' : null
-                ].filter(Boolean);
-                const stakeTxt = Number(ar.buyIn || 0) > 0 ? `$${Number(ar.buyIn)} Buy-In` : (activeNames.length ? '$0 / Fun' : '');
-                return `
-                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-fairway-50 border border-fairway-200/80 px-3.5 py-2 text-xs">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <span class="font-bold uppercase tracking-wider text-[10px] text-fairway-700">Active Round:</span>
-                      ${activeNames.length
-                        ? activeNames.map(n => `<span class="px-2 py-0.5 rounded-full bg-white border border-fairway-300 text-fairway-900 font-bold text-[11px]">${n}</span>`).join('')
-                        : `<span class="text-stone-500">Pick games &amp; stakes in <strong>Start Round</strong></span>`}
-                    </div>
-                    ${stakeTxt ? `<span class="font-extrabold text-fairway-900 bg-gold-100 border border-gold-300 px-2.5 py-0.5 rounded-full text-[11px]">${stakeTxt}</span>` : ''}
-                  </div>
-                `;
-              })()}
-            </section>
-
-            <!-- Informational Game Rules Portal -->
-            <section class="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <details class="card-club rounded-2xl p-3.5 group" open>
-                <summary class="flex items-center justify-between cursor-pointer list-none text-xs font-extrabold text-fairway-900">
-                  <span>♠ Putting Poker Rules</span>
-                  <span class="text-[10px] text-gold-600 font-bold group-open:hidden">View</span>
-                </summary>
-                <ul class="mt-2 space-y-1 text-[11px] text-stone-600 leading-snug list-disc pl-4">
-                  <li><strong>2 cards</strong> for a 1-putt (or 0-putt / chip-in).</li>
-                  <li><strong>1 card</strong> for a 2-putt · <strong>0 cards</strong> for 3+ putts.</li>
-                  <li>Cards sync live across opted-in phones.</li>
-                  <li>Tap up to <strong>2 cards</strong> to trade in once before tapping <strong>Final Call / Reveal</strong> for the best 5-card hand.</li>
-                </ul>
-              </details>
-              <details class="card-club rounded-2xl p-3.5 group">
-                <summary class="flex items-center justify-between cursor-pointer list-none text-xs font-extrabold text-fairway-900">
-                  <span>🔄 Sixes (6-6-6) Rules</span>
-                  <span class="text-[10px] text-gold-600 font-bold group-open:hidden">View</span>
-                </summary>
-                <ul class="mt-2 space-y-1 text-[11px] text-stone-600 leading-snug list-disc pl-4">
-                  <li>Three 6-hole matches: Holes <strong>1–6</strong>, <strong>7–12</strong>, and <strong>13–18</strong>.</li>
-                  <li>Rotate partners each segment so everyone pairs once.</li>
-                  <li>Lowest combined team score (or net) wins the segment pot.</li>
-                </ul>
-              </details>
-              <details class="card-club rounded-2xl p-3.5 group">
-                <summary class="flex items-center justify-between cursor-pointer list-none text-xs font-extrabold text-fairway-900">
-                  <span>🎯 Closest to the Pin Rules</span>
-                  <span class="text-[10px] text-gold-600 font-bold group-open:hidden">View</span>
-                </summary>
-                <ul class="mt-2 space-y-1 text-[11px] text-stone-600 leading-snug list-disc pl-4">
-                  <li>Applies on designated Par-3 hole(s).</li>
-                  <li>Tee shot must come to rest <strong>on the putting surface</strong> to qualify.</li>
-                  <li>Closest measured distance to the cup takes the pot.</li>
-                </ul>
-              </details>
-            </section>
-
-            <!-- Winners & Payout Summary -->
-            <section class="card-club rounded-2xl p-4 bg-gradient-to-r from-fairway-50 via-white to-gold-50/40 border border-gold-300/60 space-y-2">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <h3 class="font-serif text-base font-bold text-fairway-900">🏆 Winners &amp; ${pay.totalPot > 0 ? `Pot Ledger ($${buyInFront.toFixed(2)} F9 + $${buyInBack.toFixed(2)} B9 = $${buyIn.toFixed(2)}/player · $${pay.totalPot.toFixed(2)} total)` : 'Bragging Rights'}</h3>
-                <button type="button" id="poker-save-history" class="px-3 py-1.5 rounded-lg border border-fairway-300 bg-white hover:bg-fairway-50 text-[11px] font-bold text-fairway-800">Save to History</button>
-              </div>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div class="rounded-xl bg-white border border-cream-200 p-2.5">${payoutLine(`Front 9 ($${pay.fPot.toFixed(2)} pot)`, fWinners, pay.fPot, pay.fEach)}</div>
-                <div class="rounded-xl bg-white border border-cream-200 p-2.5">${payoutLine(`Back 9 ($${pay.bPot.toFixed(2)} pot)`, bWinners, pay.bPot, pay.bEach)}</div>
-                <div class="rounded-xl bg-white border border-gold-300 p-2.5">${payoutLine('Overall Best 5 (18H)', oWinners, 0, 0)}</div>
-              </div>
-              ${pay.totalPot > 0 && (fWinners.length || bWinners.length) ? `
-                <div class="pt-1 flex flex-wrap gap-1.5 text-[11px]">
-                  ${state.players.map(p => {
-                    const row = pay.totalByPlayer[p.id];
-                    if (!row) return '';
-                    const cls = row.net > 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : row.net < 0 ? 'bg-red-50 border-red-200 text-red-700' : 'bg-white border-cream-200 text-stone-600';
-                    return `<span class="px-2 py-0.5 rounded-full border font-semibold tabular-nums ${cls}">${escapeHtml(p.nickname || p.name)}: ${row.net >= 0 ? '+$' + row.net.toFixed(2) : '-$' + Math.abs(row.net).toFixed(2)}</span>`;
-                  }).join('')}
-                </div>
-              ` : ''}
-            </section>
-
+        if (window._flGamesView === 'learn') {
+          container.innerHTML = `<div class="space-y-4">${flGamesTabsHtml('learn')}${flLearnHtml()}</div>`;
+          bindGroupGames(container);
+          return;
+        }
+        const todayGames = flTodayGroupGames();
+        const live = todayGames.filter(g => !g.closed), done = todayGames.filter(g => g.closed);
+        const only = live.length + shown.length === 1;
+        const dealt = playerRows.some(r => r.fCards.length || r.bCards.length);
+        const mine = playerRows.find(r => r.playerId === me.id);
+        const nickList = ids => ids.map(id => escapeHtml(flNick(id))).join(' + ');
+        const sxTeams = sixesStandings.segments[0];
+        const sixesLine = sixesStandings.hasAny ? `${nickList(sixesStandings.winners)} · ${sixesStandings.maxPts} pts` : sxTeams ? `${nickList(sxTeams.team1)} vs ${nickList(sxTeams.team2)}` : 'Needs 4 players';
+        const pokerLine = dealt ? (poker.revealed ? [['Front', fWinners], ['Back', bWinners]].filter(x => x[1].length).map(x => `${x[0]}: ${nickList(x[1])}`).join(' · ') : 'Cards dealt. Trade, then Final Call.') : mine ? `You have earned ${mine.earned.front + mine.earned.back} cards` : 'Cards come from your putts';
+        const ctpLed = ctpPay.holeResults.filter(h => h.winners.length);
+        const ctpLine = ctpLed.length ? ctpLed.map(h => `Hole ${h.holeNum}: ${nickList(h.winners)}`).join(' · ') : ctpState.holes.length ? `Holes ${ctpState.holes.map(h => h.holeNum).join(', ')}` : 'No par 3s picked yet';
+        const money = state.players.filter(p => combinedTotals[p.id] && Math.abs(combinedTotals[p.id].totalNet) > 0.004).sort((x, y) => combinedTotals[y.id].totalNet - combinedTotals[x.id].totalNet);
+        const dealBtn = (id, l, main) => `<button type="button" id="${id}" ${poker.locked ? 'disabled' : ''} class="touch-target flex-1 px-3 py-2 rounded-xl disabled:opacity-50 text-xs font-bold ${main ? 'bg-fairway-700 text-white' : 'border border-fairway-300 bg-white text-fairway-800'}">${l}</button>`;
+        const pokerHtml = !shown.includes('poker') ? '' : `
+            <div class="flex gap-2">${dealBtn('poker-deal-front', 'Deal front 9', true)}${dealBtn('poker-deal-back', 'Deal back 9', true)}</div>
+            ${dealt ? `<button type="button" id="poker-reveal-btn" class="touch-target w-full px-3 py-2 rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">${poker.revealed ? 'Hide hands' : 'Final Call: show hands'}</button>` : ''}
+            ${dealt && poker.revealed ? `<div class="rounded-xl bg-gold-50 border border-gold-300/60 px-3 py-2 space-y-1">${payoutLine('Front 9', fWinners, pay.fPot, pay.fEach)}${payoutLine('Back 9', bWinners, pay.bPot, pay.bEach)}${payoutLine('Best over 18', oWinners, 0, 0)}</div>` : ''}
+            <div class="text-xs font-bold text-stone-600">Cards earned</div>
             <!-- Player Hands Table -->
-            <section class="space-y-3">
+            <div class="space-y-2">
               ${playerRows.map(row => {
                 const isFW = fWinners.includes(row.playerId);
                 const isBW = bWinners.includes(row.playerId);
                 const isOW = oWinners.includes(row.playerId);
                 return `
-                  <div class="card-club rounded-2xl p-4 space-y-3">
-                    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-cream-200">
+                  <div class="rounded-xl border border-cream-200 bg-white p-3 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
                       <div class="flex items-center gap-2.5">
                         <span class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:${row.player.color}">${flFace(row.player)}</span>
                         <div>
@@ -11913,20 +12055,19 @@
                             <span>${escapeHtml(row.player.name)}</span>
                             ${isOW ? '<span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-gold-400 text-fairway-900">Overall Best</span>' : ''}
                           </div>
-                          <div class="text-[11px] text-stone-500">Cards source: ${row.earned.source === 'round' ? 'Logged Hole Putts' : row.earned.source === 'manual' ? 'Manual Override' : 'Enter cards →'}</div>
                         </div>
                       </div>
                       <div class="flex items-center gap-2 text-xs">
-                        <label class="flex items-center gap-1 font-semibold text-stone-600">F9
+                        <label class="flex items-center gap-1 font-semibold text-stone-600">Front
                           <input data-poker-f="${row.playerId}" type="number" min="0" max="10" value="${row.earned.front}" class="w-12 px-1.5 py-1 rounded-lg border border-cream-300 bg-cream-50 text-center font-bold tabular-nums" />
                         </label>
-                        <label class="flex items-center gap-1 font-semibold text-stone-600">B9
+                        <label class="flex items-center gap-1 font-semibold text-stone-600">Back
                           <input data-poker-b="${row.playerId}" type="number" min="0" max="10" value="${row.earned.back}" class="w-12 px-1.5 py-1 rounded-lg border border-cream-300 bg-cream-50 text-center font-bold tabular-nums" />
                         </label>
                       </div>
                     </div>
 
-                    ${(() => {
+                    ${!(row.fCards.length || row.bCards.length) ? '' : (() => {
                       const tSel = (window._pokerTradeSel = window._pokerTradeSel || { front: {}, back: {} });
                       const fTraded = !!(poker.tradedFront && poker.tradedFront[row.playerId]);
                       const bTraded = !!(poker.tradedBack && poker.tradedBack[row.playerId]);
@@ -11972,42 +12113,24 @@
                   </div>
                 `;
               }).join('')}
-            </section>
-
-            ${renderCtpSectionHtml(canManage, ctpPay)}
-
-            ${renderSixesSectionHtml(canManage, sixesStandings)}
-
-            <!-- Combined Friday Side-Games Total Rollup -->
-            <section class="card-club rounded-2xl p-4 space-y-2.5 border border-gold-300/70 bg-gradient-to-r from-fairway-50/70 via-white to-gold-50/40">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <h3 class="font-serif text-base font-bold text-fairway-900">Today's Total (All Games)</h3>
-                <button type="button" id="ctp-save-history" class="px-3 py-1.5 rounded-lg border border-fairway-300 bg-white hover:bg-fairway-50 text-[11px] font-bold text-fairway-800">Save CTP to History</button>
-              </div>
-              <div class="flex flex-wrap gap-2 text-xs">
-                ${state.players.map(p => {
-                  const row = combinedTotals[p.id] || { pokerNet: 0, ctpNet: 0, totalNet: 0 };
-                  const fmt = v => v >= 0 ? `+$${v.toFixed(2)}` : `-$${Math.abs(v).toFixed(2)}`;
-                  const cls = row.totalNet > 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : row.totalNet < 0 ? 'bg-red-50 border-red-200 text-red-800' : 'bg-white border-cream-200 text-stone-700';
-                  return `<div class="px-3 py-2 rounded-xl border ${cls} tabular-nums"><strong>${escapeHtml(p.nickname || p.name)}:</strong> ${fmt(row.totalNet)} <span class="text-[10px] opacity-75">(Group ${fmt(row.gamesNet || 0)} · Poker ${fmt(row.pokerNet)} · CTP ${fmt(row.ctpNet)} · Sixes ${fmt(row.sixesNet || 0)})</span></div>`;
-                }).join('')}
-              </div>
-            </section>
-
-            <!-- Past Fridays Poker History -->
-            <section class="card-club rounded-2xl p-4 space-y-2">
-              <h3 class="font-serif text-base font-bold text-fairway-800">Saved Poker Nights (${state.pokerHistory.length})</h3>
-              ${state.pokerHistory.length === 0 ? `<p class="text-xs text-stone-400">No saved nights yet — deal a round and click "Save to History".</p>` : `
-                <div class="space-y-1.5">
-                  ${state.pokerHistory.map(h => `
-                    <div class="rounded-xl border border-cream-200 bg-cream-50 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
-                      <span><strong>${escapeHtml(h.date)}</strong> · Buy-in: $${h.buyInPer9}/9 · Overall: <strong>${escapeHtml(h.overallSummary)}</strong></span>
-                      <span class="text-stone-500">F9: ${escapeHtml(h.frontSummary)} | B9: ${escapeHtml(h.backSummary)}</span>
-                    </div>
-                  `).join('')}
-                </div>
-              `}
-            </section>
+            </div>
+            ${flSub('poker-set', 'Settings', `
+              <div class="grid grid-cols-2 gap-2">${[['front', buyInFront], ['back', buyInBack]].map(([n, v]) => `<label class="flex items-center justify-between gap-2 text-xs font-semibold text-stone-600">$ ${n} 9<input id="poker-buyin-${n}" type="number" inputmode="decimal" min="0" step="0.5" value="${v}" ${canManage ? '' : 'disabled'} class="w-20 px-2 py-2 rounded-lg border border-cream-300 bg-white text-sm text-right"></label>`).join('')}</div>
+              ${flPoolChipsHtml('poker', canManage)}
+              <div class="flex flex-wrap gap-2">${canManage ? `<button type="button" id="poker-lock-btn" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-stone-700">${poker.locked ? 'Unlock' : 'Lock'} dealing</button>` : ''}${dealt ? '<button type="button" id="poker-save-history" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-stone-700">Save results</button>' : ''}${flEndBtn('poker')}</div>
+            `)}`;
+        container.innerHTML = `
+          <div class="space-y-3">
+            ${flGamesTabsHtml('today')}
+            ${live.length || shown.length ? '' : flEmptyGamesHtml()}
+            <div id="fl-group-games" class="space-y-3 empty:hidden">${live.map(g => flGameCardHtml(g, canManage, only)).join('')}</div>
+            ${shown.includes('sixes') ? `<div id="fl-sec-sixes" class="scroll-mt-20">${flFold('sixes', 'sixes', 'In play', sixesLine, renderSixesSectionHtml(canManage, sixesStandings), only)}</div>` : ''}
+            ${shown.includes('poker') ? `<div id="fl-sec-poker" class="scroll-mt-20">${flFold('poker', 'poker', 'In play', pokerLine, pokerHtml, only)}</div>` : ''}
+            ${shown.includes('ctp') ? `<div id="fl-sec-ctp" class="scroll-mt-20">${flFold('ctp', 'ctp', 'In play', ctpLine, renderCtpSectionHtml(canManage, ctpPay), only)}</div>` : ''}
+            <div id="fl-done-games" class="space-y-3 empty:hidden">${done.map(g => flGameCardHtml(g, canManage, false)).join('')}</div>
+            ${money.length ? `<section class="card-club rounded-2xl px-4 py-3"><h2 class="text-[13px] font-bold text-fairway-900">Money so far</h2><div class="mt-1 divide-y divide-cream-200">${money.map(p => { const v = combinedTotals[p.id].totalNet; return `<div class="flex justify-between py-1.5 text-sm"><span>${escapeHtml(flNick(p.id))}</span><strong class="tabular-nums ${v > 0 ? 'text-emerald-700' : 'text-red-700'}">${flMoney(v)}</strong></div>`; }).join('')}</div></section>` : ''}
+            <button type="button" id="flg-add" class="touch-target w-full rounded-xl border border-fairway-300 bg-white text-fairway-800 text-sm font-bold">+ Add a game</button>
+            ${flMoreHtml(canManage)}
           </div>
         `;
 
@@ -12040,7 +12163,7 @@
           if (which === 'front' || which === 'both') {
             poker.dealtFront = {};
             poker.tradedFront = {};
-            state.players.forEach(p => {
+            state.players.filter(p => pokerIds.includes(p.id)).forEach(p => {
               const cnt = getPlayerPokerCounts(p.id, poker).front;
               poker.dealtFront[p.id] = draw(cnt);
             });
@@ -12051,7 +12174,7 @@
           if (which === 'back' || which === 'both') {
             poker.dealtBack = {};
             poker.tradedBack = {};
-            state.players.forEach(p => {
+            state.players.filter(p => pokerIds.includes(p.id)).forEach(p => {
               const cnt = getPlayerPokerCounts(p.id, poker).back;
               poker.dealtBack[p.id] = draw(cnt);
             });
@@ -12201,21 +12324,22 @@
             const newTotal = toTotalInches(feet, inches);
             if (!Array.isArray(hole.entries)) hole.entries = [];
             hole.entries = hole.entries.filter(en => en.playerId !== playerId);
-            hole.entries.push({ id: 'ce-' + Date.now(), playerId, feet, inches, club });
+            hole.entries.push({ id: 'ce-' + Date.now(), playerId, feet, inches, unit: 'steps', club });
+            (window._flFold = window._flFold || {})['ctp-log-' + holeId] = false;
             const tookLead = prev.bestInches === null || newTotal < prev.bestInches;
             if (tookLead) {
               const pName = getPlayer(playerId).name;
-              const distTxt = formatFeetInches(newTotal);
+              const distTxt = flSteps(newTotal);
               state.messages.unshift({
                 id: 'm-ctp-' + Date.now(),
                 authorId: playerId,
-                text: `NEW CTP LEADER — Hole ${hole.holeNum}: ${pName} · ${distTxt}${club ? ' (' + club + ')' : ''}!`,
+                text: `Closest to the pin, hole ${hole.holeNum}: ${pName}, ${distTxt}${club ? ' (' + club + ')' : ''}!`,
                 ts: 'Just now',
                 pinned: false
               });
-              showToast(`NEW CTP LEADER on #${hole.holeNum}: ${distTxt}!`, 'gold');
+              showToast(`New leader on hole ${hole.holeNum}: ${distTxt}`, 'gold');
             } else {
-              showToast(`Logged CTP on #${hole.holeNum}: ${formatFeetInches(newTotal)}`);
+              showToast(`Saved for hole ${hole.holeNum}: ${flSteps(newTotal)}`);
             }
             saveState();
             renderPuttingPokerTab(container);
@@ -12701,7 +12825,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.15';
+      var VERSION = '2026.12.26.16';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
