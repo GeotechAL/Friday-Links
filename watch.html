@@ -605,6 +605,32 @@
     document.addEventListener('dblclick', function (e) { if (!(e.target.closest && e.target.closest('.leaflet-container'))) e.preventDefault(); }, { passive: false });
   </script>
   <style>
+    /* Hazards and shot tracking */
+    .track-btn.on { border-color: var(--gold); color: var(--gold); }
+    .haz-row { border-top: 1px solid #30303a; padding-top: 8px; }
+    .haz-name { font-size: 15px; font-weight: 800; color: var(--gold-soft); line-height: 1.15; }
+    .haz-name.wet { color: #7dd3fc; }
+    .haz-nums { display: flex; justify-content: space-between; gap: 6px; margin-top: 3px; font-size: 13px; font-weight: 700; color: var(--text-soft); align-items: baseline; }
+    .haz-nums b { font-size: 24px; font-weight: 900; color: #fff; font-variant-numeric: tabular-nums; }
+    .haz-none { text-align: center; font-size: 15px; font-weight: 700; color: var(--emerald); }
+    .shot-panel { text-align: center; }
+    .shot-panel > * { margin-bottom: 8px; }
+    .shot-top { font-size: 15px; font-weight: 800; color: var(--gold); }
+    .shot-club { font-size: 38px; font-weight: 900; line-height: 1.05; }
+    .shot-yds { font-size: clamp(58px, 34vw, 110px); font-weight: 900; line-height: 0.9; font-variant-numeric: tabular-nums; margin-bottom: 0; }
+    .shot-unit { font-size: 14px; font-weight: 800; color: var(--text-soft); }
+    .shot-note { font-size: 14px; font-weight: 700; color: var(--text-soft); }
+    .shot-msg { font-size: 17px; font-weight: 800; line-height: 1.25; padding: 4px 2px; }
+    .shot-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .shot-grid .putt-btn { font-size: 16px; line-height: 1.05; }
+    .shot-drop { width: 100%; min-height: 44px; border: 0; background: none; color: var(--red); font: inherit; font-size: 15px; font-weight: 800; }
+    html.old .shot-panel { padding: 6px 6px 20px; }
+    html.old .shot-club { font-size: 30px; }
+    html.old .shot-msg { font-size: 15px; }
+    html.old .haz-nums { flex-wrap: wrap; font-size: 11px; }
+    html.old .haz-nums b { font-size: 19px; }
+    html.old .haz-name { font-size: 13px; }
+    html.round .haz-nums b { font-size: 21px; }
     /* Older Apple Watches (Series 3): 38 and 42 mm screens */
     html.old, html.old body { overflow-x: hidden; }
     html.old body { padding: 4px 4px 14px; }
@@ -701,6 +727,10 @@
       </div>
     </section>
 
+    <!-- Scroll down one step: track a shot, then hazards on this hole -->
+    <button type="button" id="track-shot-btn" class="secondary-btn track-btn">Track Shot</button>
+    <section id="haz-section" class="section-block" aria-label="Hazards ahead" style="display:none"></section>
+
     <!-- BELOW THE FOLD: Score Entry & Quick Putts -->
     <section id="score-section" class="section-block" aria-label="Hole score entry">
       <div class="section-head">
@@ -738,6 +768,8 @@
       </div>
     </section>
   </main>
+
+  <div id="shot-panel" class="drawer shot-panel" role="dialog" aria-modal="true" aria-label="Track shot"></div>
 
   <!-- Setup & Hole Picker Drawer -->
   <div id="setup-drawer" class="drawer" role="dialog" aria-modal="true" aria-label="Watch Setup">
@@ -1358,6 +1390,205 @@
       let games = [];
       let liveRows = {};
       let gamesAt = 0;
+      // ================= HAZARDS AHEAD (same code on phone and watch) =================
+      const FL_YPD = 121740; // yards in one degree of latitude
+      function flHazXY(o) { const k = Math.cos(o[0] * Math.PI / 180); return (lat, lng) => [(lng - o[1]) * k * FL_YPD, (lat - o[0]) * FL_YPD]; }
+      // Where a point sits along the hole: a = yards from the tee, d = yards right (+) or left (-) of the line
+      function flAlong(L, p) {
+        let best = null, run = 0;
+        for (let i = 0; i < L.length - 1; i++) {
+          const dx = L[i + 1][0] - L[i][0], dy = L[i + 1][1] - L[i][1], len = Math.hypot(dx, dy) || 1;
+          const px = p[0] - L[i][0], py = p[1] - L[i][1];
+          let t = (px * dx + py * dy) / (len * len);
+          t = Math.max(i ? 0 : -9, Math.min(i === L.length - 2 ? 9 : 1, t));
+          const off = Math.hypot(px - t * dx, py - t * dy);
+          if (!best || off < best.off - 0.01) best = { off, a: run + t * len, d: -(dx * py - dy * px) / len };
+          run += len;
+        }
+        return Object.assign(best, { total: run });
+      }
+      function flLinePoint(L, a) {
+        for (let i = 0; i < L.length - 1; i++) {
+          const dx = L[i + 1][0] - L[i][0], dy = L[i + 1][1] - L[i][1], len = Math.hypot(dx, dy) || 1;
+          if (a <= len || i === L.length - 2) return [L[i][0] + dx * a / len, L[i][1] + dy * a / len];
+          a -= len;
+        }
+      }
+      // Hazards still in front of the player, nearest first. Without a position it measures from the tee.
+      function flHazAhead(course, num, pos, yards) {
+        const H = course && course.haz && course.haz.holes && course.haz.holes[num];
+        if (!H) return null;
+        const xy = flHazXY(H.o), un = a => { const r = []; for (let i = 0; i < a.length; i += 2) r.push(xy(H.o[0] + a[i] / 1e5, H.o[1] + a[i + 1] / 1e5)); return r; };
+        const L = un(H.l), total = flAlong(L, L[0]).total;
+        let me = pos ? xy(pos.lat, pos.lng) : null, at = me && flAlong(L, me);
+        const live = !!(at && at.off < 130 && at.a > -120 && at.a < total + 60);
+        if (!live) { me = flLinePoint(L, Math.max(0, Math.min(150, total - (Number(yards) || total)))); at = flAlong(L, me); }
+        const far = p => Math.hypot(p[0] - me[0], p[1] - me[1]);
+        const side = { L: 'Left ', R: 'Right ', F: 'Front ', B: 'Back ', X: '' };
+        const rows = [];
+        H.h.forEach(([t, s, g, pts, cross]) => {
+          let f, b;
+          if (cross && cross[1] > at.a + 5) {
+            f = cross[0] <= at.a ? 0 : far(flLinePoint(L, cross[0])); b = far(flLinePoint(L, cross[1]));
+          } else {
+            const ds = un(pts).filter(p => flAlong(L, p).a > at.a + 4).map(far);
+            if (!ds.length) return;
+            f = Math.min(...ds); b = Math.max(...ds);
+          }
+          if (f > 330 || b < 8) return;
+          rows.push({ t, s, g, f, b, n: 1, x: !!cross });
+        });
+        rows.sort((a, b) => a.f - b.f);
+        const out = [];
+        rows.forEach(r => {
+          const near = out.find(o => o.t === r.t && o.s === r.s && o.g === r.g && !o.x && !r.x && r.f - o.f < 25 && r.f <= o.b + 12);
+          if (near) { near.b = Math.max(near.b, r.b); near.n++; } else out.push(r);
+        });
+        return { live, rows: out.slice(0, 7).map(r => {
+          const water = r.t === 'w' || r.t === 'c';
+          const noun = { b: 'bunker', w: 'water', c: 'creek', s: 'waste area' }[r.t] + (r.n > 1 && r.t !== 'w' ? 's' : '');
+          let name = (r.s === 'X' && r.g ? 'Front ' : side[r.s]) + (r.t === 'b' && r.g ? 'greenside ' : r.t === 'b' && r.s !== 'X' ? 'fairway ' : r.t === 'b' ? 'center ' : '') + noun;
+          name = name.charAt(0).toUpperCase() + name.slice(1);
+          // Water gets 5 yards of safety each way
+          const near = Math.max(0, Math.round(water ? r.f - 5 : r.f)), over = Math.round(r.b + (water ? 5 : 2));
+          return { t: r.t, water, name, near, over: !r.x && r.b - r.f > 100 ? null : over, cross: r.x };
+        }) };
+      }
+      let hazHtml = '';
+      function renderHaz() {
+        const box = document.getElementById('haz-section');
+        if (!box) return;
+        let html = '';
+        if (!isRoundWaiting()) {
+          const course = getCourse(), num = Number(state.activeRound.currentHole) || 1;
+          const r = flHazAhead(course, num, gpsPos && Date.now() - gpsAt < 300000 ? gpsPos : null, getHoleMeta(course, num).yards);
+          if (r) html = `<div class="section-head"><span>Ahead</span><span class="course-mini">${r.live ? 'From you' : 'From tee'}</span></div>` + (r.rows.length ? r.rows.map(x => `<div class="haz-row"><div class="haz-name ${x.water ? 'wet' : ''}">${x.name}</div><div class="haz-nums"><span>${x.water ? 'Lay up' : 'Reach'} <b>${x.near}</b></span>${x.over == null ? '' : `<span>Carry <b>${x.over}</b></span>`}</div></div>`).join('') : '<div class="haz-none">Clear to the green</div>');
+        }
+        if (html === hazHtml) return;
+        hazHtml = html;
+        box.innerHTML = html;
+        box.style.display = html ? '' : 'none';
+      }
+
+      // ================= TRACK SHOT =================
+      // Start marks the spot, the next reading at the ball gives the distance. A watch that cannot read
+      // its own location uses the shortcut: one tap at the start, one tap at the ball.
+      let shotOpen = false;
+      let shotShown = false;
+      let shotClub = '';
+      const liveGps = () => !!(gpsPos && !gpsPos.shortcut && !gpsError);
+      const fixAge = () => gpsPos ? Date.now() - gpsAt : Infinity;
+      function shotNow() { const s = state.activeRound.shot; return s && s.id ? s : null; }
+      function setShot(s) { state.activeRound.shot = Object.assign(s || {}, { u: Date.now() }); saveLocalState(); }
+      function shotYards(s) { return s && s.lat != null && gpsPos ? Math.round(flDistYds({ lat: s.lat, lng: s.lng }, gpsPos)) : null; }
+      function shotReady(s) { return !!(s && s.lat != null && gpsAt > s.t + 4000 && fixAge() < (liveGps() ? 20000 : 90000)); }
+      function shotBag() {
+        const p = getPlayer(), seen = {};
+        const bag = (Array.isArray(p.bag) && p.bag.length ? p.bag : []).filter(c => c && c.club && c.type !== 'Putter');
+        bag.forEach(c => { seen[c.club] = (seen[c.club] || 0) + 1; });
+        return bag.map(c => ({ club: String(c.club), label: String(c.club) + (seen[c.club] > 1 && c.loft ? ' ' + c.loft : ''), carry: Number(c.carry) || 0 }));
+      }
+      // Runs after every new reading, and when the round arrives from the phone
+      function shotTick() {
+        if (isRoundWaiting()) { closeShot(); return; }
+        const s = shotNow();
+        if (s && s.lat == null && gpsPos && gpsAt > s.u - 1500 && fixAge() < 60000) {
+          s.lat = gpsPos.lat; s.lng = gpsPos.lng; s.t = gpsAt;
+          setShot(s); pushLiveScore();
+          shotShown = true;
+          showToast(`${s.club}: spot marked`);
+          openShot();
+        } else if (s && !shotShown && gpsPos && gpsPos.shortcut && shotReady(s)) { shotShown = true; openShot(); }
+        renderShotBtn();
+        if (shotOpen) drawShot();
+      }
+      function renderShotBtn() {
+        const b = document.getElementById('track-shot-btn');
+        if (!b) return;
+        const s = shotNow(), y = shotReady(s) ? shotYards(s) : null;
+        b.textContent = !s ? 'Track Shot' : s.lat == null ? `${s.club}: mark spot` : y == null ? `${s.club} · tracking` : `${s.club} · ${y} yds`;
+        b.classList.toggle('on', !!s);
+        b.style.display = isRoundWaiting() ? 'none' : '';
+      }
+      function openShot() {
+        if (isRoundWaiting()) { showToast('Start round on phone', true); return; }
+        shotOpen = true;
+        const d = document.getElementById('shot-panel');
+        d.classList.add('open'); d.scrollTop = 0;
+        const left = Number(document.getElementById('yd-center').textContent) || 0, bag = shotBag();
+        if (!bag.some(c => c.club === shotClub) || !shotNow()) {
+          const best = bag.slice().sort((a, b) => Math.abs(a.carry - left) - Math.abs(b.carry - left))[0];
+          shotClub = best ? best.club : 'Driver';
+        }
+        drawShot();
+        if (watchId === null) startGps();
+      }
+      function closeShot() { shotOpen = false; const d = document.getElementById('shot-panel'); if (d) d.classList.remove('open'); }
+      let shotHtml = '';
+      function drawShot() {
+        const d = document.getElementById('shot-panel'), s = shotNow(), left = document.getElementById('yd-center').textContent;
+        const ios = !/Android/i.test(navigator.userAgent), needTap = !liveGps();
+        let h = '';
+        if (!s) {
+          h = `<div class="shot-top">Track shot</div><div class="shot-club">${escapeText(shotClub)}</div>
+            <button type="button" class="save-btn" data-shot="start">START HERE</button>
+            <div class="shot-note">Tap before you hit. Pick another club:</div>
+            <div class="shot-grid">${shotBag().map(c => `<button type="button" class="putt-btn ${c.club === shotClub ? 'active' : ''}" data-club="${escapeText(c.club)}">${escapeText(c.label)}</button>`).join('')}</div>
+            <button type="button" class="secondary-btn" data-shot="close">Back</button>`;
+        } else if (s.lat == null) {
+          h = `<div class="shot-top">${escapeText(s.club)}</div><div class="shot-msg">${needTap && ios ? 'Tap your Friday Links shortcut now to mark this spot.' : 'Finding your spot…'}</div>
+            <button type="button" class="secondary-btn" data-shot="close">Back</button><button type="button" class="shot-drop" data-shot="drop">Cancel shot</button>`;
+        } else {
+          const ok = shotReady(s), y = shotYards(s);
+          h = `<div class="shot-top">${escapeText(s.club)} · Hole ${Number(s.h)}</div><div class="shot-yds">${ok ? y : 0}</div><div class="shot-unit">yards</div>` +
+            (ok ? `<div class="shot-note">To green: ${escapeText(left)}</div><button type="button" class="save-btn" data-shot="save">SAVE SHOT</button><button type="button" class="secondary-btn" data-shot="close">Not there yet</button>`
+              : `<div class="shot-msg">${needTap && ios ? 'Hit away. At your ball, tap your Friday Links shortcut again.' : 'Hit away, then walk to your ball.'}</div><button type="button" class="secondary-btn" data-shot="close">Show yardages</button>`) +
+            '<button type="button" class="shot-drop" data-shot="drop">Cancel shot</button>';
+        }
+        if (h === shotHtml) return;
+        shotHtml = h;
+        d.innerHTML = h;
+      }
+      function escapeText(x) { return String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+      async function onShotTap(e) {
+        const c = e.target.closest('[data-club]');
+        if (c) { shotClub = c.dataset.club; drawShot(); document.getElementById('shot-panel').scrollTop = 0; return; }
+        const b = e.target.closest('[data-shot]');
+        if (!b) return;
+        const s = shotNow(), act = b.dataset.shot;
+        if (act === 'close') { closeShot(); renderShotBtn(); return; }
+        if (act === 'drop') { setShot(null); renderShotBtn(); closeShot(); pushLiveScore(); showToast('Shot cancelled', true); return; }
+        if (act === 'start') {
+          const fresh = gpsPos && fixAge() < (liveGps() ? 15000 : 40000);
+          setShot({ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), club: shotClub, h: Number(state.activeRound.currentHole) || 1, t: fresh ? gpsAt : 0, ...(fresh ? { lat: gpsPos.lat, lng: gpsPos.lng } : {}) });
+          drawShot(); renderShotBtn(); d0();
+          pushLiveScore();
+          return;
+        }
+        if (act === 'save' && shotReady(s)) {
+          const y = shotYards(s);
+          if (y < 5) { showToast('You are still at the start', true); return; }
+          if (y > 450) { showToast('Too far. Cancel and restart', true); return; }
+          const ar = state.activeRound;
+          ar.wshots = (ar.wshots || []).concat([{ id: s.id, club: s.club, d: y, h: s.h, at: new Date().toISOString() }]).slice(-60);
+          setShot(null);
+          closeShot(); renderShotBtn();
+          showToast(`${s.club} ${y} yds saved`);
+          pushLiveScore();
+        }
+      }
+      function d0() { document.getElementById('shot-panel').scrollTop = 0; }
+      function shotsBehind(ar, row) {
+        const r = flRowRound(row), ids = (r.wshots || []).map(x => x.id);
+        return ((ar.shot && ar.shot.u) || 0) > ((r.shot && r.shot.u) || 0) || (ar.wshots || []).some(x => !ids.includes(x.id));
+      }
+      function takeShots(ls) {
+        const ar = state.activeRound, r = flRowRound(ls);
+        if (!ar.started || !r.startedAt || r.startedAt !== ar.startedAt) return;
+        if (r.shot && Number(r.shot.u) > ((ar.shot && ar.shot.u) || 0)) { ar.shot = r.shot; saveLocalState(); }
+        const have = (ar.wshots || []).map(x => x.id), more = (r.wshots || []).filter(x => x && !have.includes(x.id));
+        if (more.length) { ar.wshots = more.concat(ar.wshots || []); saveLocalState(); }
+      }
       async function pollGames() {
         if (isRoundWaiting() || Date.now() - gamesAt < 25000) return;
         gamesAt = Date.now();
@@ -1450,6 +1681,7 @@
             gpsError = '';
             autoHole();
             renderYardages();
+            shotTick();
           },
           (err) => {
             gpsError = err && err.code === 1 ? 'GPS blocked' : 'No signal';
@@ -1622,10 +1854,12 @@
               await pullGroup();
             }
             applyRemoteWatchLiveRow(ls, true);
+            takeShots(ls);
+            shotTick();
             // Send any hole the phone does not have yet
             const r = state.activeRound, rowStart = ls.holes && ls.holes._r && ls.holes._r.startedAt;
             if (ls.started === true && r.started && rowStart && rowStart === r.startedAt) {
-              if (flRowIsBehind(r, ls)) await pushLiveScore();
+              if (flRowIsBehind(r, ls) || shotsBehind(r, ls)) await pushLiveScore();
             }
           }
           setSyncUI('live', 'Synced · ' + getSupabaseConfig().groupSlug);
@@ -1759,13 +1993,14 @@
             applyRemoteWatchLiveRow(row, false);
             if (row.started !== true || isRoundWaiting()) return false;
             const ar = state.activeRound;
+            takeShots(row);
             flNavStamp(ar);
             const done = await rest(`live_scores?select=updated_at&group_slug=eq.${enc(cfg.groupSlug)}&player_id=eq.${enc(row.player_id)}&updated_at=eq.${enc(row.updated_at)}`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
               body: JSON.stringify({
                 current_hole: Number(ar.currentHole) || 1,
-                holes: Object.assign({}, row.holes, ar.holes, { _r: Object.assign({}, flRowRound(row), gpsWhy ? { wgps: gpsWhy } : {}, ar.fin ? { fin: ar.fin } : {}, { nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 } }) }),
+                holes: Object.assign({}, row.holes, ar.holes, { _r: Object.assign({}, flRowRound(row), gpsWhy ? { wgps: gpsWhy } : {}, ar.fin ? { fin: ar.fin } : {}, ar.shot ? { shot: ar.shot } : {}, ar.wshots && ar.wshots.length ? { wshots: ar.wshots } : {}, { nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 } }) }),
                 updated_at: new Date().toISOString()
               })
             });
@@ -1799,6 +2034,8 @@
         const fEl = document.getElementById('yd-front');
         const bEl = document.getElementById('yd-back');
         const gpsEl = document.getElementById('gps-chip');
+        renderHaz();
+        renderShotBtn();
 
         if (isRoundWaiting()) {
           labelEl.textContent = 'Waiting';
@@ -2059,6 +2296,24 @@
         if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
 
+      document.getElementById('track-shot-btn').addEventListener('click', openShot);
+      document.getElementById('shot-panel').addEventListener('click', onShotTap);
+      // Swipe left on the main screen to track a shot, swipe right to go back
+      (function () {
+        let sx = 0, sy = 0, dx = 0, dy = 0, on = false;
+        document.addEventListener('touchstart', e => { const p = e.touches[0]; on = e.touches.length === 1; sx = p.clientX; sy = p.clientY; dx = dy = 0; }, { passive: true });
+        document.addEventListener('touchmove', e => { const p = e.touches[0]; dx = p.clientX - sx; dy = p.clientY - sy; }, { passive: true });
+        const end = () => {
+          if (!on) return;
+          on = false;
+          if (Math.abs(dx) < Math.max(36, innerWidth * 0.2) || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+          if (document.getElementById('who-panel') || document.getElementById('done-panel') || document.getElementById('setup-drawer').classList.contains('open')) return;
+          if (dx < 0 && !shotOpen && !isRoundWaiting()) openShot();
+          else if (dx > 0 && shotOpen) { closeShot(); renderShotBtn(); }
+        };
+        document.addEventListener('touchend', end, { passive: true });
+        document.addEventListener('touchcancel', end, { passive: true });
+      })();
       document.getElementById('quick-gps-btn').addEventListener('click', async () => {
         if (isRoundWaiting()) {
           showToast('Checking phone…');
@@ -2215,13 +2470,14 @@
       }
       render();
       if (!isRoundWaiting()) startGps();
+      shotTick();
       initSupabase();
     })();
   </script>
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.4';
+      var VERSION = '2026.12.27.5';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
