@@ -602,6 +602,21 @@
     ['gesturestart', 'gesturechange'].forEach(function (n) {
       document.addEventListener(n, function (e) { e.preventDefault(); }, { passive: false });
     });
+    // Apple Watch shrinks the page to fit, so a double tap zooms in. Take each tap ourselves so it never sees one.
+    if (!/Android/i.test(navigator.userAgent)) (function () {
+      var x = 0, y = 0, sy = 0, at = 0, ok = false;
+      document.addEventListener('touchstart', function (e) { var p = e.touches[0]; ok = e.touches.length === 1; x = p.clientX; y = p.clientY; sy = window.scrollY; at = Date.now(); }, { passive: true });
+      document.addEventListener('touchcancel', function () { ok = false; }, { passive: true });
+      document.addEventListener('touchend', function (e) {
+        var p = e.changedTouches && e.changedTouches[0], el = e.target;
+        if (!ok || !p || !e.cancelable || !el || !el.closest) return;
+        ok = false;
+        if (Date.now() - at > 700 || Math.abs(p.clientX - x) > 12 || Math.abs(p.clientY - y) > 12 || Math.abs(window.scrollY - sy) > 2) return;
+        if (el.closest('input, select, textarea, label, summary, .leaflet-container')) return;
+        e.preventDefault();
+        el.click();
+      }, { passive: false });
+    })();
     document.addEventListener('dblclick', function (e) { if (!(e.target.closest && e.target.closest('.leaflet-container'))) e.preventDefault(); }, { passive: false });
   </script>
   <style>
@@ -2069,7 +2084,7 @@
         const gpsAge = Date.now() - gpsAt;
         const relayOk = relay && relay.h === num && Date.now() - relay.got < 60000;
         // When the phone was left behind, its distance is not the player's distance
-        if (gpsPos && green && relayOk && gpsAge < 20000) { const m = flGreenYards(gpsPos, green); if (m) phoneApart = Math.abs(m.center - relay.c) > 25; }
+        if (gpsPos && green && relayOk && gpsAge < 20000) { const m = flGreenYards(gpsPos, green); if (m) { phoneApart = Math.abs(m.center - relay.c) > 25; if (gpsPos.shortcut) storageSet(LOC_KEY, JSON.stringify({ lat: gpsPos.lat, lng: gpsPos.lng, t: gpsAt, apart: phoneApart })); } }
         if (gpsPos && green && gpsAge < 300000 && !(relayOk && gpsAge > 20000 && !phoneApart)) {
           const y = flGreenYards(gpsPos, green);
           if (y) {
@@ -2332,9 +2347,33 @@
           }
           return;
         }
-        startGps();
-        showToast('Refreshing GPS…');
+        refreshDistance();
       });
+      document.getElementById('yd-center').addEventListener('click', () => {
+        if (isRoundWaiting()) document.getElementById('quick-gps-btn').click(); else refreshDistance();
+      });
+      // Tapping the distance does what the browser's refresh button does. It checks for signal first,
+      // because reloading without signal would leave a blank page.
+      let refreshing = false;
+      async function refreshDistance() {
+        if (refreshing) return;
+        if (gpsPos && !gpsPos.shortcut && Date.now() - gpsAt < 15000) { startGps(); showToast('GPS is live'); return; }
+        refreshing = true;
+        showToast('Refreshing…');
+        const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = setTimeout(() => { if (ctl) ctl.abort(); }, 5000);
+        try {
+          const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+          if (!r.ok) throw new Error('offline');
+          saveLocalState();
+          location.reload();
+          setTimeout(() => { refreshing = false; }, 8000);
+        } catch (_) {
+          refreshing = false;
+          startGps();
+          showToast('No signal. Try again', true);
+        } finally { clearTimeout(timer); }
+      }
 
       document.getElementById('score-minus').addEventListener('click', () => {
         if (isRoundWaiting()) { showToast('Start round on phone', true); return; }
@@ -2463,7 +2502,7 @@
           history.replaceState(null, '', location.href.replace(/[#&]loc=[^&]*/, ''));
         }
         const s = JSON.parse(storageGet(LOC_KEY) || 'null');
-        if (s && Date.now() - s.t < 300000) { gpsPos = { lat: s.lat, lng: s.lng, acc: 10, shortcut: true }; gpsAt = s.t; }
+        if (s && Date.now() - s.t < 300000) { gpsPos = { lat: s.lat, lng: s.lng, acc: 10, shortcut: true }; gpsAt = s.t; phoneApart = !!s.apart; }
       } catch (_) {}
       const cleanKey = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       try { groupKey = cleanKey(new URLSearchParams(location.hash.slice(1)).get('k')); } catch (_) {}
@@ -2484,7 +2523,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.10';
+      var VERSION = '2026.12.27.11';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

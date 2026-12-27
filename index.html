@@ -3328,6 +3328,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.27.11', d: '2026-12-27', t: 'Easier taps on the watch', n: ['Tap the big distance number on the watch to refresh it.', 'Double taps should no longer zoom the watch screen in.'] },
         { v: '2026.12.27.10', d: '2026-12-27', t: 'Test your watch from home', n: ['The watch now shows the distance to the green from anywhere, even many miles away.'] },
         { v: '2026.12.27.9', d: '2026-12-27', t: 'Put the app on your phone', n: ['Friday Links now shows you how to add it to your iPhone or Android home screen, one step at a time.', 'You can find the steps again under Profile.'] },
         { v: '2026.12.27.8', d: '2026-12-27', t: 'Game Lab moved into Scores', n: ['Scores now has three parts: Rounds, Stats and Practice.', 'Practice picks what to work on from your own rounds, with videos to match.', 'Stats are fairer: greens are worked out from your score and putts, and fairways only count when you record them.'] },
@@ -12992,7 +12993,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.10';
+      var VERSION = '2026.12.27.11';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
