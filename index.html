@@ -3328,6 +3328,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.27.12', d: '2026-12-27', t: 'Pocket Mode', n: ['During a round, the Caddy screen turns into big, simple distances on a black screen after 20 seconds without a touch.', 'It ignores touches in your pocket and keeps sending distances to your watch.', 'Press and hold the button at the bottom to go back. Do not lock the phone, or the distances stop.', 'You can also tap Pocket Mode to open it, or tap Auto to turn the automatic part off.'] },
         { v: '2026.12.27.11', d: '2026-12-27', t: 'Easier taps on the watch', n: ['Tap the big distance number on the watch to refresh it.', 'Double taps should no longer zoom the watch screen in.'] },
         { v: '2026.12.27.10', d: '2026-12-27', t: 'Test your watch from home', n: ['The watch now shows the distance to the green from anywhere, even many miles away.'] },
         { v: '2026.12.27.9', d: '2026-12-27', t: 'Put the app on your phone', n: ['Friday Links now shows you how to add it to your iPhone or Android home screen, one step at a time.', 'You can find the steps again under Profile.'] },
@@ -7611,6 +7612,7 @@
                   <i data-lucide="locate-fixed" class="w-4 h-4"></i> GPS
                 </button>
               </div>
+              ${roundActive ? `<div class="mt-2 flex gap-2"><button type="button" id="fl-pocket-btn" class="flex-1 touch-target inline-flex items-center justify-center gap-2 px-3 py-3 rounded-xl bg-black border border-white/30 text-white text-sm font-bold"><i data-lucide="smartphone" class="w-4 h-4"></i> Pocket Mode</button><button type="button" id="fl-pocket-auto" aria-pressed="${caddy.autoPocket !== false}" class="touch-target px-3 py-3 rounded-xl bg-white/15 border border-white/20 text-white text-xs font-bold shrink-0">Auto: ${caddy.autoPocket !== false ? 'On' : 'Off'}</button></div>` : ''}
               ${aheadHtml}
             </section>
         `;
@@ -8073,7 +8075,11 @@
           if (inRound) state.activeRound.currentHole = next;
         };
         if (roundActive) flStartRange(course, hole, container); else flStopRange();
-        flKeepAwake(!!(roundActive && caddy.keepAwake));
+        if (!roundActive) flPocketClose();
+        flKeepAwake(!!(roundActive && (caddy.keepAwake || flPocket || flPocketReady())));
+        flPocketPaint(course, hole);
+        container.querySelector('#fl-pocket-auto')?.addEventListener('click', () => { caddy.autoPocket = caddy.autoPocket === false; saveState(); renderCaddyTab(container); showToast(caddy.autoPocket ? 'Pocket Mode opens by itself after 20 seconds without a touch.' : 'Pocket Mode opens only when you tap it.'); });
+        container.querySelector('#fl-pocket-btn')?.addEventListener('click', () => { caddy.followGps = true; flPocketOpen(); flStartRange(course, hole, container); flPocketPaint(course, hole); });
         container.querySelector('#fl-ahead')?.addEventListener('toggle', e => { window._flAhead = e.target.open; });
         if (roundActive) flAutoGreens(course, container);
         container.querySelector('#fl-course-setup')?.addEventListener('click', () => openCourseSetupModal(course.id));
@@ -10953,11 +10959,16 @@
       let flRelay = null;
       let flRelaySent = { at: 0, c: null, h: 0 };
       let flWake = null;
+      let flWakeWant = false, flWakeBusy = false;
       async function flKeepAwake(on) {
+        flWakeWant = !!on;
+        if (flWakeBusy) return; // one request at a time, so none is left behind draining the battery
+        flWakeBusy = true;
         try {
-          if (!on) { if (flWake) { await flWake.release(); flWake = null; } return; }
-          if (navigator.wakeLock && !document.hidden && (!flWake || flWake.released)) flWake = await navigator.wakeLock.request('screen');
+          if (flWakeWant && navigator.wakeLock && !document.hidden && (!flWake || flWake.released)) flWake = await navigator.wakeLock.request('screen');
+          if (!flWakeWant && flWake) { const old = flWake; flWake = null; await old.release(); }
         } catch (_) {}
+        flWakeBusy = false;
       }
       function flRelayYards(hole, r) {
         if (!r.known || r.center == null) return;
@@ -10980,6 +10991,120 @@
           return Object.assign({ shape: 'straight', bunkerSide: 'none', waterSide: 'none', note: '', greenSlope: 'back-to-front', hcp: flHoleRanks(course)[i % flHoleRanks(course).length] }, n, { num: i + 1, par: real || !n.par ? m.par : n.par, yards: m.yards });
         });
       }
+      // ================= POCKET MODE =================
+      // A black screen with only the distances. It ignores touches and keeps the phone awake,
+      // so GPS keeps running and the watch keeps getting distances from a pocket.
+      let flPocket = null, flPocketFix = { at: 0 }, flRangeAgain = null;
+      function flPocketOpen() {
+        if (flPocket) return;
+        flPocketFix = { at: 0 };
+        const d = document.createElement('div');
+        d.id = 'fl-pocket';
+        d.style.cssText = 'position:fixed;inset:0;z-index:500;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;padding:calc(env(safe-area-inset-top,0px) + min(20px,2vh)) 16px calc(env(safe-area-inset-bottom,0px) + min(20px,3vh));font-variant-numeric:tabular-nums';
+        d.innerHTML = `
+          <div id="fl-pk-hole" style="font-size:24px;font-weight:800;color:#fbbf24"></div>
+          <div id="fl-pk-body" style="width:100%">
+            <div style="font-size:15px;font-weight:700;letter-spacing:.12em;color:#d4d4d8">MIDDLE</div>
+            <div id="fl-pk-c" style="font-weight:900;line-height:1;letter-spacing:-.03em"></div>
+            <div style="display:flex;justify-content:center;gap:14vw;margin-top:min(24px,3vh)">
+              <div><div style="font-size:15px;font-weight:700;letter-spacing:.12em;color:#6ee7b7">FRONT</div><div id="fl-pk-f" style="font-size:min(15vw,11vh);font-weight:800;line-height:1.1;color:#34d399"></div></div>
+              <div><div style="font-size:15px;font-weight:700;letter-spacing:.12em;color:#fde68a">BACK</div><div id="fl-pk-b" style="font-size:min(15vw,11vh);font-weight:800;line-height:1.1;color:#fbbf24"></div></div>
+            </div>
+            <div id="fl-pk-note" role="status" style="min-height:min(44px,7vh);margin-top:min(20px,2vh);font-size:17px;line-height:1.3;font-weight:600"></div>
+          </div>
+          <button type="button" id="fl-pk-exit" style="position:relative;overflow:hidden;width:100%;max-width:340px;min-height:min(60px,13vh);border-radius:18px;border:2px solid #52525b;background:#18181b;color:#fff;font-size:18px;font-weight:700;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none"><span id="fl-pk-bar" style="position:absolute;left:0;top:0;bottom:0;width:0;background:#047857"></span><span id="fl-pk-label" style="position:relative">Press and hold to go back</span></button>`;
+        document.body.appendChild(d);
+        ['touchstart', 'touchmove', 'touchend', 'contextmenu', 'click', 'wheel'].forEach(n => d.addEventListener(n, e => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false }));
+        const btn = d.querySelector('#fl-pk-exit'), bar = d.querySelector('#fl-pk-bar'), label = d.querySelector('#fl-pk-label');
+        let hold = null;
+        const stop = () => { clearTimeout(hold); hold = null; bar.style.transition = 'none'; bar.style.width = '0'; label.textContent = 'Press and hold to go back'; };
+        btn.addEventListener('pointerdown', () => { stop(); label.textContent = 'Keep holding…'; void bar.offsetWidth; bar.style.transition = 'width 1s linear'; bar.style.width = '100%'; hold = setTimeout(() => { flPocketClose(); flTouchedAt = Date.now(); flKeepAwake(!!state.caddy.keepAwake || flPocketReady()); }, 1000); });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => btn.addEventListener(n, stop));
+        flPocket = { el: d, opened: Date.now(), tried: Date.now(), timer: setInterval(flPocketStatus, 1000) };
+        flKeepAwake(true);
+        flPocketStatus();
+      }
+      function flPocketClose() {
+        if (!flPocket) return;
+        clearInterval(flPocket.timer);
+        flPocket.el.remove();
+        flPocket = null;
+      }
+      function flPocketPaint(course, hole) {
+        if (!flPocket) return;
+        const live = state.caddy.gpsBall && state.caddy.gpsBall.isLive && flPocketFix.at;
+        const r = live ? flRange(course, hole, state.caddy) : {};
+        const q = id => flPocket.el.querySelector(id), show = x => x == null ? '--' : String(x);
+        q('#fl-pk-hole').textContent = `Hole ${hole.num} · Par ${hole.par}`;
+        const c = show(r.center);
+        q('#fl-pk-c').textContent = c;
+        q('#fl-pk-c').style.fontSize = c.length > 3 ? 'min(36vw,30vh)' : 'min(45vw,30vh)';
+        q('#fl-pk-f').textContent = show(r.front);
+        q('#fl-pk-b').textContent = show(r.back);
+        flPocket.noGreen = !!live && r.center == null;
+        flPocketStatus();
+      }
+      function flPocketStatus() {
+        if (!flPocket) return;
+        const now = Date.now(), fix = flPocketFix, old = !fix.at || now - fix.at > 25000;
+        const awake = flWake && !flWake.released;
+        // GPS can go quiet. Ask again, and take back the stay-awake lock if the phone dropped it.
+        if (!document.hidden && !fix.denied && now - Math.max(fix.at || 0, flPocket.tried) > 12000) { flPocket.tried = now; if (flRangeAgain) flRangeAgain(); }
+        if (!awake && !document.hidden) flKeepAwake(true);
+        const note = flPocket.el.querySelector('#fl-pk-note');
+        let msg = '', col = '#34d399';
+        if (fix.denied) { msg = 'Location is off. Allow it for Friday Links.'; col = '#fbbf24'; }
+        else if (fix.far && !old) { msg = 'Too far from the course'; col = '#fbbf24'; }
+        else if (old) { msg = 'Looking for GPS…'; col = '#fbbf24'; }
+        else if (flPocket.noGreen) { msg = 'This green is not set yet'; col = '#fbbf24'; }
+        else if (!awake && now - flPocket.opened > 3000) { msg = 'Your screen may lock. Turn off Low Power Mode, or set Auto-Lock to Never.'; col = '#fbbf24'; }
+        else msg = `Live GPS, within ${Math.round(fix.acc * 1.094)} yds`;
+        if (note.textContent !== msg) note.textContent = msg;
+        note.style.color = col;
+        const body = flPocket.el.querySelector('#fl-pk-c').parentNode;
+        body.querySelectorAll('#fl-pk-c,#fl-pk-f,#fl-pk-b').forEach(e => { e.style.opacity = old || fix.far ? '.35' : '1'; });
+        // Drift a little each minute so nothing burns into the screen
+        const k = Math.floor((now - flPocket.opened) / 60000) % 4;
+        body.style.transform = `translateY(${[0, 6, 0, -6][k]}px)`;
+      }
+      // During a round, Pocket Mode opens by itself once the Caddy screen has been left alone.
+      // Only with live distances to show, and never over a score or another window.
+      let flTouchedAt = Date.now(), flAutoAwake = false, flAskedAt = 0;
+      ['pointerdown', 'touchstart', 'scroll', 'keydown'].forEach(n => window.addEventListener(n, () => { flTouchedAt = Date.now(); }, { passive: true, capture: true }));
+      function flPocketReady() {
+        return state.activeTab === 'caddy' && state.caddy.autoPocket !== false && isRoundActive() && state.caddy.followGps !== false
+          && window.matchMedia('(pointer: coarse)').matches && !flPocketFix.far && Date.now() - flPocketFix.at < 45000
+          && !!(state.caddy.gpsBall && state.caddy.gpsBall.isLive);
+      }
+      setInterval(() => {
+        if (flPocket || document.hidden) return;
+        const ready = flPocketReady();
+        // A phone standing still can stop getting readings, so ask again
+        if (ready && Date.now() - Math.max(flPocketFix.at, flAskedAt) > 12000 && flRangeAgain) { flAskedAt = Date.now(); flRangeAgain(); }
+        // Hold the screen on until it opens, or the phone could lock first
+        if (ready) { flAutoAwake = true; flKeepAwake(true); }
+        else if (flAutoAwake) { flAutoAwake = false; if (!state.caddy.keepAwake) flKeepAwake(false); }
+        const a = document.activeElement, modal = document.getElementById('modal-root');
+        const busy = caddyQuickScoreOpen || state.caddy.editMap || !modal.classList.contains('hidden') || document.querySelector('#fl-home, body > .fixed.inset-0:not(#modal-root):not(.hidden)') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+        if (busy) { flTouchedAt = Date.now(); return; }
+        const shown = document.getElementById('fl-yd-center');
+        if (!ready || !shown || !/^\d+$/.test(shown.textContent.trim()) || Date.now() - flTouchedAt < 20000) return;
+        const fix = flPocketFix;
+        flPocketOpen();
+        flPocketFix = fix;
+        if (flRangeAgain) flRangeAgain();
+        const course = getCourse(state.activeRound.courseId), hole = course && flCaddyHoles(course)[(Number(state.activeRound.currentHole) || 1) - 1];
+        if (hole) flPocketPaint(course, hole);
+      }, 2000);
+
+      // Back from the lock screen: GPS and the stay-awake lock have both stopped by then
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible' || state.activeTab !== 'caddy' || !isRoundActive()) return;
+        flTouchedAt = Date.now();
+        if (flPocket || state.caddy.keepAwake) flKeepAwake(true);
+        if (flRangeAgain) flRangeAgain();
+      });
+
       // Phone distances: real when the green is known, card yardage from the tee when it is not
       function flRange(course, hole, caddy) {
         const g = flGreen(course, hole.num);
@@ -10992,11 +11117,14 @@
       }
       function flStartRange(course, hole, container) {
         flStopRange();
+        flRangeAgain = () => flStartRange(course, hole, container);
         if (!navigator.geolocation || state.caddy.followGps === false) return;
         flGpsWatch = navigator.geolocation.watchPosition(pos => {
           const here = { lat: pos.coords.latitude, lng: pos.coords.longitude, isLive: true, acc: Math.round(pos.coords.accuracy || 0) };
           if (state.activeTab !== 'caddy' || !document.getElementById('fl-yd-center')) { flStopRange(); return; }
-          if (flDistYds(here, { lat: Number(course.lat), lng: Number(course.lng) }) > 5500) return;
+          const tooFar = flDistYds(here, { lat: Number(course.lat), lng: Number(course.lng) }) > 5500;
+          flPocketFix = { at: Date.now(), acc: here.acc, far: tooFar };
+          if (tooFar) return;
           const ar = state.activeRound;
           if (state.caddy.autoHole !== false && ar && ar.started && ar.courseId === course.id && Date.now() > flHoleHold && !caddyQuickScoreOpen && document.getElementById('modal-root').classList.contains('hidden')) {
             const b = getRoundHoleBounds(ar);
@@ -11020,13 +11148,14 @@
           const r = flRange(course, hole, state.caddy);
           const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v == null ? '—' : v; };
           set('fl-yd-center', r.center); set('fl-yd-front', r.front); set('fl-yd-back', r.back); set('fl-yd-ballpin', r.center);
+          flPocketPaint(course, hole);
           if (here.acc <= 40) flRelayYards(hole.num, r);
           if (flLiveClub && r.center != null) flLiveClub(r.center);
           const tgt = document.getElementById('fl-yd-target');
           if (tgt && state.caddy.gpsTarget) tgt.textContent = Math.round(flDistYds(here, state.caddy.gpsTarget));
           set('fl-yd-acc', `Live GPS, within ${Math.round(here.acc * 1.094)} yds`);
           if (window._flBallMarker && caddyMapInstance) { try { window._flBallMarker.setLatLng([here.lat, here.lng]); } catch (_) {} }
-        }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
+        }, err => { if (err && err.code === 1) flPocketFix = { at: 0, denied: true }; }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
       }
 
       function flSaveGreen(course, holeNum, rec) {
@@ -12589,7 +12718,7 @@
         void main.offsetWidth;
         main.classList.add('tab-fade');
 
-        if (state.activeTab !== 'caddy') { flStopRange(); flKeepAwake(false); }
+        if (state.activeTab !== 'caddy') { flPocketClose(); flStopRange(); flKeepAwake(false); }
         if (state.activeTab !== 'caddy' && caddyMapInstance) { caddyMapInstance.remove(); caddyMapInstance = null; caddyLayerGroup = null; }
         if (state.activeTab === 'outing') renderOutingTab(main);
         else if (state.activeTab === 'scores') renderScoresTab(main);
@@ -12993,11 +13122,11 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.11';
+      var VERSION = '2026.12.27.12';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
-        return !!document.getElementById('fl-home') || (m && !m.classList.contains('hidden')) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+        return !!document.getElementById('fl-home') || !!document.getElementById('fl-pocket') || (m && !m.classList.contains('hidden')) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
       }
       function check() {
         if (Date.now() - last < 60000 || !window.fetch) return;
