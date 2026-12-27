@@ -3328,6 +3328,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.27.9', d: '2026-12-27', t: 'Put the app on your phone', n: ['Friday Links now shows you how to add it to your iPhone or Android home screen, one step at a time.', 'You can find the steps again under Profile.'] },
         { v: '2026.12.27.8', d: '2026-12-27', t: 'Game Lab moved into Scores', n: ['Scores now has three parts: Rounds, Stats and Practice.', 'Practice picks what to work on from your own rounds, with videos to match.', 'Stats are fairer: greens are worked out from your score and putts, and fairways only count when you record them.'] },
         { v: '2026.12.27.7', d: '2026-12-27', t: 'Handicap made simple', n: ['Your profile now asks for your handicap. Don’t know it? Enter what you usually shoot and the app works it out.', 'You can minimize the Clubhouse Feed, or just the app updates.'] },
         { v: '2026.12.27.6', d: '2026-12-27', t: 'App updates in the Clubhouse', n: ['Each time the app changes, a short note appears here.'] },
@@ -3339,6 +3340,79 @@
         { v: '2026.12.26.10', d: '2026-12-26', t: 'Phone and watch stay in step', n: ['Enter a score on either one and both move to the next hole.', 'The app keeps working without signal.'] }
       ];
       const FL_SEEN_KEY = 'friday_links_update_seen_v1';
+
+      // ================= PUT THE APP ON THE HOME SCREEN =================
+      // Shown when the app is opened in a web browser. Big type and few words on purpose.
+      const FL_HOME_KEY = 'friday_links_home_screen_v1';
+      function flPhoneKind() {
+        const u = navigator.userAgent;
+        if (/iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return 'apple';
+        return /Android/i.test(u) ? 'android' : '';
+      }
+      function flOnHomeScreen() { return navigator.standalone === true || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); }
+      function flMaybeAskHome() {
+        if (!flPhoneKind()) return;
+        if (flOnHomeScreen()) { storageSet(FL_HOME_KEY, 'added'); return; }
+        const s = storageGet(FL_HOME_KEY) || '';
+        if (s === 'added' || s === flToday()) return; // "Not now" asks again another day
+        if (state.activeRound && state.activeRound.started) return; // never in the way of a round
+        flOpenHome();
+      }
+      function flCloseHome(saved) {
+        if (saved) storageSet(FL_HOME_KEY, saved);
+        const el = document.getElementById('fl-home');
+        if (el) el.remove();
+      }
+      function flOpenHome(kind) {
+        flCloseHome();
+        const mine = flPhoneKind(), u = navigator.userAgent, d = document.createElement('div');
+        d.id = 'fl-home';
+        d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'fl-home-title');
+        d.className = 'fixed inset-0 z-[200] bg-cream-50 overflow-y-auto';
+        const big = main => `w-full min-h-[64px] px-5 py-3 rounded-2xl text-xl font-extrabold ${main ? 'bg-gold-400 text-fairway-900' : 'bg-white border-2 border-fairway-700 text-fairway-900'}`;
+        const share = '<svg width="26" height="30" viewBox="0 0 26 30" fill="none" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 19V3M7.5 8L13 2.5 18.5 8M8 13H3v14h20V13h-5"/></svg>';
+        const pill = x => `<div aria-hidden="true" class="mt-2 inline-flex items-center gap-3 rounded-xl border-2 border-stone-300 bg-white px-4 py-2.5 text-lg font-bold text-stone-800">${x}</div>`;
+        const step = (n, text, pic) => `<li class="flex gap-4"><span class="shrink-0 w-11 h-11 rounded-full bg-fairway-700 text-white text-2xl font-extrabold flex items-center justify-center">${n}</span><div class="min-w-0 pt-1.5"><div class="text-xl leading-snug font-bold text-fairway-900">${text}</div>${pic}</div></li>`;
+        const dots = vertical => `<span class="inline-flex ${vertical ? 'flex-col' : ''} gap-1">${'<span class="w-1.5 h-1.5 rounded-full bg-stone-800"></span>'.repeat(3)}</span>`;
+        const homeStep = 'Scroll down. Tap <strong>Add to Home Screen</strong>', plus = pill('Add to Home Screen <span class="w-6 h-6 rounded-md border-2 border-stone-800 flex items-center justify-center leading-none">+</span>');
+        const steps = kind === 'apple' ? (/CriOS|EdgiOS|FxiOS/.test(u) ? [['Tap the <strong>Share</strong> button near the web address', pill(share)], [homeStep, plus], ['Tap <strong>Add</strong>', pill('<span class="text-blue-600">Add</span>')]]
+            : [['Tap the <strong>three dots</strong> at the bottom of the screen', pill(dots()) + '<p class="mt-1.5 text-base text-stone-600">No dots? Skip to step 2.</p>'], ['Tap <strong>Share</strong>', pill(share + 'Share')], [homeStep, plus], ['Tap <strong>Add</strong> at the top', pill('<span class="text-blue-600">Add</span>')]])
+          : /SamsungBrowser/.test(u) ? [['Tap the <strong>three lines</strong> at the bottom of the screen', pill('<span class="space-y-1 block"><span class="block w-6 h-0.5 bg-stone-800"></span><span class="block w-6 h-0.5 bg-stone-800"></span><span class="block w-6 h-0.5 bg-stone-800"></span></span>')], ['Tap <strong>Add page to</strong>, then <strong>Home screen</strong>', pill('Home screen')], ['Tap <strong>Add</strong>', pill('Add')]]
+          : [['Tap the <strong>three dots</strong> at the top of the screen', pill(dots(true))], ['Tap <strong>Add to Home screen</strong>', pill('Add to Home screen')], ['Tap <strong>Install</strong> or <strong>Add</strong>', pill('Install')]];
+        const quick = kind === 'android' && window._flInstall;
+        d.innerHTML = `<div class="min-h-full max-w-md mx-auto px-5 flex flex-col gap-5" style="padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(28px,env(safe-area-inset-bottom))">${!kind ? `
+          <div class="text-center pt-4 space-y-4"><img src="icon.png" alt="" class="w-24 h-24 rounded-3xl mx-auto shadow-lg">
+            <h2 id="fl-home-title" class="font-serif text-3xl font-bold text-fairway-900 leading-tight">Put Friday Links on your phone</h2>
+            <p class="text-xl text-stone-700 leading-snug">Then you can open it with one tap. Which phone do you have?</p></div>
+          <div class="space-y-3"><button type="button" data-home="apple" class="${big(mine === 'apple')}">Add to Apple iPhone</button><button type="button" data-home="android" class="${big(mine === 'android')}">Add to Android phone</button></div>
+          <div class="border-t-2 border-cream-300 pt-5 space-y-2"><button type="button" data-home="have" class="w-full min-h-[60px] px-5 py-3 rounded-2xl text-lg font-bold bg-cream-100 border border-cream-300 text-fairway-900">I already added it. Close</button>
+          <button type="button" data-home="later" class="w-full min-h-[56px] text-lg font-bold text-stone-600">Not now</button></div>` : `
+          <h2 id="fl-home-title" class="font-serif text-3xl font-bold text-fairway-900 leading-tight pt-2">${kind === 'apple' ? 'Add to your iPhone' : 'Add to your Android phone'}</h2>
+          ${quick ? `<p class="text-xl text-stone-700 leading-snug">Tap the button. Then tap <strong>Install</strong>.</p><button type="button" data-home="install" class="${big(true)}">Add it for me</button>`
+            : `<ol class="space-y-6">${steps.map((s, i) => step(i + 1, s[0], s[1])).join('')}</ol>`}
+          <div class="flex items-center gap-4 rounded-2xl bg-white border border-cream-300 p-4"><img src="icon.png" alt="" class="w-14 h-14 rounded-xl"><p class="text-lg text-stone-800 leading-snug">Look for this picture on your phone. Tap it to open Friday Links.${kind === 'apple' ? ' It may ask for your name once.' : ''}</p></div>
+          <button type="button" data-home="done" class="${big(!quick)}">I added it</button>
+          <button type="button" data-home="back" class="w-full min-h-[56px] text-lg font-bold text-stone-600">Go back</button>`}</div>`;
+        d.addEventListener('click', async e => {
+          const b = e.target.closest('[data-home]');
+          if (!b) return;
+          const a = b.dataset.home;
+          if (a === 'apple' || a === 'android') flOpenHome(a);
+          else if (a === 'back') flOpenHome();
+          else if (a === 'later') flCloseHome(flToday());
+          else if (a === 'have') flCloseHome('added');
+          else if (a === 'done') { flCloseHome('added'); showToast('Great. Open Friday Links from the picture on your phone.'); }
+          else if (a === 'install' && window._flInstall) {
+            const p = window._flInstall; window._flInstall = null; // the phone only allows one try
+            p.prompt();
+            let ok = false;
+            try { ok = (await p.userChoice).outcome === 'accepted'; } catch (_) {}
+            if (ok) { flCloseHome('added'); showToast('Added. Look for the Friday Links picture on your phone.'); } else flOpenHome('android');
+          }
+        });
+        document.body.appendChild(d);
+      }
+      window.addEventListener('appinstalled', () => flCloseHome('added'));
       const FL_FEED_KEY = 'friday_links_feed_min_v1';
       const FL_UPDATES_MIN_KEY = 'friday_links_updates_min_v1';
       let flNewSince = null; // the last update this person had seen when the app opened
@@ -11107,6 +11181,7 @@
 
             <!-- Full Custom What's in My Bag Editor -->
             ${flAvatarPickerHtml(me)}
+            ${flOnHomeScreen() ? '' : `<section class="card-club rounded-2xl p-5 space-y-3"><h3 class="font-serif text-lg font-bold text-fairway-900">Put the app on your phone</h3><p class="text-sm text-stone-600">Open Friday Links with one tap, like your other apps.</p><button type="button" id="fl-home-btn" class="touch-target w-full rounded-xl bg-gold-400 text-fairway-900 text-sm font-bold">Show me how</button></section>`}
             <section class="lg:col-span-12 card-club rounded-2xl p-4 space-y-3">
               <div><h3 class="font-serif text-lg font-bold text-fairway-900">${escapeHtml(flNick(me.id))}'s watch</h3>
               <p class="text-xs text-stone-600">Get distances and enter scores on your wrist. Your link opens the watch as ${escapeHtml(me.name)}.</p></div>
@@ -11223,6 +11298,7 @@
 
         const _profPinBtn = container.querySelector('#profile-change-pin-btn');
         if (_profPinBtn) _profPinBtn.addEventListener('click', openChangeMyPinModal);
+        container.querySelector('#fl-home-btn')?.addEventListener('click', () => flOpenHome());
         const _profSwitchBtn = container.querySelector('#profile-switch-welcome-btn');
         if (_profSwitchBtn) _profSwitchBtn.addEventListener('click', () => openFirstTimeWelcomeOverlay(true));
         container.querySelectorAll('[data-fl-watch]').forEach(b => b.addEventListener('click', () => openWatchSetupModal(b.dataset.flWatch)));
@@ -12535,6 +12611,7 @@
       flCheckNewDay();
       setInterval(flCheckNewDay, 15000);
       setTimeout(flAnnounceUpdate, 1500);
+      setTimeout(flMaybeAskHome, 900);
       window.addEventListener('pageshow', () => flPollMine());
       window.addEventListener('online', () => {
         if (supaClient) {
@@ -12893,6 +12970,7 @@
       window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
         deferredPrompt = e;
+        window._flInstall = e;
         if (btn) btn.classList.remove('hidden');
       });
       if (btn) {
@@ -12913,11 +12991,11 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.8';
+      var VERSION = '2026.12.27.9';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
-        return (m && !m.classList.contains('hidden')) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+        return !!document.getElementById('fl-home') || (m && !m.classList.contains('hidden')) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
       }
       function check() {
         if (Date.now() - last < 60000 || !window.fetch) return;
