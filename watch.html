@@ -3,6 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <script>
+    // Older watches use their own link (old=1). It fills their small screen properly. Everyone else is untouched.
+    if (/[?&]old=1(&|$)/.test(location.search)) {
+      document.documentElement.classList.add('old');
+      document.write('<meta name="disabled-adaptations" content="watch">');
+    }
+  </script>
   <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -598,6 +605,27 @@
     document.addEventListener('dblclick', function (e) { if (!(e.target.closest && e.target.closest('.leaflet-container'))) e.preventDefault(); }, { passive: false });
   </script>
   <style>
+    /* Older Apple Watches (Series 3): 38 and 42 mm screens */
+    html.old, html.old body { overflow-x: hidden; }
+    html.old body { padding: 4px 4px 14px; }
+    html.old .hero-screen { min-height: 0; justify-content: flex-start; }
+    html.old .top-bar .nav-btn { width: 38px; height: 38px; min-width: 38px; min-height: 38px; font-size: 24px; }
+    html.old .hole-sub { font-size: 11px; letter-spacing: 0; }
+    html.old .yardage-hero { flex: none; }
+    html.old .yardage-center { font-size: 36vw; }
+    html.old .fb-row { margin-top: 4px; padding: 5px 4px 0; }
+    html.old .hero-actions { padding: 0; gap: 4px; }
+    html.old .hero-btn { font-size: 15px; min-height: 44px; }
+    html.old .section-block { padding: 8px 5px; gap: 8px; }
+    html.old #open-holes-btn, html.old #open-setup-btn { font-size: 15px; }
+    html.old .section-head { flex-direction: column; justify-content: center; gap: 1px; font-size: 12px; }
+    html.old .section-head .course-mini { max-width: 96%; }
+    html.old .stepper { grid-template-columns: minmax(36px, 1fr) auto minmax(36px, 1fr); gap: 3px; }
+    html.old .score-display { min-width: 36px; }
+    html.old .score-num { font-size: 40px; }
+    html.old .score-rel { font-size: 11px; letter-spacing: 0; }
+    html.old .putts-grid { gap: 4px; }
+    html.old .save-btn { font-size: 16px; min-height: 48px; }
     /* Round watches (Android): keep everything inside the circle */
     html.round body { padding: 0 16px 64px; }
     html.round .hero-screen { position: relative; min-height: 0; padding-top: 12px; justify-content: flex-start; gap: 2px; }
@@ -2193,7 +2221,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.3';
+      var VERSION = '2026.12.27.4';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

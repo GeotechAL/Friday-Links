@@ -10071,7 +10071,7 @@
       function flWatchLink() {
         return new URL('watch.html?player=' + encodeURIComponent(getCurrentPlayer().id), location.href).href.split('#')[0] + flShareHash();
       }
-      function flWatchGpsLink() { const l = flWatchLink(); return l + (l.includes('#') ? '&' : '#') + 'loc='; }
+      function flWatchGpsLink(old) { const l = old ? flWatchLink().replace('watch.html?', 'watch.html?old=1&') : flWatchLink(); return l + (l.includes('#') ? '&' : '#') + 'loc='; }
       // The captain shares one shortcut. Apple's own link is the only kind accepted here.
       function flShortcutUrl(s) {
         const m = String(s || '').trim().match(/^https:\/\/www\.icloud\.com\/shortcuts\/([0-9a-f-]{32,36})\/?(?:[?#].*)?$/i);
@@ -10101,10 +10101,10 @@
         const say = list => `<div class="space-y-2">${list.map((s, i) => `<div class="flex gap-2 text-sm text-stone-700">${n(i + 1)}<span>${s}</span></div>`).join('')}</div>`;
         const openShortcuts = iPhone ? `<a href="shortcuts://create-shortcut" class="${btnCls(true)}">Open Shortcuts</a>` : '';
         const copyStep = { title: 'Copy your link', pic: P.phone(`<div class="font-serif font-bold text-fairway-900 text-sm">Friday Links</div><div class="rounded-xl bg-gold-400 text-fairway-900 text-center font-bold py-2.5">Copy my link</div><div class="rounded-xl bg-white px-3 py-2 text-stone-500">✓ Copied for ${escapeHtml(flNick(me.id))}</div>`),
-          text: '<p class="text-sm text-stone-700">Tap the button. It copies a link made just for you. Do not share it: it opens the watch as you.</p>', extra: `<button type="button" data-ws-copy class="${btnCls(true)}">Copy my link</button>` };
+          text: '<p class="text-sm text-stone-700">Tap the button. It copies a link made just for you. Do not share it: it opens the watch as you.</p>', extra: `<button type="button" data-ws-copy class="${btnCls(true)}">Copy my link</button><button type="button" data-ws-copy="old" class="${btnCls(false)}">Apple Watch Series 3: copy this link</button>` };
         const onWatch = [
           { title: 'Open it on your watch', pic: P.watch(`<div class="font-bold text-[13px]">Shortcuts</div><div class="rounded-2xl bg-emerald-700 px-3 py-4 font-bold flex items-center justify-between">Friday Links ${n(1)}</div><div class="rounded-xl bg-stone-700 px-3 py-2 flex items-center justify-between">Allow location ${n(2)}</div>`),
-            text: say(['On your watch, open the <strong>Shortcuts</strong> app and tap <strong>Friday Links</strong>.', 'Allow location if it asks. Tap the shortcut again any time for a fresh distance.']) + '<p class="text-xs text-stone-500 mt-2">Not there? On your iPhone, open the shortcut, tap ⓘ at the bottom and turn on <strong>Show on Apple Watch</strong>.</p>' },
+            text: say(['On your watch, open the <strong>Shortcuts</strong> app and tap <strong>Friday Links</strong>.', 'Allow location if it asks. Tap the shortcut again any time for a fresh distance.']) + '<p class="text-xs text-stone-500 mt-2">Not there? On your iPhone, open the shortcut, tap ⓘ at the bottom and turn on <strong>Show on Apple Watch</strong>.</p><p class="text-xs text-stone-500 mt-1">Series 3 showing a “URL scheme” error? In the shortcut, swap <strong>Open URLs</strong> for <strong>Show Web Page</strong> (also called Show Web View).</p>' },
           { title: 'Put it on your watch face', pic: P.watch(`<div class="text-center text-3xl font-light pt-3">10:09</div><div class="text-center text-stone-400">Press and hold</div><div class="flex justify-between pt-4"><span class="w-10 h-10 rounded-full border-2 border-gold-400 flex items-center justify-center text-lg">⛳</span><span class="w-10 h-10 rounded-full bg-stone-700"></span></div>`),
             text: say(['Press and hold the watch face, then tap <strong>Edit</strong>.', 'Swipe left to <strong>Complications</strong> and tap a spot.', 'Scroll to <strong>Shortcuts</strong> and choose <strong>Friday Links</strong>.']) }
         ];
@@ -10166,7 +10166,7 @@
             const go = k => { show(steps, k); const mb = document.getElementById('modal-body'); if (mb) mb.scrollTop = 0; };
             body.querySelector('#ws-back').addEventListener('click', () => { if (at) go(at - 1); });
             body.querySelector('#ws-next').addEventListener('click', () => { if (last) closeModal(); else go(at + 1); });
-            body.querySelectorAll('[data-ws-copy]').forEach(b => b.addEventListener('click', () => { copyText(apple ? flWatchGpsLink() : flWatchLink()); if (apple) go(at + 1); }));
+            body.querySelectorAll('[data-ws-copy]').forEach(b => b.addEventListener('click', () => { copyText(apple ? flWatchGpsLink(b.dataset.wsCopy === 'old') : flWatchLink()); if (apple) go(at + 1); }));
             body.querySelectorAll('[data-ws-text]').forEach(b => b.addEventListener('click', () => { location.href = 'sms:' + (iPhone ? '&' : '?') + 'body=' + encodeURIComponent(msg); }));
             body.querySelector('#ws-captain')?.addEventListener('click', () => show(build.concat(share), 0));
             body.querySelector('#ws-share')?.addEventListener('submit', e => {
@@ -12926,7 +12926,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.3';
+      var VERSION = '2026.12.27.4';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
