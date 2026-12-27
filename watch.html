@@ -1317,7 +1317,7 @@
         const course = getCourse(), me = state.activePlayerId, n = Number(state.activeRound.currentHole) || 1;
         const score = (id, h, g) => {
           const mine = id === me ? state.activeRound.holes : null, r = liveRows[id];
-          const src = mine || (r && r.course_id === g.courseId && r.started && localDay(r.updated_at) === g.date ? r.holes : null) || {};
+          const src = mine || (r && r.course_id === g.courseId && r.started && localDay((r.holes && r.holes._r && r.holes._r.startedAt) || r.updated_at) === g.date ? r.holes : null) || {};
           return src[h] && src[h].logged ? Number(src[h].score) : Number(g.scores && g.scores[id] && g.scores[id][h]) || null;
         };
         const parts = [];
@@ -2159,7 +2159,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.16';
+      var VERSION = '2026.12.26.17';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

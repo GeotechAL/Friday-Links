@@ -5297,7 +5297,7 @@
                   <h3 class="font-serif text-lg font-bold text-fairway-900">Live Leaderboard</h3>
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-100 text-emerald-800"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>Live</span>
                 </div>
-                <p class="text-[11px] text-stone-500">Today's rounds only. Net uses each player's course handicap. Hole-by-hole scores are private: tap your own row to see yours.</p>
+                <p class="text-[11px] text-stone-500">Today's rounds only. Clears at midnight. Net uses each player's course handicap. Hole-by-hole scores are private: tap your own row to see yours.</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <div class="inline-flex p-1 rounded-xl bg-cream-100 border border-cream-200">
@@ -8982,6 +8982,22 @@
       }
 
       // One player's hole scores for a date: live round first, then a saved round from that date
+      // A round belongs to the day it was started, even if it is touched again later
+      function flRowDay(row) {
+        const s = row.holes && row.holes._r && row.holes._r.startedAt;
+        const d = new Date(s || row.updated_at || NaN);
+        return isNaN(d) ? '' : flToday(d);
+      }
+      // At midnight the leaderboard and today's games start fresh, even if the app was left open
+      let flShownDay = '';
+      function flCheckNewDay() {
+        const day = flToday();
+        if (!flShownDay) flShownDay = day;
+        if (flShownDay === day || !shouldRefreshOnRemoteUpdate()) return;
+        flShownDay = day;
+        if (['leaderboard', 'poker', 'outing'].includes(state.activeTab)) renderAll();
+        else { renderNav(); if (window.lucide) lucide.createIcons(); }
+      }
       function flScoresFor(pid, date) {
         const day = date || flToday();
         const pick = holes => getHoleList(holes)
@@ -8992,7 +9008,7 @@
           if (holes.length) return { holes, courseId: state.activeRound.courseId, tee: state.activeRound.tee, live: true };
         }
         const row = remoteLiveScores && remoteLiveScores[pid];
-        if (row && row.started && row.updated_at && flToday(new Date(row.updated_at)) === day) {
+        if (row && row.started && flRowDay(row) === day) {
           const holes = pick(row.holes);
           if (holes.length) return { holes, courseId: row.course_id, tee: row.tee, live: true };
         }
@@ -12447,7 +12463,9 @@
       document.getElementById('reset-demo-btn').addEventListener('click', confirmResetDemo);
       const hSyncBtn = document.getElementById('header-sync-btn');
       if (hSyncBtn) hSyncBtn.addEventListener('click', openGroupSyncModal);
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flPollMine(); });
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { flPollMine(); flCheckNewDay(); } });
+      flCheckNewDay();
+      setInterval(flCheckNewDay, 15000);
       window.addEventListener('pageshow', () => flPollMine());
       window.addEventListener('online', () => {
         if (supaClient) {
@@ -12825,7 +12843,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.26.16';
+      var VERSION = '2026.12.26.17';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
