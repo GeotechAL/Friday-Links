@@ -1474,6 +1474,7 @@
       // Start marks the spot, the next reading at the ball gives the distance. A watch that cannot read
       // its own location uses the shortcut: one tap at the start, one tap at the ball.
       let shotOpen = false;
+      let phoneApart = false;
       let shotShown = false;
       let shotClub = '';
       const liveGps = () => !!(gpsPos && !gpsPos.shortcut && !gpsError);
@@ -1515,7 +1516,7 @@
         shotOpen = true;
         const d = document.getElementById('shot-panel');
         d.classList.add('open'); d.scrollTop = 0;
-        const left = Number(document.getElementById('yd-center').textContent) || 0, bag = shotBag();
+        const left = Number(document.getElementById('yd-center').textContent.replace(/,/g, '')) || 0, bag = shotBag();
         if (!bag.some(c => c.club === shotClub) || !shotNow()) {
           const best = bag.slice().sort((a, b) => Math.abs(a.carry - left) - Math.abs(b.carry - left))[0];
           shotClub = best ? best.club : 'Driver';
@@ -2067,16 +2068,18 @@
 
         const gpsAge = Date.now() - gpsAt;
         const relayOk = relay && relay.h === num && Date.now() - relay.got < 60000;
-        if (gpsPos && green && gpsAge < 300000 && !(relayOk && gpsAge > 20000)) {
+        // When the phone was left behind, its distance is not the player's distance
+        if (gpsPos && green && relayOk && gpsAge < 20000) { const m = flGreenYards(gpsPos, green); if (m) phoneApart = Math.abs(m.center - relay.c) > 25; }
+        if (gpsPos && green && gpsAge < 300000 && !(relayOk && gpsAge > 20000 && !phoneApart)) {
           const y = flGreenYards(gpsPos, green);
-          if (y && y.center < 900) {
+          if (y) {
             center = y.center; front = y.front; back = y.back;
             labelEl.textContent = 'GPS Green';
             gpsEl.textContent = (gpsPos.shortcut ? 'Shortcut GPS · ' + agoText(gpsAge) : gpsAge > 20000 ? 'GPS ' + agoText(gpsAge) : `GPS ±${Math.round(gpsPos.acc * 1.094)}y`) + (y.est ? ' · F/B est.' : '');
             gpsEl.className = gpsAge > 45000 ? 'gps-line warn' : 'gps-line ok';
           }
         }
-        if (center === null && relayOk) {
+        if (center === null && relayOk && !(phoneApart && gpsPos)) {
           center = relay.c; front = relay.f == null ? '--' : relay.f; back = relay.b == null ? '--' : relay.b;
           labelEl.textContent = 'Phone GPS';
           gpsEl.textContent = 'From phone · ' + agoText(Date.now() - relay.got);
@@ -2092,7 +2095,7 @@
             gpsEl.textContent = gpsError === 'No signal' ? gpsError : gpsError + (/Android/i.test(navigator.userAgent) ? ' · Allow location' : ' · Tap shortcut');
             gpsEl.className = 'gps-line warn';
           } else if (gpsPos) {
-            gpsEl.textContent = green ? 'Off-course · Card' : 'Green not set · Card';
+            gpsEl.textContent = green ? 'Old reading · Card' : 'Green not set · Card';
             gpsEl.className = 'gps-line warn';
           } else {
             gpsEl.textContent = 'Finding GPS…';
@@ -2100,9 +2103,13 @@
           }
         }
 
-        cEl.textContent = center;
-        fEl.textContent = front;
-        bEl.textContent = back;
+        // Any distance is shown, even from home. Long numbers get smaller type so they fit.
+        const far = Number(center) >= 1000;
+        const txt = far ? Number(center).toLocaleString('en-US') : String(center);
+        cEl.textContent = txt;
+        cEl.style.fontSize = far ? Math.min(26, (document.documentElement.classList.contains('round') ? 98 : 128) / txt.length) + 'vw' : '';
+        fEl.textContent = far ? '--' : front;
+        bEl.textContent = far ? '--' : back;
       }
 
       function render() {
@@ -2477,7 +2484,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.9';
+      var VERSION = '2026.12.27.10';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
