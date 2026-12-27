@@ -3279,6 +3279,41 @@
         `;
       }
 
+      // ================= APP UPDATES (shown in the Clubhouse) =================
+      // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
+      const FL_UPDATES = [
+        { v: '2026.12.27.6', d: '2026-12-27', t: 'App updates in the Clubhouse', n: ['Each time the app changes, a short note appears here.'] },
+        { v: '2026.12.27.5', d: '2026-12-27', t: 'Track shots on your watch', n: ['Mark your spot, walk to the ball and save the distance. It updates your club distances.', 'Hazards ahead: reach, lay up and carry numbers on the watch and on the Caddy screen.'] },
+        { v: '2026.12.27.4', d: '2026-12-27', t: 'Easier watch setup', n: ['Step-by-step pictures for Apple and Android watches, under Profile.', 'A separate link for Apple Watch Series 3.', 'The watch screen now fits round Android watches.'] },
+        { v: '2026.12.26.17', d: '2026-12-26', t: 'Leaderboard resets each day', n: ['The live leaderboard clears at midnight. Saved rounds stay.'] },
+        { v: '2026.12.26.16', d: '2026-12-26', t: 'All six games', n: ['Pick your games when you start a round.', 'Learn each one under Games, How to play.', 'Closest to the Pin is measured in heel-to-toe steps.'] },
+        { v: '2026.12.26.15', d: '2026-12-26', t: 'Real scorecards', n: ['Saved rounds look like a paper card, with circles, squares and totals. Tap a hole to fix it.'] },
+        { v: '2026.12.26.10', d: '2026-12-26', t: 'Phone and watch stay in step', n: ['Enter a score on either one and both move to the next hole.', 'The app keeps working without signal.'] }
+      ];
+      const FL_SEEN_KEY = 'friday_links_update_seen_v1';
+      let flNewSince = null; // the last update this person had seen when the app opened
+      function flUpdatesHtml() {
+        if (flNewSince === null) flNewSince = storageGet(FL_SEEN_KEY) || '';
+        const at = FL_UPDATES.findIndex(u => u.v === flNewSince), fresh = at < 0 ? 1 : at;
+        const note = (u, i) => `<div class="${i ? 'pt-3 mt-3 border-t border-cream-200' : ''}"><div class="flex items-baseline justify-between gap-2"><span class="text-sm font-bold text-fairway-900">${escapeHtml(u.t)}${i < fresh ? ' <span class="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">New</span>' : ''}</span><span class="text-[11px] text-stone-500 shrink-0">${escapeHtml(formatDateShort(u.d))}</span></div><ul class="mt-1 list-disc pl-4 space-y-0.5 text-[13px] text-stone-700 leading-snug">${u.n.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>`;
+        const top = Math.max(1, Math.min(3, fresh)), older = FL_UPDATES.slice(top);
+        return `<div id="fl-updates" class="px-4 py-3.5 border-b border-cream-200 bg-white">
+          <div class="text-xs font-bold text-stone-500 mb-2">App updates</div>
+          ${FL_UPDATES.slice(0, top).map(note).join('')}
+          ${older.length ? `<details id="fl-updates-old" ${window._flOldUpdates ? 'open' : ''} class="mt-2"><summary class="touch-target flex items-center cursor-pointer list-none text-xs font-bold text-fairway-700">Earlier updates (${older.length})</summary><div>${older.map((u, i) => note(u, i + top)).join('')}</div></details>` : ''}
+        </div>`;
+      }
+      function flBindUpdates(c) {
+        c.querySelector('#fl-updates-old')?.addEventListener('toggle', e => { window._flOldUpdates = e.target.open; });
+      }
+      // One short message the first time the app opens after an update
+      function flAnnounceUpdate() {
+        const seen = storageGet(FL_SEEN_KEY) || '', latest = FL_UPDATES[0];
+        if (flNewSince === null) flNewSince = seen;
+        if (seen === latest.v) return;
+        storageSet(FL_SEEN_KEY, latest.v);
+        if (seen) showToast(`App updated: ${latest.t}. Details are in the Clubhouse Feed.`);
+      }
       function renderOutingTab(container) {
         const me = getCurrentPlayer();
         const outing = getSelectedOuting();
@@ -3347,6 +3382,7 @@
                       <p class="text-xs text-stone-500">Announcements &amp; Friday banter</p>
                     </div>
                   </div>
+                  ${flUpdatesHtml()}
                   <div class="p-4 space-y-3 flex-1 bg-cream-50/40 min-h-[160px]">
                     ${sortedMsgs.length === 0 ? `<p class="text-xs text-stone-400 text-center py-8">No posts yet. Welcome the crew or post your first announcement below!</p>` : sortedMsgs.map(msg => {
                       const author = getPlayer(msg.authorId);
@@ -3361,6 +3397,7 @@
               </div>
             </div>
           `;
+          flBindUpdates(container);
           const eb1 = container.querySelector('#empty-add-tt-btn');
           if (eb1) eb1.addEventListener('click', () => openOutingFormModal(null));
           const eb2 = container.querySelector('#empty-invite-btn');
@@ -3640,6 +3677,7 @@
                   <span class="text-xs font-semibold text-stone-400 tabular-nums">${state.messages.length} posts</span>
                 </div>
 
+                ${flUpdatesHtml()}
                 <div class="p-4 sm:p-5 space-y-3 max-h-[340px] overflow-y-auto scroll-clean flex-1 bg-cream-50/40">
                   ${sortedMsgs.map(msg => {
                     const author = getPlayer(msg.authorId);
@@ -3683,6 +3721,7 @@
         `;
 
         // Bind events
+        flBindUpdates(container);
         container.querySelectorAll('[data-tt-filter]').forEach(btn => {
           btn.addEventListener('click', () => {
             state.teeTimeFilter = btn.dataset.ttFilter;
@@ -12739,6 +12778,7 @@
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { flPollMine(); flCheckNewDay(); } });
       flCheckNewDay();
       setInterval(flCheckNewDay, 15000);
+      setTimeout(flAnnounceUpdate, 1500);
       window.addEventListener('pageshow', () => flPollMine());
       window.addEventListener('online', () => {
         if (supaClient) {
@@ -13116,7 +13156,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.5';
+      var VERSION = '2026.12.27.6';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
