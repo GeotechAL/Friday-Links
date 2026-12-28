@@ -2091,7 +2091,7 @@
 
       function calcIndexFromRounds(rounds, startIndex) {
         if (!rounds.length) return Number(startIndex ?? 18.0);
-        const diffs = rounds.map(calcDifferential).filter(d => d !== null).slice(-20).sort((a, b) => a - b);
+        const diffs = rounds.filter(r => !flShortRound(r)).map(calcDifferential).filter(d => d !== null).slice(-20).sort((a, b) => a - b);
         const n = diffs.length;
         if (!n) return Number(startIndex ?? 18.0);
         let used = 1;
@@ -2261,7 +2261,7 @@
 
       function computePlayerDeepStats(playerId, versus) {
         const p = getPlayer(playerId);
-        const rds = getPlayerRounds(playerId); // oldest -> newest
+        const allRds = getPlayerRounds(playerId), rds = allRds.filter(r => !flShortRound(r)); // oldest -> newest
         const startIndex = Number(p.startIndex ?? 18.0);
         const currentIndex = calcIndexFromRounds(rds, startIndex);
         const targetHcp = versus == null ? Math.max(0, Math.round(currentIndex)) : versus;
@@ -2499,7 +2499,7 @@
 
         return {
           player: p,
-          rounds: rds,
+          rounds: allRds,
           roundsCount: rds.length,
           startIndex,
           currentIndex,
@@ -3355,6 +3355,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.28.11', d: '2026-12-28', t: 'Par 3 courses scored on their own', n: ['Par 3 and short courses now have their own standings under Season.', 'Those rounds no longer change your handicap, your average or the low round.', 'Your best par 3 score is on the Scores screen.'] },
         { v: '2026.12.28.10', d: '2026-12-28', t: 'Tidier on a computer', n: ['The Player page now lines up properly on a big screen.', 'On a computer, the side menu says Season for the season standings. The live leaderboard is under On-Course Caddy.'] },
         { v: '2026.12.28.9', d: '2026-12-28', t: 'Big banner for good shots', n: ['Birdies and better now show in a large banner at the top of every phone, even in Pocket Mode.', 'The clap for a par plays only on your own phone.'] },
         { v: '2026.12.28.8', d: '2026-12-28', t: 'Claps for par too', n: ['Make a par and you get a short round of applause. Birdies and better still get the bigger crowd.', 'Applause now starts about 8 seconds after a score is saved, so all the phones clap at close to the same time.'] },
@@ -4760,7 +4761,7 @@
                       ${state.players.filter(p => flCanSee(p.id)).map(p => `<option value="${p.id}" ${p.id === selectedPid ? 'selected' : ''}>${escapeHtml(formatPlayerOption(p))}${p.id === state.currentPlayerId ? ' (You)' : ''}</option>`).join('')}
                     </select>
                   </div>
-                  <p class="text-[11px] text-stone-500">${ds.roundsCount} logged round${ds.roundsCount === 1 ? '' : 's'} · ${seeAll ? 'You can see everyone as captain' : 'Only you and the captain can see this page'}</p>
+                  <p class="text-[11px] text-stone-500">${ds.rounds.length} logged round${ds.rounds.length === 1 ? '' : 's'} · ${seeAll ? 'You can see everyone as captain' : 'Only you and the captain can see this page'}</p>
                 </div>
               </div>
               <button id="scores-log-btn" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold shadow-sm transition shrink-0">
@@ -4828,6 +4829,7 @@
                 </div>
               </div>
             </div>
+            ${(s => s ? `<section id="fl-short-me" class="card-club rounded-2xl p-4"><h3 class="font-serif text-lg font-bold text-fairway-900">Par 3 courses</h3><p class="mt-0.5 text-sm text-stone-700"><strong>Best ${s.best}</strong> · ${s.rounds} round${s.rounds === 1 ? '' : 's'} · average ${s.avg} for 18 holes</p><p class="mt-1 text-xs text-stone-500">Kept apart, so they do not change your handicap or the numbers above.</p></section>` : '')(flShortStats(selectedPid))}
 
             <!-- Round History Table -->
             <section class="card-club rounded-2xl overflow-hidden">
@@ -4844,11 +4846,11 @@
                 const bits = [r.putts ? `${r.putts} putts` : '', hs ? `${hs.filter(flGir).length} greens` : r.gir ? `${r.gir} greens` : '', fw ? `${fw.hit} of ${fw.opp} fairways` : ''].filter(Boolean).join(' · ');
                 return `<button type="button" data-fl-edit-round="${escapeHtml(r.id)}" class="w-full text-left px-4 py-3 flex items-center gap-3">
                   <span class="w-14 shrink-0 text-center"><span class="block text-2xl font-extrabold text-fairway-900 tabular-nums leading-none">${r.gross}</span><span class="block text-xs font-bold mt-0.5 ${d < 0 ? 'text-red-700' : 'text-stone-500'}">${d === 0 ? 'Even' : d > 0 ? '+' + d : d}</span></span>
-                  <span class="flex-1 min-w-0">${historyScope === 'all' ? `<span class="block text-xs font-bold text-fairway-700">${escapeHtml(pl.name)}</span>` : ''}<span class="block text-sm font-bold text-fairway-900 truncate">${escapeHtml(c.name)}</span><span class="block text-xs text-stone-500">${escapeHtml(formatDateTiny(r.date))}${n < 18 ? ` · ${n} holes` : ''}</span><span class="block text-xs text-stone-500">${bits}</span></span>
+                  <span class="flex-1 min-w-0">${historyScope === 'all' ? `<span class="block text-xs font-bold text-fairway-700">${escapeHtml(pl.name)}</span>` : ''}<span class="block text-sm font-bold text-fairway-900 truncate">${escapeHtml(c.name)}</span>${flShortRound(r) ? '<span class="block text-xs font-bold text-amber-800">Par 3 course</span>' : ''}<span class="block text-xs text-stone-500">${escapeHtml(formatDateTiny(r.date))}${n < 18 ? ` · ${n} holes` : ''}</span><span class="block text-xs text-stone-500">${bits}</span></span>
                   <span class="text-xs font-bold text-fairway-700 shrink-0">Card ›</span></button>`;
               }).join('')}</div>`}
             </section>
-            ` : view === 'practice' ? flPracticeHtml(ds, mine) : !ds.roundsCount ? '<div class="card-club rounded-2xl p-8 text-center"><h3 class="font-serif text-xl font-bold text-fairway-900">No stats yet</h3><p class="mt-1 text-sm text-stone-600">Save a round and your numbers show up here.</p></div>' : `
+            ` : view === 'practice' ? flPracticeHtml(ds, mine) : !ds.roundsCount ? '<div class="card-club rounded-2xl p-8 text-center"><h3 class="font-serif text-xl font-bold text-fairway-900">No stats yet</h3><p class="mt-1 text-sm text-stone-600">' + (ds.rounds.length ? 'Stats come from regular courses. Your par 3 rounds are kept on their own.' : 'Save a round and your numbers show up here.') + '</p></div>' : `
             <!-- SwingU-Style Strokes Gained Breakdown Card -->
             <section class="card-club rounded-2xl p-4 sm:p-5 space-y-4">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -5721,9 +5723,9 @@
               <div class="flex items-center justify-between gap-2">
                 <div>
                   <h3 class="font-serif text-lg font-bold text-fairway-800">Category Leaders</h3>
-                  <p class="text-xs text-stone-500">Group #1 in each stat across all logged rounds</p>
+                  <p class="text-xs text-stone-500">Group #1 in each stat. Par 3 courses are left out.</p>
                 </div>
-                <span class="text-[11px] font-semibold text-stone-500 tabular-nums">${state.rounds.length} group rounds</span>
+                <span class="text-[11px] font-semibold text-stone-500 tabular-nums">${state.rounds.filter(r => !flShortRound(r)).length} group rounds</span>
               </div>
               <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 ${leaderCards.map(card => card.dark ? `
@@ -6811,6 +6813,7 @@
             </div>
             ${miss.length ? `<p class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-sm text-amber-900"><strong>No score for hole${miss.length > 1 ? 's' : ''} ${miss.join(', ')}.</strong></p>` : ''}
             <div><div class="grid grid-cols-6 sm:grid-cols-9 gap-1">${Array.from({ length: b.total }, (_, i) => cell(b.start + i)).join('')}</div><p class="mt-1.5 text-xs text-stone-500">Tap a hole to change it.</p></div>
+            ${flIsShort(course) ? '<p class="text-sm text-stone-600">Par 3 course: this counts in the Par 3 Standings, not toward your handicap.</p>' : ''}
             ${miss.length ? `<button type="button" id="dn-fill" class="touch-target w-full py-3.5 rounded-xl bg-gold-400 text-fairway-900 text-base font-extrabold">Enter hole ${miss[0]}</button>
             <button type="button" id="dn-save" class="touch-target w-full py-2.5 rounded-xl border border-cream-300 bg-white text-sm font-semibold text-stone-700">Save and close with ${sum.loggedCount} holes</button>`
             : '<button type="button" id="dn-save" class="touch-target w-full py-3.5 rounded-xl bg-gold-400 text-fairway-900 text-base font-extrabold">Save and close round</button>'}
@@ -9226,6 +9229,31 @@
         return Number(course.holesCount) === 9 || (Array.isArray(course.holesPar) && course.holesPar.length === 9);
       }
 
+      // Par 3 and other short courses are kept apart from regular courses in every average, best and standing
+      function flIsShort(course) {
+        if (!course) return false;
+        const nine = flIsNine(course), p = flCoursePar(course), low = nine ? p >= 25 && p <= 30 : p >= 50 && p <= 60;
+        if (course.cardVerified || low) return low;
+        const hp = Array.isArray(course.holesPar) ? course.holesPar : [];
+        return !!course.isPar3 || /\bpar\s*-?\s*3\b/i.test(course.name || '') || (hp.length >= 9 && hp.every(x => Number(x) === 3));
+      }
+      function flShortRound(r) { return flIsShort(state.courses.find(c => c.id === r.courseId)); }
+      function flToParTxt(n) { const x = Math.round(n * 10) / 10; return x === 0 ? 'even' : x > 0 ? '+' + x : String(x); }
+      function flRoundToPar(r) {
+        const hs = flRoundHoles(r);
+        return Number(r.gross) - (hs ? hs.reduce((s, h) => s + Number(h.par || 3), 0) : flCoursePar(getCourse(r.courseId)));
+      }
+      // Nine holes is a whole round on many par 3 courses, so nine or more counts here
+      function flShortStats(playerId, year) {
+        const l = getPlayerRounds(playerId).filter(r => flShortRound(r) && (!year || String(r.date).slice(0, 4) === String(year))).map(r => {
+          const hs = flRoundHoles(r), c = getCourse(r.courseId);
+          return { r, n: hs ? hs.length : flIsNine(c) ? 9 : 18, d: flRoundToPar(r) };
+        }).filter(x => x.n >= 9);
+        if (!l.length) return null;
+        const best = l.slice().sort((a, b) => a.d / a.n - b.d / b.n)[0];
+        return { rounds: l.length, best: `${best.r.gross} (${flToParTxt(best.d)})`, avg: flToParTxt(l.reduce((s, x) => s + x.d, 0) / l.reduce((s, x) => s + x.n, 0) * 18) };
+      }
+
       function flPar(course, hole) {
         const arr = course && Array.isArray(course.holesPar) && course.holesPar.length ? course.holesPar : null;
         return arr ? (Number(arr[(hole - 1) % arr.length]) || 4) : 4;
@@ -10838,13 +10866,13 @@
 
       // ================= SEASON STANDINGS =================
       const FL_POINTS = [10, 7, 5, 3];
-      function flSeason(year) {
+      function flSeason(year, short) {
         const inYear = d => String(d || '').slice(0, 4) === String(year);
         const T = {};
         state.players.forEach(p => { T[p.id] = { id: p.id, pts: 0, rounds: 0, wins: 0, money: 0, h2h: {} }; });
         const days = {};
-        (state.rounds || []).filter(r => inYear(r.date) && T[r.playerId] && flIsFullRound(r)).forEach(r => {
-          const k = r.date + '|' + r.courseId;
+        (state.rounds || []).filter(r => inYear(r.date) && T[r.playerId] && flShortRound(r) === !!short && (short ? (flRoundHoles(r) || { length: 18 }).length >= 9 : flIsFullRound(r))).forEach(r => {
+          const k = r.date + '|' + r.courseId + (short ? '|' + (flRoundHoles(r) || { length: 18 }).length : '');
           (days[k] = days[k] || {})[r.playerId] = r;
         });
         Object.keys(days).sort().forEach(k => {
@@ -10852,7 +10880,9 @@
             const c = getCourse(r.courseId);
             // Handicap as it stood before that day
             const idx = calcIndexFromRounds(getPlayerRounds(r.playerId).filter(x => x.date < r.date), getPlayer(r.playerId).startIndex);
-            return { id: r.playerId, net: Number(r.gross) - getCourseHandicap(idx, c, r.tee) - flCoursePar(c) };
+            const ch = getCourseHandicap(idx, c, r.tee), hs = short && flRoundHoles(r);
+            if (hs) return { id: r.playerId, net: hs.reduce((s, h) => s + Number(h.score) - Number(h.par || 3) - flStrokesOnHole(c, ch, Number(h.hole)), 0) };
+            return { id: r.playerId, net: Number(r.gross) - ch - flCoursePar(c) };
           }).sort((a, b) => a.net - b.net);
           list.forEach(x => {
             T[x.id].rounds++;
@@ -10870,11 +10900,20 @@
             });
           });
         });
-        flGames().filter(g => inYear(g.date)).forEach(g => {
+        if (!short) flGames().filter(g => inYear(g.date)).forEach(g => {
           const r = flGameResult(g);
           if (r.settled) Object.keys(r.byPlayer).forEach(id => { if (T[id]) T[id].money += r.byPlayer[id].net; });
         });
         return Object.values(T).filter(x => x.rounds || x.money).sort((a, b) => b.pts - a.pts || b.money - a.money);
+      }
+      function flShortSeasonHtml(year) {
+        const rows = flSeason(year, true);
+        return !rows.length ? '' : `<section class="card-club rounded-2xl p-4 space-y-3" id="fl-season-short">
+          <h3 class="font-serif text-lg font-bold text-fairway-900">Par 3 Standings</h3>
+          <p class="text-xs text-stone-500">Same points, only for par 3 and short courses. Nine holes or more counts. These rounds do not change handicaps, averages or low rounds.</p>
+          <table class="w-full text-xs tabular-nums"><thead><tr class="text-left text-stone-500"><th class="py-1">#</th><th>Player</th><th class="text-right">Pts</th><th class="text-right">Rds</th><th class="text-right">Wins</th><th class="text-right">Best</th></tr></thead><tbody>
+          ${rows.map((r, i) => `<tr class="border-t border-cream-200"><td class="py-2.5">${i + 1}</td><td class="font-bold text-fairway-900">${escapeHtml(flNick(r.id))}</td><td class="text-right font-extrabold">${Math.round(r.pts * 10) / 10}</td><td class="text-right">${r.rounds}</td><td class="text-right">${r.wins}</td><td class="text-right whitespace-nowrap">${(flShortStats(r.id, year) || {}).best || '—'}</td></tr>`).join('')}
+          </tbody></table></section>`;
       }
       function flSeasonHtml() {
         const years = [...new Set((state.rounds || []).map(r => r.date).concat(flGames().map(g => g.date)).map(d => String(d || '').slice(0, 4)).filter(y => /^20\d\d$/.test(y)))].sort().reverse();
@@ -10886,12 +10925,12 @@
         return `<section class="card-club rounded-2xl p-4 space-y-3" id="fl-season">
           <div class="flex items-center justify-between gap-2"><h3 class="font-serif text-lg font-bold text-fairway-900">Season Standings</h3>
           <select id="fl-season-year" aria-label="Season" class="px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-sm">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
-          <p class="text-xs text-stone-500">Best net each day earns 10, 7, 5 and 3 points, then 1 for playing. It takes at least 2 players with full rounds at the same course. Money is from Best Ball, Stableford and Wolf. Tap a name for head-to-head.</p>
+          <p class="text-xs text-stone-500">Best net each day earns 10, 7, 5 and 3 points, then 1 for playing. It takes at least 2 players with full rounds at the same course. Par 3 courses have their own list. Money is from Best Ball, Stableford and Wolf. Tap a name for head-to-head.</p>
           ${rows.length ? `<table class="w-full text-xs tabular-nums"><thead><tr class="text-left text-stone-500"><th class="py-1">#</th><th>Player</th><th class="text-right">Pts</th><th class="text-right">Rds</th><th class="text-right">Wins</th><th class="text-right">Money</th></tr></thead><tbody>
           ${rows.map((r, i) => `<tr data-fl-season="${escapeHtml(r.id)}" class="border-t border-cream-200 cursor-pointer"><td class="py-2.5">${i + 1}</td><td class="font-bold text-fairway-900">${escapeHtml(flNick(r.id))}</td><td class="text-right font-extrabold">${num(r.pts)}</td><td class="text-right">${r.rounds}</td><td class="text-right">${r.wins}</td><td class="text-right ${r.money > 0 ? 'text-emerald-700' : r.money < 0 ? 'text-red-700' : ''}">${flMoney(r.money)}</td></tr>
           ${open === r.id ? `<tr><td></td><td colspan="5" class="pb-2 text-[11px] text-stone-600">${Object.keys(r.h2h).length ? Object.keys(r.h2h).map(o => `vs ${escapeHtml(flNick(o))}: <strong>${r.h2h[o].w}-${r.h2h[o].l}${r.h2h[o].t ? '-' + r.h2h[o].t : ''}</strong>`).join(' · ') : 'No head-to-head rounds yet.'}</td></tr>` : ''}`).join('')}
           </tbody></table>` : '<p class="text-xs text-stone-500">No full rounds saved this season yet.</p>'}
-        </section>`;
+        </section>${flShortSeasonHtml(year)}`;
       }
       function flBindSeason(container) {
         container.querySelector('#fl-season-year')?.addEventListener('change', e => { window._flYear = e.target.value; renderAll(); });
@@ -13525,7 +13564,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.28.10';
+      var VERSION = '2026.12.28.11';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
