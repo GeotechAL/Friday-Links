@@ -3355,6 +3355,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.28.9', d: '2026-12-28', t: 'Big banner for good shots', n: ['Birdies and better now show in a large banner at the top of every phone, even in Pocket Mode.', 'The clap for a par plays only on your own phone.'] },
         { v: '2026.12.28.8', d: '2026-12-28', t: 'Claps for par too', n: ['Make a par and you get a short round of applause. Birdies and better still get the bigger crowd.', 'Applause now starts about 8 seconds after a score is saved, so all the phones clap at close to the same time.'] },
         { v: '2026.12.28.7', d: '2026-12-28', t: 'Real applause', n: ['Birdies, eagles and holes-in-one now get a recording of a real crowd clapping.'] },
         { v: '2026.12.28.6', d: '2026-12-28', t: 'The crowd goes wild', n: ['Make a birdie and you will hear applause. Eagles get a bigger crowd, and a hole-in-one gets a roar.', 'It plays on every phone with the app open and the sound on. Put your phone on silent if others are hitting.', 'To turn it off, go to Games, open More at the bottom, and tap Applause.'] },
@@ -10373,7 +10374,7 @@
           storageSet(FL_ALERT_KEY, turnOn ? 'on' : 'off');
           if (turnOn && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (_) {} }
           renderAll();
-          showToast(turnOn ? 'You will see pars, birdies and lead changes while the app is open.' : 'Live alerts are off.');
+          showToast(turnOn ? 'You will see birdies and lead changes while the app is open.' : 'Live alerts are off.');
         });
         on('[data-flg-scores]', b => openGameScoresModal(b.dataset.flgScores));
         on('[data-flg-card-setup]', b => openCourseSetupModal(b.dataset.flgCardSetup));
@@ -11223,15 +11224,34 @@
       // Phones hear about a score at different moments, so each one waits until the same time: 8 seconds
       // after the score was saved. Phones set their own clocks closely enough for that to line up.
       const FL_CHEER_WAIT = 8000;
+      // A big banner across the top, over everything, Pocket Mode included. It never blocks a tap.
+      const flCheerLine = [];
+      function flCheerBanner(pid, msg, level) {
+        if (document.hidden) { flNotify(msg); return; }
+        flCheerLine.push([pid, msg, level]);
+        if (!document.getElementById('fl-cheer')) flCheerNext();
+      }
+      function flCheerNext() {
+        const next = flCheerLine.shift();
+        if (!next) return;
+        const [pid, msg, level] = next, p = getPlayer(pid), el = document.createElement('div');
+        el.id = 'fl-cheer';
+        el.setAttribute('role', 'status');
+        el.style.cssText = 'position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:600;max-width:520px;margin:0 auto;pointer-events:none;display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:18px;background:#0f3b2a;color:#fff;border:3px solid #dba93a;box-shadow:0 10px 30px rgba(0,0,0,.45);transition:transform .35s ease-out,opacity .35s;transform:translateY(-140%);opacity:0';
+        el.innerHTML = `<span style="width:52px;height:52px;border-radius:50%;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;background:${p.color}">${flFace(p)}</span><span style="min-width:0"><span style="display:block;font-size:15px;font-weight:700;color:#f6dc9c">${['Birdie!', 'Eagle!', 'Unbelievable!', 'Nice par!'][level]}</span><span style="display:block;font-size:21px;line-height:1.2;font-weight:800">${escapeHtml(msg.replace(/^👏 /, ''))}</span></span>`;
+        document.body.appendChild(el);
+        requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transform = 'none'; el.style.opacity = '1'; }));
+        setTimeout(() => { el.style.transform = 'translateY(-140%)'; el.style.opacity = '0'; setTimeout(() => { el.remove(); flCheerNext(); }, 380); }, level === FL_PAR_CLAP ? 3000 : 6000);
+      }
       function flCheerLater(pid, hole, score, level, savedAt, msg) {
         const age = savedAt ? Date.now() - savedAt : FL_CHEER_WAIT;
         // A phone with a wrong clock, or one that heard late, does not wait
-        const wait = age >= 0 && age < FL_CHEER_WAIT ? FL_CHEER_WAIT - age : 0;
+        const wait = level === FL_PAR_CLAP ? 300 : age >= 0 && age < FL_CHEER_WAIT ? FL_CHEER_WAIT - age : 0; // nobody to line up with for a par
         setTimeout(() => {
           // Skip it if the score was corrected in the meantime
           const now = flScoresFor(pid).holes.find(h => Number(h.hole) === hole);
           if (!now || Number(now.score) !== score || !flAlertsOn()) return;
-          flNotify(msg);
+          flCheerBanner(pid, msg, level);
           if (age < 60000) flApplaud(level); // old news gets the message without the noise
         }, wait);
       }
@@ -11250,9 +11270,9 @@
             const n = Number(h.hole), d = Number(h.score) - flPar(c, n), ace = Number(h.score) === 1;
             if (seen.h[n]) return;
             seen.h[n] = 1;
-            if (old || (d > 0 && !ace)) return;
+            if (old || (d > 0 && !ace) || (d === 0 && !me)) return; // a par is between you and your phone
             const level = ace || d <= -3 ? 2 : d === -2 ? 1 : d === -1 ? 0 : FL_PAR_CLAP;
-            flCheerLater(p.id, n, Number(h.score), level, flHoleTime(h), `👏 ${me ? 'You' : flNick(p.id)} ${ace ? 'made a hole-in-one on' : d === 0 ? 'made par on' : d === -1 ? 'birdied' : d === -2 ? 'eagled' : 'made an albatross on'} ${n}!`);
+            flCheerLater(p.id, n, Number(h.score), level, flHoleTime(h), `👏 ${me ? 'You' : flNick(p.id)} ${ace ? 'made a hole-in-one on' : d === 0 ? 'made par on' : d === -1 ? 'birdied' : d === -2 ? 'eagled' : 'made an albatross on'} hole ${n}!`);
           });
         });
         flAlertsReady = true;
@@ -11475,7 +11495,7 @@
         else if (fix.far && !old) { msg = 'Too far from the course'; col = '#fbbf24'; }
         else if (old) { msg = 'Looking for GPS…'; col = '#fbbf24'; }
         else if (flPocket.noGreen) { msg = 'This green is not set yet'; col = '#fbbf24'; }
-        else if (!awake && now - flPocket.opened > 3000) { msg = 'Your screen may lock. Turn off Low Power Mode, or set Auto-Lock to Never.'; col = '#fbbf24'; }
+        else if (!awake && now - flPocket.opened > 3000) { msg = flPhoneKind() === 'android' ? 'Your screen may turn off. Turn off Battery Saver, or set Screen Timeout to a longer time.' : 'Your screen may lock. Turn off Low Power Mode, or set Auto-Lock to Never.'; col = '#fbbf24'; }
         else msg = `Live GPS, within ${Math.round(fix.acc * 1.094)} yds`;
         if (note.textContent !== msg) note.textContent = msg;
         note.style.color = col;
@@ -13504,7 +13524,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.28.8';
+      var VERSION = '2026.12.28.9';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
