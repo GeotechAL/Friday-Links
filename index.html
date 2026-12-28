@@ -3340,49 +3340,17 @@
         };
       }
 
+      // Tabs only when there is something behind them, plus the booking button for people who can book
       function renderTeeTimeFilterBarHtml(split, activeFilter, canBook) {
-        const tabBtn = (key, label, count) => {
-          const isAct = activeFilter === key;
-          return `<button type="button" data-tt-filter="${key}" class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
-            isAct ? 'bg-fairway-800 text-cream-50 shadow-sm' : 'text-stone-600 hover:text-fairway-900 hover:bg-cream-100'
-          }">${label} <span class="ml-1 opacity-80 tabular-nums">(${count})</span></button>`;
-        };
-        return `
-          <section class="card-club rounded-2xl p-4 space-y-3">
-            <div class="grid grid-cols-3 gap-2.5">
-              <div class="rounded-xl bg-fairway-50 border border-fairway-200 px-3 py-2.5 text-center">
-                <div class="text-[10px] font-bold uppercase tracking-wider text-fairway-700">Total Tee Times Booked</div>
-                <div class="text-xl sm:text-2xl font-serif font-bold text-fairway-900 tabular-nums mt-0.5">${split.totalCount}</div>
-              </div>
-              <div class="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 text-center">
-                <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Upcoming</div>
-                <div class="text-xl sm:text-2xl font-serif font-bold text-emerald-900 tabular-nums mt-0.5">${split.upcomingCount}</div>
-              </div>
-              <div class="rounded-xl bg-cream-100 border border-cream-300 px-3 py-2.5 text-center">
-                <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500">Past</div>
-                <div class="text-xl sm:text-2xl font-serif font-bold text-stone-800 tabular-nums mt-0.5">${split.pastCount}</div>
-              </div>
-            </div>
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
-              <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-cream-100 border border-cream-200 self-start">
-                ${tabBtn('upcoming', 'Upcoming', split.upcomingCount)}
-                ${tabBtn('past', 'Past', split.pastCount)}
-                ${tabBtn('all', 'All', split.totalCount)}
-              </div>
-              ${canBook ? `
-                <button id="add-tee-time-btn" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold shadow-sm transition shrink-0">
-                  <i data-lucide="calendar-plus" class="w-4 h-4"></i>
-                  <span>+ Book Tee Time</span>
-                </button>
-              ` : `<span class="text-[11px] font-semibold text-stone-500 bg-cream-200/70 px-3 py-1.5 rounded-full shrink-0">${escapeHtml(getRoleMeta(getCurrentPlayer()).label)} View</span>`}
-            </div>
-          </section>
-        `;
+        const tabs = split.pastCount ? `<div role="tablist" aria-label="Tee times" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-cream-100 border border-cream-200 flex-1">${[['upcoming', 'Upcoming', split.upcomingCount], ['past', 'Past', split.pastCount]].map(([k, l, n]) => `<button type="button" role="tab" data-tt-filter="${k}" aria-selected="${activeFilter === k}" class="touch-target px-3 rounded-lg text-[13px] font-bold whitespace-nowrap ${activeFilter === k ? 'bg-fairway-800 text-cream-50 shadow-sm' : 'text-stone-600'}">${l} <span class="opacity-80 tabular-nums">(${n})</span></button>`).join('')}</div>` : '';
+        const book = canBook ? `<button id="add-tee-time-btn" class="touch-target inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-[13px] font-bold shadow-sm transition ${tabs ? 'shrink-0' : 'w-full'}"><i data-lucide="calendar-plus" class="w-4 h-4"></i><span>Book tee time</span></button>` : '';
+        return tabs || book ? `<div class="flex flex-col sm:flex-row gap-2.5">${tabs}${book}</div>` : '';
       }
 
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.28.5', d: '2026-12-28', t: 'Cleaner Times screen', n: ['The Times screen no longer repeats the same numbers. Who is in, maybe or out shows once, on the tee time itself.', 'The rule book finds the right answer first more often.'] },
         { v: '2026.12.28.4', d: '2026-12-28', t: 'New rule book', n: ['Ball in the water? On a cart path? Open the Rule book on the Caddy screen, or in Games under How to play.', 'Type what happened, or tap one of the big buttons. You get the answer in plain words, and what it costs.'] },
         { v: '2026.12.28.3', d: '2026-12-28', t: 'New game: Skins', n: ['Low score by itself wins the hole. If it is tied, the skin rolls over and the next hole is worth more.', 'Play for points or for dollars per hole. The app keeps track of the roll over.', 'Add it when you start a round, or from Games. The rules are under How to play.', 'The golf words list under How to play is much bigger now, from ace to whiff.'] },
         { v: '2026.12.28.3', d: '2026-12-28', t: 'Ending a round', n: ['If you end a round early, the app now asks what to do with today’s games, so they are not left in play by mistake.'] },
@@ -3649,7 +3617,7 @@
         const spotsLeft = spotInfo.open;
 
         const split = splitOutingsByTime(state.outings);
-        const ttFilter = ['upcoming', 'past', 'all'].includes(state.teeTimeFilter) ? state.teeTimeFilter : 'upcoming';
+        const ttFilter = state.teeTimeFilter = state.teeTimeFilter === 'past' && splitOutingsByTime().pastCount ? 'past' : 'upcoming';
         const filteredOutings = ttFilter === 'upcoming' ? split.upcoming : (ttFilter === 'past' ? split.past : split.all);
         const canBookTT = hasPerm(me, 'manageTeeTimes');
 
@@ -3675,11 +3643,11 @@
             ${renderTeeTimeFilterBarHtml(split, ttFilter, canBookTT)}
 
             <!-- Top Outing / Tee-Time Switcher Strip -->
-            <section aria-label="Switch upcoming tee time">
+            ${filteredOutings.length === 1 && filteredOutings[0].id === outing.id ? '' : `<section aria-label="Switch tee time">
               ${filteredOutings.length === 0 ? `
                 <div class="rounded-2xl border border-dashed border-cream-300 bg-cream-50/70 p-5 text-center space-y-2.5">
                   <div class="text-sm font-semibold text-fairway-900">No ${ttFilter === 'all' ? '' : ttFilter + ' '}tee times found.</div>
-                  <p class="text-xs text-stone-500">${ttFilter === 'upcoming' ? 'Book the next tee time or switch to Past / All to view prior outings.' : 'Switch to Upcoming / All to view scheduled outings.'}</p>
+                  <p class="text-xs text-stone-500">${ttFilter === 'upcoming' ? 'Nothing is booked yet.' : 'Tap Upcoming to see what is booked.'}</p>
                   ${canBookTT ? `<button type="button" id="empty-filter-book-btn" class="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold transition">+ Book Tee Time</button>` : ''}
                 </div>
               ` : `
@@ -3711,7 +3679,7 @@
                   }).join('')}
                 </div>
               `}
-            </section>
+            </section>`}
 
             <!-- Hero Announcement Card with Crisp Country-Club SVG Backdrop -->
             <section class="relative rounded-2xl overflow-hidden shadow-md border border-fairway-800/30 bg-fairway-800 text-cream-50">
@@ -3794,32 +3762,6 @@
               </div>
             </section>
 
-            <!-- Live Headcount KPI Strip -->
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div class="card-club rounded-xl p-4">
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Spots Filled</div>
-                <div class="mt-1 flex items-baseline gap-2">
-                  <span class="text-2xl font-bold ${spotInfo.isFull ? 'text-red-700' : 'text-fairway-700'} tabular-nums">${spotInfo.filled} / ${spotInfo.maxSpots}</span>
-                  <span class="text-xs ${spotInfo.isFull ? 'text-red-600 font-semibold' : 'text-stone-400'}">${spotInfo.isFull ? 'Full — 0 left' : `${spotsLeft} open`}${spotInfo.guests > 0 ? ` · ${spotInfo.guests} guest` : ''}</span>
-                </div>
-              </div>
-              <div class="card-club rounded-xl p-4">
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Maybe</div>
-                <div class="mt-1 text-2xl font-bold text-amber-600 tabular-nums">${counts.maybe}</div>
-              </div>
-              <div class="card-club rounded-xl p-4">
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Out</div>
-                <div class="mt-1 text-2xl font-bold text-stone-500 tabular-nums">${counts.out}</div>
-              </div>
-              <div class="card-club rounded-xl p-4">
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Pending</div>
-                <div class="mt-1 flex items-baseline gap-2">
-                  <span class="text-2xl font-bold ${counts.pending > 0 ? 'text-fairway-800' : 'text-stone-400'} tabular-nums">${counts.pending}</span>
-                  ${counts.waitlist > 0 ? `<span class="text-xs font-semibold text-amber-600 tabular-nums">${counts.waitlist} waitlist</span>` : '<span class="text-xs text-stone-400">no RSVP</span>'}
-                </div>
-              </div>
-            </div>
-
             <!-- Roster + Group Feed -->
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <!-- Roster Card -->
@@ -3827,7 +3769,7 @@
                 <div class="px-5 py-4 border-b border-cream-200 flex items-center justify-between gap-2">
                   <div class="min-w-0">
                     <h3 class="font-serif text-lg font-bold text-fairway-800 leading-tight">${escapeHtml(rosterTitle)}</h3>
-                    <p class="text-[11px] sm:text-xs font-semibold text-stone-600 tabular-nums mt-0.5">In (${counts.in}) · Maybe (${counts.maybe}) · Out (${counts.out}) · Pending (${counts.pending})${counts.waitlist > 0 ? ` · WL (${counts.waitlist})` : ''}</p>
+                    ${counts.waitlist > 0 ? `<p class="text-xs font-semibold text-amber-700 tabular-nums mt-0.5">${counts.waitlist} on the waitlist</p>` : ''}
                     <p class="text-[11px] text-stone-500 mt-0.5">Tap a status pill to update${hasPerm(me, 'manageRsvps') ? ' any player' : ' your spot'}</p>
                   </div>
                   <button id="add-player-inline-btn" class="text-xs font-semibold text-fairway-700 hover:text-fairway-900 inline-flex items-center gap-1 shrink-0 min-h-[40px] px-2">
@@ -10084,7 +10026,7 @@
           let score = 0, got = 0;
           words.forEach(w => { const all = [w].concat(FL_RB_SAME[w] || []); const s = Math.max(...all.map(v => Math.max(hit(v, e.title) * 5, hit(v, e.keys) * 3, hit(v, e.body)))); if (s) got++; score += s; });
           if (phrase.length > 2 && e.title.includes(phrase)) score += 12;
-          else if (words.length > 1 && (e.keys.includes(phrase) || e.keys.includes(words.join(' ')))) score += 25;
+          else if (raw.length > 1 && e.keys.includes(phrase)) score += 25;
           return { e, got, score: score * (e.kind === 'rule' ? 1.2 : 1) };
         }).filter(r => r.got === words.length || (words.length > 2 && r.got >= words.length - 1)).sort((a, b) => b.got - a.got || b.score - a.score).slice(0, 14).map(r => r.e);
       }
@@ -13479,7 +13421,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.28.4';
+      var VERSION = '2026.12.28.5';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
