@@ -2,6 +2,7 @@
 const CACHE = 'friday-links-v1';
 const TILES = 'friday-links-tiles-v1';
 const PAGES = ['index.html', 'watch.html'];
+const SOUNDS = ['sounds/birdie.mp3', 'sounds/eagle.mp3', 'sounds/ace.mp3'];
 const LIBS = [
   'https://cdn.tailwindcss.com/3.4.17',
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js',
@@ -17,7 +18,7 @@ const isTile = u => /(^|\.)arcgisonline\.com$/.test(u.hostname) || (u.hostname =
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
-    await Promise.all(PAGES.concat('manifest.json', 'icon.png').map(async p => {
+    await Promise.all(PAGES.concat('manifest.json', 'icon.png', SOUNDS).map(async p => {
       try { const r = await fetch(p, { cache: 'no-cache' }); if (r.ok) await c.put(p, r); } catch (_) {}
     }));
     await Promise.all(LIBS.map(async u => { try { await c.put(u, await fetch(new Request(u, { mode: 'no-cors' }))); } catch (_) {} }));
@@ -66,7 +67,7 @@ self.addEventListener('fetch', e => {
     if (!u.pathname.startsWith(base)) return;
     const f = u.pathname.slice(base.length) || 'index.html';
     if (PAGES.includes(f)) e.respondWith(page(req, f));
-    else if (f === 'manifest.json' || f === 'icon.png') e.respondWith(page(req, f));
+    else if (f === 'manifest.json' || f === 'icon.png' || SOUNDS.includes(f)) e.respondWith(page(req, f));
     return;
   }
   if (isLib(u)) e.respondWith(cacheFirst(e, req, CACHE));
