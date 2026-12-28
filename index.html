@@ -1830,6 +1830,7 @@
         } catch (err) {
           // Safe fallback in restricted sandboxes
         }
+        if (state && state.activeRound && state.activeRound.started) { clearTimeout(window._flCheer); window._flCheer = setTimeout(() => { try { flCheckAlerts(); } catch (_) {} }, 120); }
         if (!(opts && opts.skipCloud) && typeof scheduleCloudPush === 'function') {
           scheduleCloudPush();
         }
@@ -3350,6 +3351,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.28.6', d: '2026-12-28', t: 'The crowd goes wild', n: ['Make a birdie and you will hear applause. Eagles get a bigger crowd, and a hole-in-one gets a roar.', 'It plays on every phone with the app open and the sound on. Put your phone on silent if others are hitting.', 'To turn it off, go to Games, open More at the bottom, and tap Applause.'] },
         { v: '2026.12.28.5', d: '2026-12-28', t: 'Cleaner Times screen', n: ['The Times screen no longer repeats the same numbers. Who is in, maybe or out shows once, on the tee time itself.', 'The rule book finds the right answer first more often.'] },
         { v: '2026.12.28.4', d: '2026-12-28', t: 'New rule book', n: ['Ball in the water? On a cart path? Open the Rule book on the Caddy screen, or in Games under How to play.', 'Type what happened, or tap one of the big buttons. You get the answer in plain words, and what it costs.'] },
         { v: '2026.12.28.3', d: '2026-12-28', t: 'New game: Skins', n: ['Low score by itself wins the hole. If it is tied, the skin rolls over and the next hole is worth more.', 'Play for points or for dollars per hole. The app keeps track of the roll over.', 'Add it when you start a round, or from Games. The rules are under How to play.', 'The golf words list under How to play is much bigger now, from ace to whiff.'] },
@@ -10310,6 +10312,7 @@
         return `<div class="grid grid-cols-2 gap-2">
           <button type="button" id="flg-recap" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Round recap</button>
           <button type="button" id="flg-alerts" aria-pressed="${flAlertsOn()}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Alerts: ${flAlertsOn() ? 'On' : 'Off'}</button>
+          <button type="button" id="flg-crowd" aria-pressed="${flCrowdOn()}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">👏 Applause: ${flCrowdOn() ? 'On' : 'Off'}</button>
         </div>`;
       }
       function flMoreHtml(canManage) {
@@ -10352,6 +10355,13 @@
         on('[data-fl-add]', b => flAddGame(b.dataset.flAdd));
         container.querySelectorAll('[data-fl-rule]').forEach(d => d.addEventListener('toggle', () => { (window._flRulesOpen = window._flRulesOpen || {})[d.dataset.flRule] = d.open; }));
         on('[data-fl-pool]', b => { const [k, id] = b.dataset.flPool.split('|'); flTogglePool(k, id); });
+        on('#flg-crowd', () => {
+          const turnOn = !flCrowdOn();
+          storageSet(FL_CROWD_KEY, turnOn ? 'on' : 'off');
+          if (turnOn) { if (!flAlertsOn()) storageSet(FL_ALERT_KEY, 'on'); flAudioReady(); flApplaud(0); } else { try { if (flCrowdNow) flCrowdNow.stop(); } catch (_) {} }
+          renderAll();
+          showToast(turnOn ? 'Applause is on. Here is how it sounds.' : 'Applause is off on this phone.');
+        });
         on('#flg-alerts', () => {
           const turnOn = !flAlertsOn();
           storageSet(FL_ALERT_KEY, turnOn ? 'on' : 'off');
@@ -11146,6 +11156,80 @@
       // ================= LIVE ALERTS =================
       const FL_ALERT_KEY = 'friday_links_alerts_v1';
       const flSeen = {};
+      let flAlertsReady = false;
+
+      // ================= CROWD APPLAUSE =================
+      // Made on the phone from hundreds of single claps, so there is nothing to download and it works without signal.
+      const FL_CROWD_KEY = 'friday_links_crowd_v1', FL_CROWD_RATE = 32000;
+      let flAudio = null;
+      const flCrowdMade = {};
+      function flCrowdOn() { return storageGet(FL_CROWD_KEY) !== 'off'; }
+      function flCrowdWave(level) {
+        const R = FL_CROWD_RATE, secs = [3.6, 5, 7.5][level], people = [45, 90, 140][level], n = Math.floor(R * secs);
+        const out = [new Float32Array(n), new Float32Array(n)], rnd = (a, b) => a + Math.random() * (b - a);
+        for (let p = 0; p < people; p++) {
+          // Every person claps at their own speed, pitch, distance and place in the crowd
+          const gap = 1 / rnd(3.4, 5.4), pitch = rnd(850, 2900), near = Math.pow(Math.random(), 2.2) * 0.85 + 0.15, pan = rnd(0.12, 0.88);
+          const stop = secs * rnd(0.5, 0.97), ring = Math.exp(-1 / (R * rnd(0.0035, 0.0085)));
+          const f = 2 * Math.cos(2 * Math.PI * pitch / R), r = Math.exp(-Math.PI * pitch * rnd(0.5, 0.9) / R);
+          for (let at = rnd(0, 0.55) + rnd(0, gap); at < stop; at += gap * rnd(0.86, 1.14)) {
+            let i = Math.floor(at * R), env = near * rnd(0.6, 1), y1 = 0, y2 = 0;
+            const end = Math.min(n, i + Math.floor(R * 0.045)), hit = i + 40;
+            for (; i < end; i++) {
+              const x = (Math.random() * 2 - 1) * env, y = x + f * r * y1 - r * r * y2;
+              y2 = y1; y1 = y; if (i > hit) env *= ring;
+              const s = (y - y2 * 0.75) * 0.4 + x * 0.3; // hollow of the palms plus the sharp slap
+              out[0][i] += s * (1 - pan); out[1][i] += s * pan;
+            }
+          }
+        }
+        // Voices: a soft roar that swells under the clapping
+        if (level) out.forEach((ch, c) => {
+          let lo = 0, a = 0, b = 0;
+          for (let i = 0; i < n; i++) {
+            const s = i / R, x = Math.random() * 2 - 1; lo += 0.16 * (x - lo); a += 0.045 * (lo - a); b = lo - a;
+            const wob = 1 + 0.22 * Math.sin(2 * Math.PI * (0.9 + c * 0.13) * s) + 0.13 * Math.sin(2 * Math.PI * 2.7 * s + c);
+            ch[i] += b * wob * (level === 2 ? 5.5 : 2.8) * Math.min(1, s / 0.5) * Math.pow(Math.max(0, 1 - s / (secs * 0.82)), 1.3);
+          }
+        });
+        // A little echo off the clubhouse, then even out the loudness and fade both ends
+        out.forEach((ch, c) => [[0.031, 0.2], [0.047, 0.15], [0.079, 0.11], [0.113, 0.07]].forEach(([d, g]) => { const k = Math.floor((d + c * 0.004) * R); for (let i = n - 1; i >= k; i--) ch[i] += ch[i - k] * g; }));
+        let sum = 0; out.forEach(ch => { for (let i = 0; i < n; i += 7) sum += ch[i] * ch[i]; });
+        const gain = [0.13, 0.17, 0.2][level] / Math.sqrt(sum / (2 * n / 7));
+        out.forEach(ch => { for (let i = 0; i < n; i++) { const s = i / R; ch[i] = Math.tanh(ch[i] * gain * Math.min(1, s / 0.12) * Math.min(1, (secs - s) / (secs * 0.4))) * 0.95; } });
+        return out;
+      }
+      // Phones allow sound only after a tap, so any tap in the app gets it ready
+      function flAudioReady() {
+        if (!flCrowdOn() || !flAlertsOn()) return;
+        try {
+          const A = window.AudioContext || window.webkitAudioContext;
+          if (!A) return;
+          // Plays along with music, and stays quiet when the phone is on silent
+          if (navigator.audioSession) navigator.audioSession.type = 'ambient';
+          if (!flAudio || flAudio.state === 'closed') flAudio = new A();
+          if (flAudio.state !== 'running') flAudio.resume().catch(() => {});
+          if (!flCrowdMade[0]) setTimeout(() => flCrowdBuffer(0), 400);
+        } catch (_) {}
+      }
+      ['pointerup', 'touchend', 'click'].forEach(n => window.addEventListener(n, () => { if (!flAudio || flAudio.state !== 'running') flAudioReady(); }, { capture: true, passive: true }));
+      function flCrowdBuffer(level) {
+        if (!flAudio) return null;
+        if (!flCrowdMade[level]) { const ch = flCrowdWave(level), b = flAudio.createBuffer(2, ch[0].length, FL_CROWD_RATE); ch.forEach((x, i) => b.getChannelData(i).set(x)); flCrowdMade[level] = b; }
+        return flCrowdMade[level];
+      }
+      let flCrowdNow = null;
+      function flApplaud(level) {
+        if (!flCrowdOn() || document.hidden || !flAudio) return;
+        const play = () => {
+          if (flAudio.state !== 'running') return;
+          try { if (flCrowdNow) flCrowdNow.stop(); } catch (_) {}
+          const s = flCrowdNow = flAudio.createBufferSource();
+          s.buffer = flCrowdBuffer(level); s.connect(flAudio.destination); s.start();
+          window._flApplauded = (window._flApplauded || []).concat(level);
+        };
+        if (flAudio.state === 'running') play(); else flAudio.resume().then(play).catch(() => {});
+      }
       let flLeader = null;
       function flAlertsOn() { return storageGet(FL_ALERT_KEY) !== 'off'; }
       function flNotify(msg) {
@@ -11158,21 +11242,27 @@
         } catch (_) {}
       }
       function flCheckAlerts() {
+        if (!flAlertsReady && !supaInitialPullDone && performance.now() < 12000) return; // wait for the group's scores first
         const news = [];
+        let crowd = -1;
         state.players.forEach(p => {
-          const s = flScoresFor(p.id);
-          if (!s.live) return;
+          const s = flScoresFor(p.id), me = p.id === state.currentPlayerId;
+          if (!s.live) { flSeen[p.id] = { course: null, h: {} }; return; }
           const c = getCourse(s.courseId);
           const first = !flSeen[p.id] || flSeen[p.id].course !== s.courseId;
           const seen = first ? (flSeen[p.id] = { course: s.courseId, h: {} }) : flSeen[p.id];
+          // Scores already there when the app opens are old news. A round that starts later is not.
+          const old = first && (!flAlertsReady || s.holes.length > 2);
           s.holes.forEach(h => {
-            const n = Number(h.hole), d = Number(h.score) - flPar(c, n);
+            const n = Number(h.hole), d = Number(h.score) - flPar(c, n), ace = Number(h.score) === 1;
             if (seen.h[n]) return;
             seen.h[n] = 1;
-            if (first || p.id === state.currentPlayerId || d >= 0) return;
-            news.push(`${flNick(p.id)} ${Number(h.score) === 1 ? 'made a hole-in-one on' : d === -1 ? 'birdied' : d === -2 ? 'eagled' : 'made an albatross on'} ${n}!`);
+            if (old || (d >= 0 && !ace)) return;
+            crowd = Math.max(crowd, ace || d <= -3 ? 2 : d === -2 ? 1 : 0);
+            news.push(`👏 ${me ? 'You' : flNick(p.id)} ${ace ? 'made a hole-in-one on' : d === -1 ? 'birdied' : d === -2 ? 'eagled' : 'made an albatross on'} ${n}!`);
           });
         });
+        flAlertsReady = true;
         const live = computeLiveStandings('net').filter(r => r.thru >= 3 && flScoresFor(r.player.id).live);
         if (live.length >= 2) {
           const top = Math.min(...live.map(r => r.netVsPar)), lead = live.filter(r => r.netVsPar === top);
@@ -11183,6 +11273,7 @@
           }
         }
         if (news.length) flNotify(news.slice(0, 2).join(' '));
+        if (crowd >= 0 && flAlertsOn()) flApplaud(crowd);
       }
 
       // ================= GROUP KEY (KEEPS STRANGERS OUT) =================
@@ -13421,7 +13512,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.28.5';
+      var VERSION = '2026.12.28.6';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
