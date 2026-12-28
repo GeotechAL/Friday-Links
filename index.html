@@ -3330,6 +3330,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.27.15', d: '2026-12-27', t: 'Stableford on the leaderboard', n: ['The leaderboard has a new Points button for Stableford. It opens there by itself when Stableford is being played that day.', 'The Net, Gross and Birdies buttons now work on the Times screen too.'] },
         { v: '2026.12.27.14', d: '2026-12-27', t: 'See who gets strokes', n: ['The rules now explain how strokes even out a game between different handicaps.', 'Each game shows how many strokes every player gets. Tap Who gets strokes, and where, to see the holes.'] },
         { v: '2026.12.27.13', d: '2026-12-27', t: 'Please open the app once', n: ['We are making Friday Links more private for our group.', 'Open the app once in the next week, the way you usually do. If you use a watch, open Friday Links on it once too.', 'That is all. There is nothing to type or set up.'] },
         { v: '2026.12.27.12', d: '2026-12-27', t: 'Pocket Mode', n: ['During a round, the Caddy screen turns into big, simple distances on a black screen after 20 seconds without a touch.', 'It ignores touches in your pocket and keeps sending distances to your watch.', 'Press and hold the button at the bottom to go back. Do not lock the phone, or the distances stop.', 'You can also tap Pocket Mode to open it, or tap Auto to turn the automatic part off.'] },
@@ -3939,6 +3940,7 @@
         const editBtn = container.querySelector('#edit-outing-btn');
         if (editBtn) editBtn.addEventListener('click', () => openOutingFormModal(outing));
 
+        flBindLiveBoard(container, () => { const y = window.scrollY; renderOutingTab(container); window.scrollTo(0, y); });
         container.querySelector('#jump-pairings-btn').addEventListener('click', () => {
           state.activeTab = 'pairings';
           saveState();
@@ -5358,7 +5360,16 @@
         return { text: `+${diff}`, cls: 'text-stone-600 font-semibold' };
       }
 
+      function flTodayStableford() { return flGames().filter(g => g.type === 'stableford' && g.date === flToday()); }
+      // Opens on Points by itself when Stableford is being played today, until someone taps another button
+      function flLiveMode() {
+        if (state.liveLbDay === flToday() && ['net', 'gross', 'points', 'skins'].includes(state.liveLbMode)) return state.liveLbMode;
+        return flTodayStableford().length ? 'points' : 'net';
+      }
       function computeLiveStandings(mode) {
+        // With one Stableford game today, show that game's own points so both screens always agree
+        const sf = mode === 'points' ? flTodayStableford() : [];
+        const sfRows = sf.length === 1 ? Object.fromEntries(flGameResult(sf[0]).rows.map(r => [r.key, r])) : null;
         const rows = state.players.map(p => {
           const src = flScoresFor(p.id);
           const course = src.courseId ? getCourse(src.courseId) : null;
@@ -5371,11 +5382,15 @@
           const eagles = holes.filter(h => Number(h.score) <= (Number(h.par) || 4) - 2).length;
           const courseHcp = course ? getCourseHandicap(getPlayerIndex(p.id), course, src.tee) : 0;
           const strokesThru = course ? holes.reduce((s, h) => s + flStrokesOnHole(course, courseHcp, Number(h.hole)), 0) : 0;
+          const ptsThru = sfRows ? (sfRows[p.id] ? sfRows[p.id].thru : 0) : course ? thru : 0;
+          const pts = !ptsThru ? null : sfRows ? sfRows[p.id].value : holes.reduce((s, h) => s + flStablefordPoints(Number(h.score) - flStrokesOnHole(course, courseHcp, Number(h.hole)), Number(h.par) || 4), 0);
           const grossVsPar = thru ? grossSum - parSum : null;
           const netVsPar = thru ? (grossSum - strokesThru) - parSum : null;
           return {
             player: p,
             holes,
+            pts,
+            ptsThru,
             thru,
             thruLabel: thru === 18 ? 'F' : (thru > 0 ? String(thru) : '—'),
             grossSum,
@@ -5388,7 +5403,8 @@
           };
         });
 
-        rows.sort((a, b) => {
+        if (mode === 'points') rows.sort((a, b) => (b.ptsThru > 0) - (a.ptsThru > 0) || (b.pts || 0) - (a.pts || 0) || a.player.name.localeCompare(b.player.name));
+        else rows.sort((a, b) => {
           if (a.thru === 0 && b.thru === 0) return a.player.name.localeCompare(b.player.name);
           if (a.thru === 0) return 1;
           if (b.thru === 0) return -1;
@@ -5400,7 +5416,7 @@
         // Compute POS with T for ties
         let lastVal = null;
         let lastRank = 0;
-        const valOf = r => r.thru === 0 ? null : (mode === 'gross' ? r.grossVsPar : (mode === 'skins' ? r.skinsPts : r.netVsPar));
+        const valOf = r => mode === 'points' ? r.pts : r.thru === 0 ? null : (mode === 'gross' ? r.grossVsPar : (mode === 'skins' ? r.skinsPts : r.netVsPar));
         const counts = {};
         rows.forEach(r => {
           const v = valOf(r);
@@ -5442,8 +5458,30 @@
         return `<div class="space-y-2 pt-2">${renderNine(1, 9, 'OUT')}${renderNine(10, 18, 'IN')}</div>`;
       }
 
+      function flBindLiveBoard(container, redraw) {
+        container.querySelectorAll('[data-livelb-mode]').forEach(btn => btn.addEventListener('click', () => {
+          state.liveLbMode = btn.dataset.livelbMode;
+          state.liveLbDay = flToday();
+          saveState();
+          redraw();
+        }));
+        container.querySelectorAll('[data-livelb-row]').forEach(row => row.addEventListener('click', () => {
+          const pid = row.dataset.livelbRow;
+          if (!flCanSee(pid)) { showToast('Hole-by-hole scores are private.', 'gold'); return; }
+          state.liveLbExpandedId = state.liveLbExpandedId === pid ? null : pid;
+          redraw();
+        }));
+      }
+
       function renderLiveOnCourseSectionHtml() {
-        const mode = state.liveLbMode || 'net';
+        const mode = flLiveMode();
+        const sfToday = flTodayStableford().length;
+        const about = { net: 'Net: score to par after course handicap strokes. Lowest wins.', gross: 'Gross: score to par with no strokes. Lowest wins.',
+          points: sfToday === 1 ? 'Stableford points from today’s game. Highest wins.' : 'Stableford points using each player’s full course handicap. Highest wins.', skins: 'Birdies or better. An eagle ranks above a birdie.' }[mode];
+        // The column you picked comes first, so the tap always shows
+        const vp = k => r => { const f = formatVsPar(r[k]); return `<span class="${f.cls}">${f.text}</span>`; };
+        const colDef = { net: ['Net', vp('netVsPar')], gross: ['Gross', vp('grossVsPar')], points: ['Points', r => r.pts === null ? '<span class="text-stone-400">—</span>' : `<span class="text-fairway-900 font-extrabold">${r.pts}</span>`], skins: ['Birdies', r => r.thru ? `<span class="text-fairway-900 font-extrabold">${r.birdies}</span>` : '<span class="text-stone-400">—</span>'] };
+        const cols = { net: ['net', 'gross'], gross: ['gross', 'net'], points: ['points', 'net'], skins: ['skins', 'gross'] }[mode].map(k => colDef[k]);
         const expanded = state.liveLbExpandedId || null;
         const rows = computeLiveStandings(mode);
         return `
@@ -5454,16 +5492,13 @@
                   <h3 class="font-serif text-lg font-bold text-fairway-900">Live Leaderboard</h3>
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-100 text-emerald-800"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>Live</span>
                 </div>
-                <p class="text-[11px] text-stone-500">Today's rounds only. Clears at midnight. Net uses each player's course handicap. Hole-by-hole scores are private: tap your own row to see yours.</p>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <div class="inline-flex p-1 rounded-xl bg-cream-100 border border-cream-200">
-                  ${[['net', 'Net'], ['gross', 'Gross'], ['skins', 'Birdies']].map(([k, lbl]) => `
-                    <button type="button" data-livelb-mode="${k}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${mode === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600 hover:text-fairway-900'}">${lbl}</button>
-                  `).join('')}
-                </div>
+                <p class="text-xs text-stone-600">Today's rounds only. Clears at midnight. Tap your own row to see your holes.</p>
               </div>
             </div>
+            <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-cream-100 border border-cream-200" role="group" aria-label="Rank by">
+              ${[['net', 'Net'], ['gross', 'Gross'], ['points', 'Points'], ['skins', 'Birdies']].map(([k, lbl]) => `<button type="button" data-livelb-mode="${k}" aria-pressed="${mode === k}" class="touch-target px-1 rounded-lg text-[13px] font-bold transition ${mode === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600'}">${lbl}</button>`).join('')}
+            </div>
+            <p class="text-xs text-stone-600" id="livelb-about">${about}</p>
 
             <div class="overflow-x-auto scroll-clean rounded-xl border border-cream-200">
               <table class="w-full text-xs border-collapse">
@@ -5471,16 +5506,14 @@
                   <tr class="bg-cream-100 text-[10px] uppercase tracking-wider text-stone-500 border-b border-cream-200">
                     <th class="px-2.5 py-2 text-center font-bold">Pos</th>
                     <th class="px-2.5 py-2 text-left font-bold">Player</th>
-                    <th class="px-2 py-2 text-center font-bold">Net</th>
-                    <th class="px-2 py-2 text-center font-bold">Gross</th>
+                    ${cols.map(c => `<th class="px-2 py-2 text-center font-bold">${c[0]}</th>`).join('')}
                     <th class="px-2 py-2 text-center font-bold">Thru</th>
                     <th class="hidden sm:table-cell px-2.5 py-2 text-right font-bold">Putts / Birdies</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-cream-100 bg-white">
                   ${rows.map(r => {
-                    const g = formatVsPar(r.grossVsPar);
-                    const n = formatVsPar(r.netVsPar);
+                    const thruTxt = mode === 'points' && r.ptsThru !== r.thru ? (r.ptsThru === 18 ? 'F' : r.ptsThru || r.thruLabel) : r.thruLabel;
                     const isOpen = expanded === r.player.id && flCanSee(r.player.id);
                     return `
                       <tr data-livelb-row="${r.player.id}" class="cursor-pointer hover:bg-cream-50 transition ${isOpen ? 'bg-fairway-50/50' : ''}">
@@ -5496,9 +5529,8 @@
                             </div>
                           </div>
                         </td>
-                        <td class="px-2 py-2.5 text-center tabular-nums ${n.cls}">${n.text}</td>
-                        <td class="px-2 py-2.5 text-center tabular-nums ${g.cls}">${g.text}</td>
-                        <td class="px-2 py-2.5 text-center font-semibold text-stone-600 tabular-nums">${r.thruLabel}</td>
+                        ${cols.map((c, i) => `<td class="px-2 py-2.5 text-center tabular-nums ${i ? '' : 'text-sm'}">${c[1](r)}</td>`).join('')}
+                        <td class="px-2 py-2.5 text-center font-semibold text-stone-600 tabular-nums">${thruTxt}</td>
                         <td class="hidden sm:table-cell px-2.5 py-2.5 text-right tabular-nums text-[11px] text-stone-600">${r.thru ? `${r.puttsSum}p · <strong>${r.birdies}B</strong>` : '—'}</td>
                       </tr>
                       ${isOpen ? `<tr><td colspan="6" class="px-3 pb-3 bg-cream-50/50">${renderMiniScorecardHtml(r.holes)}</td></tr>` : ''}
@@ -5754,21 +5786,7 @@
         flBindSeason(container);
         flBindGamesTabs(container);
         container.querySelector('#fl-recap')?.addEventListener('click', openRecapModal);
-        container.querySelectorAll('[data-livelb-mode]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            state.liveLbMode = btn.dataset.livelbMode;
-            saveState();
-            renderLeaderboardTab(container);
-          });
-        });
-        container.querySelectorAll('[data-livelb-row]').forEach(row => {
-          row.addEventListener('click', () => {
-            const pid = row.dataset.livelbRow;
-            if (!flCanSee(pid)) { showToast('Hole-by-hole scores are private.', 'gold'); return; }
-            state.liveLbExpandedId = state.liveLbExpandedId === pid ? null : pid;
-            renderLeaderboardTab(container);
-          });
-        });
+        flBindLiveBoard(container, () => renderLeaderboardTab(container));
         container.querySelectorAll('[data-lb-open-player]').forEach(row => {
           row.addEventListener('click', () => {
             if (!flCanSee(row.dataset.lbOpenPlayer)) { showToast('Round details are private.', 'gold'); return; }
@@ -13198,7 +13216,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.14';
+      var VERSION = '2026.12.27.15';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
