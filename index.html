@@ -13,7 +13,7 @@
   <title>Friday Links — Carolinas Golf Group</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,500&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -60,6 +60,59 @@
       }
     };
   </script>
+  <style>
+    /* Tournament board: painted steel, hung number tiles. White tiles stay readable in full sun. */
+    .tb { --green:#0f3b2a; --rail:#0a2a1e; --tile:#fff; --ink:#16211c; --red:#c4122f; --brass:#dba93a; font-family:'Barlow Condensed','Arial Narrow',Inter,sans-serif; color:#fff; }
+    .tb-face { background:var(--green); border:5px solid var(--rail); border-radius:6px; padding:12px 8px 8px; position:relative; z-index:1; }
+    .tb h2 { font-size:34px; line-height:1; font-weight:800; }
+    .tb h3 { font-size:24px; line-height:1.1; font-weight:800; }
+    .tb-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding:0 4px; }
+    .tb-live { display:inline-flex; align-items:center; gap:6px; font-size:17px; font-weight:700; white-space:nowrap; padding-top:7px; }
+    .tb-live i { width:9px; height:9px; border-radius:50%; background:#ff5165; }
+    .tb-lede { font-size:20px; line-height:1.15; font-weight:600; color:#f6dc9c; padding:3px 4px 10px; }
+    .tb-modes { display:grid; grid-template-columns:repeat(4,1fr); gap:3px; margin-bottom:8px; }
+    .tb-modes button { min-height:44px; font-size:18px; font-weight:700; background:var(--rail); color:#dce8e1; border-radius:3px; }
+    .tb-modes button[aria-pressed=true] { background:var(--brass); color:var(--ink); }
+    .tb-cols, .tb-row { display:grid; grid-template-columns:36px minmax(0,1fr) 38px 46px 60px; gap:3px; width:100%; text-align:left; }
+    .tb-cols { font-size:15px; font-weight:600; color:#c9dbd1; padding-bottom:3px; text-align:center; }
+    .tb-row { margin-bottom:3px; font-family:inherit; }
+    .tb-row > span, .tb-t { background:var(--tile); color:var(--ink); min-height:46px; display:flex; align-items:center; justify-content:center; border-radius:2px; font-variant-numeric:tabular-nums; }
+    .tb-pos { font-size:22px; font-weight:700; flex-direction:column; line-height:1; }
+    .tb-row.lead .tb-pos { background:var(--brass); }
+    .tb-row > .tb-name { justify-content:flex-start; gap:7px; padding:0 6px; font-size:21px; font-weight:700; line-height:1; }
+    .tb-name b { font-weight:700; overflow:hidden; text-overflow:ellipsis; line-height:1.05; padding-bottom:2px; min-width:0; }
+    @media (max-width: 359px) { .tb-row .tb-face-pic { display:none; } .tb-cols, .tb-row { grid-template-columns:32px minmax(0,1fr) 34px 40px 50px; } .tb-row > .tb-name { font-size:18px; padding:0 4px; } .tb-row.me .tb-name { padding-left:8px; } .tb-row > .tb-main { font-size:26px; } }
+    .tb-row.me .tb-name { box-shadow:inset 5px 0 0 var(--brass); padding-left:11px; }
+    .tb-face-pic { width:30px; height:30px; border-radius:50%; overflow:hidden; flex:none; display:flex; align-items:center; justify-content:center; font:700 11px Inter,sans-serif; color:#fff; }
+    .tb-face-pic svg { width:100%; height:100%; }
+    .tb-row > .tb-sub { font-size:20px; font-weight:600; }
+    .tb-row > .tb-main { font-size:30px; font-weight:800; }
+    .tb .under { color:var(--red); }
+    .tb-move { font-size:13px; font-weight:700; margin-top:1px; } .tb-move.up { color:#0b6b43; } .tb-move.down { color:var(--red); }
+    .tb-wait { font-size:18px; line-height:1.3; font-weight:600; color:#dce8e1; padding:7px 4px 3px; }
+    .tb-card { background:#fff; color:var(--ink); padding:8px; margin-bottom:3px; border-radius:2px; font-family:Inter,sans-serif; }
+    .tb-game { display:block; width:100%; text-align:left; margin-bottom:8px; font-family:inherit; }
+    .tb-game-top { display:flex; justify-content:space-between; gap:8px; align-items:baseline; font-size:20px; font-weight:700; padding:4px 4px 5px; }
+    .tb-game-top small { font-size:17px; font-weight:600; color:#f6dc9c; white-space:nowrap; }
+    .tb-grow { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px; margin-bottom:3px; }
+    .tb-grow .tb-t { min-height:40px; font-size:20px; font-weight:700; padding:0 10px; }
+    .tb-grow .tb-t:first-child { justify-content:flex-start; } .tb-grow .tb-t:last-child { min-width:76px; } .tb-grow.lead .tb-t:last-child { background:var(--brass); }
+    .tb-vs { display:grid; grid-template-columns:1fr 1fr; gap:3px; }
+    .tb-vs .tb-t { flex-direction:column; padding:8px 6px; font-size:18px; font-weight:600; line-height:1.15; text-align:center; }
+    .tb-vs .tb-t strong { font-size:32px; font-weight:800; line-height:1.1; } .tb-vs .tb-t.lead { background:var(--brass); }
+    .tb-hill { display:block; width:100%; height:74px; margin-top:-2px; border-radius:0 0 14px 14px; }
+    .tb-flip { animation:tbflip .55s ease-out; transform-origin:50% 0; }
+    @keyframes tbflip { from { transform:perspective(300px) rotateX(-88deg); } 60% { transform:perspective(300px) rotateX(14deg); } to { transform:none; } }
+    .tb-tick { display:flex; width:100%; align-items:stretch; gap:3px; background:#0f3b2a; border:4px solid #0a2a1e; border-radius:6px; padding:4px; min-height:48px; overflow:hidden; }
+    .tb-tick span { background:#fff; color:#16211c; border-radius:2px; padding:0 7px; display:flex; align-items:center; gap:6px; font-size:18px; font-weight:700; white-space:nowrap; flex:1 1 auto; min-width:0; justify-content:center; }
+    .tb-tick b { font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    .tb-tick .under { padding:0; background:none; flex:none; color:#c4122f; }
+    .tb-seg { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; border-radius:14px; background:#fff; border:1px solid #e4dfd0; }
+    .tb-seg button { min-height:46px; border-radius:10px; font-size:15px; font-weight:700; color:#57534e; }
+    .tb-seg button[aria-selected=true] { background:#143d2b; color:#fff; }
+    .tb button:focus-visible, .tb-seg button:focus-visible, .tb-tick:focus-visible { outline:3px solid #dba93a; outline-offset:2px; }
+    @media (prefers-reduced-motion: reduce) { .tb-flip { animation:none; } }
+  </style>
   <style>
     html, body {
       background-color: #f6f3ec;
@@ -2745,7 +2798,7 @@
         { id: 'outing', label: 'Outing', fullTitle: 'This Friday', subtitle: 'Weekly outing, RSVPs & clubhouse feed', icon: 'calendar-check' },
         { id: 'caddy', label: 'Caddy', fullTitle: 'On-Course Caddy', subtitle: 'Live satellite GPS, shot tracker & club engine', icon: 'compass' },
         { id: 'pairings', label: 'Groups', fullTitle: 'Foursomes & Pairings', subtitle: 'Smart tee-time grouping & easy swaps', icon: 'users' },
-        { id: 'poker', label: 'Games', fullTitle: 'Games', subtitle: 'Today’s games, the leaderboard and how to play', icon: 'spade' },
+        { id: 'poker', label: 'Games', fullTitle: 'Games', subtitle: 'Today’s games, the season and how to play', icon: 'spade' },
         { id: 'leaderboard', label: 'Leaders', fullTitle: 'Leaderboard & Awards', subtitle: 'Most improved, net leaders & weekly badges', icon: 'trophy' },
         { id: 'scores', label: 'Scores', fullTitle: 'Scores & Practice', subtitle: 'Your rounds, stats and practice videos', icon: 'clipboard-list' },
         { id: 'profile', label: 'Profile', fullTitle: 'Player & Bag', subtitle: 'Customize your profile & club carry distances', icon: 'user-cog' }
@@ -3330,6 +3383,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.27.16', d: '2026-12-27', t: 'A real tournament board', n: ['The live leaderboard moved to the Caddy screen. Tap Leaderboard at the top, and My hole to go back.', 'It looks like the big board at a tournament, and shows today’s games too.', 'During a round, the leaders and your own spot show under your distances.'] },
         { v: '2026.12.27.15', d: '2026-12-27', t: 'Stableford on the leaderboard', n: ['The leaderboard has a new Points button for Stableford. It opens there by itself when Stableford is being played that day.', 'The Net, Gross and Birdies buttons now work on the Times screen too.'] },
         { v: '2026.12.27.14', d: '2026-12-27', t: 'See who gets strokes', n: ['The rules now explain how strokes even out a game between different handicaps.', 'Each game shows how many strokes every player gets. Tap Who gets strokes, and where, to see the holes.'] },
         { v: '2026.12.27.13', d: '2026-12-27', t: 'Please open the app once', n: ['We are making Friday Links more private for our group.', 'Open the app once in the next week, the way you usually do. If you use a watch, open Friday Links on it once too.', 'That is all. There is nothing to type or set up.'] },
@@ -3868,7 +3922,7 @@
               </section>
             </div>
 
-            ${renderLiveOnCourseSectionHtml()}
+            ${flBoardLinkHtml()}
 
           </div>
         `;
@@ -3940,7 +3994,7 @@
         const editBtn = container.querySelector('#edit-outing-btn');
         if (editBtn) editBtn.addEventListener('click', () => openOutingFormModal(outing));
 
-        flBindLiveBoard(container, () => { const y = window.scrollY; renderOutingTab(container); window.scrollTo(0, y); });
+        container.querySelector('[data-open-board]')?.addEventListener('click', () => flSetCaddyView('board'));
         container.querySelector('#jump-pairings-btn').addEventListener('click', () => {
           state.activeTab = 'pairings';
           saveState();
@@ -5458,89 +5512,163 @@
         return `<div class="space-y-2 pt-2">${renderNine(1, 9, 'OUT')}${renderNine(10, 18, 'IN')}</div>`;
       }
 
-      function flBindLiveBoard(container, redraw) {
-        container.querySelectorAll('[data-livelb-mode]').forEach(btn => btn.addEventListener('click', () => {
-          state.liveLbMode = btn.dataset.livelbMode;
-          state.liveLbDay = flToday();
-          saveState();
-          redraw();
-        }));
-        container.querySelectorAll('[data-livelb-row]').forEach(row => row.addEventListener('click', () => {
-          const pid = row.dataset.livelbRow;
-          if (!flCanSee(pid)) { showToast('Hole-by-hole scores are private.', 'gold'); return; }
-          state.liveLbExpandedId = state.liveLbExpandedId === pid ? null : pid;
-          redraw();
-        }));
+      // ================= TOURNAMENT BOARD (Caddy tab) =================
+      let flCaddyView = 'play', flSeenRound = null, flBoardSig = '';
+      const flTileWas = {}, flRankWas = {};
+      function flJoin(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+      // A tile flips only when its number really changed
+      function flTile(key, text) { const was = flTileWas[key]; flTileWas[key] = text; return was !== undefined && was !== text ? ' tb-flip' : ''; }
+      function flBoardRows(mode) {
+        const vp = k => r => formatVsPar(r[k]).text, on = r => mode === 'points' ? r.ptsThru > 0 : r.thru > 0;
+        const def = { net: ['Net', vp('netVsPar')], gross: ['Gross', vp('grossVsPar')], points: ['Points', r => r.pts === null ? '—' : String(r.pts)], skins: ['Birdies', r => String(r.birdies)] };
+        const main = def[mode], sub = def[{ net: 'gross', gross: 'net', points: 'net', skins: 'gross' }[mode]];
+        const all = computeLiveStandings(mode), rows = all.filter(on);
+        return { main, sub, rows };
       }
-
-      function renderLiveOnCourseSectionHtml() {
-        const mode = flLiveMode();
-        const sfToday = flTodayStableford().length;
-        const about = { net: 'Net: score to par after course handicap strokes. Lowest wins.', gross: 'Gross: score to par with no strokes. Lowest wins.',
-          points: sfToday === 1 ? 'Stableford points from today’s game. Highest wins.' : 'Stableford points using each player’s full course handicap. Highest wins.', skins: 'Birdies or better. An eagle ranks above a birdie.' }[mode];
-        // The column you picked comes first, so the tap always shows
-        const vp = k => r => { const f = formatVsPar(r[k]); return `<span class="${f.cls}">${f.text}</span>`; };
-        const colDef = { net: ['Net', vp('netVsPar')], gross: ['Gross', vp('grossVsPar')], points: ['Points', r => r.pts === null ? '<span class="text-stone-400">—</span>' : `<span class="text-fairway-900 font-extrabold">${r.pts}</span>`], skins: ['Birdies', r => r.thru ? `<span class="text-fairway-900 font-extrabold">${r.birdies}</span>` : '<span class="text-stone-400">—</span>'] };
-        const cols = { net: ['net', 'gross'], gross: ['gross', 'net'], points: ['points', 'net'], skins: ['skins', 'gross'] }[mode].map(k => colDef[k]);
-        const expanded = state.liveLbExpandedId || null;
-        const rows = computeLiveStandings(mode);
-        return `
-          <section class="card-club rounded-2xl p-4 sm:p-5 space-y-3 border border-fairway-200/80">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <h3 class="font-serif text-lg font-bold text-fairway-900">Live Leaderboard</h3>
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-100 text-emerald-800"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>Live</span>
-                </div>
-                <p class="text-xs text-stone-600">Today's rounds only. Clears at midnight. Tap your own row to see your holes.</p>
-              </div>
-            </div>
-            <div class="grid grid-cols-4 gap-1 p-1 rounded-xl bg-cream-100 border border-cream-200" role="group" aria-label="Rank by">
-              ${[['net', 'Net'], ['gross', 'Gross'], ['points', 'Points'], ['skins', 'Birdies']].map(([k, lbl]) => `<button type="button" data-livelb-mode="${k}" aria-pressed="${mode === k}" class="touch-target px-1 rounded-lg text-[13px] font-bold transition ${mode === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600'}">${lbl}</button>`).join('')}
-            </div>
-            <p class="text-xs text-stone-600" id="livelb-about">${about}</p>
-
-            <div class="overflow-x-auto scroll-clean rounded-xl border border-cream-200">
-              <table class="w-full text-xs border-collapse">
-                <thead>
-                  <tr class="bg-cream-100 text-[10px] uppercase tracking-wider text-stone-500 border-b border-cream-200">
-                    <th class="px-2.5 py-2 text-center font-bold">Pos</th>
-                    <th class="px-2.5 py-2 text-left font-bold">Player</th>
-                    ${cols.map(c => `<th class="px-2 py-2 text-center font-bold">${c[0]}</th>`).join('')}
-                    <th class="px-2 py-2 text-center font-bold">Thru</th>
-                    <th class="hidden sm:table-cell px-2.5 py-2 text-right font-bold">Putts / Birdies</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-cream-100 bg-white">
-                  ${rows.map(r => {
-                    const thruTxt = mode === 'points' && r.ptsThru !== r.thru ? (r.ptsThru === 18 ? 'F' : r.ptsThru || r.thruLabel) : r.thruLabel;
-                    const isOpen = expanded === r.player.id && flCanSee(r.player.id);
-                    return `
-                      <tr data-livelb-row="${r.player.id}" class="cursor-pointer hover:bg-cream-50 transition ${isOpen ? 'bg-fairway-50/50' : ''}">
-                        <td class="px-2.5 py-2.5 text-center font-bold tabular-nums text-fairway-900">${r.pos}</td>
-                        <td class="px-2.5 py-2.5">
-                          <div class="flex items-center gap-2 min-w-0">
-                            <span class="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0" style="background:${r.player.color}">${flFace(r.player)}</span>
-                            <div class="min-w-0">
-                              <div class="flex flex-wrap items-center gap-1">
-                                <span class="font-bold text-fairway-900"><span class="sm:hidden">${escapeHtml(flNick(r.player.id))}</span><span class="hidden sm:inline">${escapeHtml(r.player.name)}</span></span>
-                                <span class="hidden sm:inline">${renderNickPill(r.player, false)}</span>
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        ${cols.map((c, i) => `<td class="px-2 py-2.5 text-center tabular-nums ${i ? '' : 'text-sm'}">${c[1](r)}</td>`).join('')}
-                        <td class="px-2 py-2.5 text-center font-semibold text-stone-600 tabular-nums">${thruTxt}</td>
-                        <td class="hidden sm:table-cell px-2.5 py-2.5 text-right tabular-nums text-[11px] text-stone-600">${r.thru ? `${r.puttsSum}p · <strong>${r.birdies}B</strong>` : '—'}</td>
-                      </tr>
-                      ${isOpen ? `<tr><td colspan="6" class="px-3 pb-3 bg-cream-50/50">${renderMiniScorecardHtml(r.holes)}</td></tr>` : ''}
-                    `;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        `;
+      function flBoardLede(mode, rows, value) {
+        if (!rows.length) return '';
+        const top = rows.filter(r => r.pos === rows[0].pos).map(r => flNick(r.player.id));
+        const done = rows.every(r => (mode === 'points' ? r.ptsThru : r.thru) === 18);
+        if (rows.length === 1) return `${top[0]} is ${done ? 'in the clubhouse' : 'on the course'}`;
+        if (top.length > 1) return `${top.length > 3 ? top.length + ' players' : flJoin(top)} ${done ? 'finish' : 'are'} tied for first`;
+        if (mode === 'skins' && rows[1].birdies === rows[0].birdies) return `${top[0]} leads with an eagle`;
+        if (mode === 'skins') return `${top[0]} ${done ? 'made' : 'has'} the most birdies`;
+        const k = { net: 'netVsPar', gross: 'grossVsPar', points: 'pts' }[mode], by = Math.abs(rows[1][k] - rows[0][k]);
+        return `${top[0]} ${done ? 'wins' : 'leads'} by ${by}`;
+      }
+      function flFacePic(p) { return `<span class="tb-face-pic" style="background:${p.color}">${flFace(p)}</span>`; }
+      function flUnder(text) { return /^-\d/.test(text) ? ' under' : ''; }
+      function flBoardHtml() {
+        const mode = flLiveMode(), { main, sub, rows } = flBoardRows(mode), meId = state.currentPlayerId;
+        const games = flTodayStableford().length;
+        const about = { net: 'Net takes off your handicap strokes. Lowest wins.', gross: 'Gross counts every shot. Lowest wins.', points: games === 1 ? 'Points from today’s Stableford game. Most wins.' : 'Stableford points with full handicaps. Most wins.', skins: 'Birdies or better. Most wins.' }[mode];
+        const ranks = flRankWas[mode] = flRankWas[mode] || {};
+        const move = r => {
+          const n = Number(String(r.pos).replace('T', '')), o = ranks[r.player.id] || (ranks[r.player.id] = { n, d: 0, at: 0 });
+          if (o.n !== n) { o.d = o.n - n; o.n = n; o.at = Date.now(); }
+          return o.d && Date.now() - o.at < 600000 ? `<small class="tb-move ${o.d > 0 ? 'up' : 'down'}" aria-label="${o.d > 0 ? 'up' : 'down'} ${Math.abs(o.d)}">${o.d > 0 ? '▲' : '▼'}${Math.abs(o.d)}</small>` : '';
+        };
+        const courses = [...new Set(rows.map(r => { const c = flScoresFor(r.player.id).courseId; return c ? getCourse(c).name : ''; }).filter(Boolean))];
+        const body = rows.length ? `
+          <div class="tb-cols" aria-hidden="true"><span>Pos</span><span></span><span>Thru</span><span>${sub[0]}</span><span>${main[0]}</span></div>
+          ${rows.map(r => {
+            const id = r.player.id, m = main[1](r), x = sub[1](r), n = mode === 'points' ? r.ptsThru : r.thru, th = n === 18 ? 'F' : String(n);
+            const open = state.liveLbExpandedId === id && flCanSee(id), k = mode + id;
+            return `<button type="button" class="tb-row${r.pos === rows[0].pos ? ' lead' : ''}${id === meId ? ' me' : ''}" data-livelb-row="${id}" aria-label="${escapeHtml(`${r.pos}, ${flNick(id)}, ${main[0]} ${m}, ${th === 'F' ? 'finished' : 'thru ' + th}`)}">
+              <span class="tb-pos">${r.pos}${move(r)}</span><span class="tb-name">${flFacePic(r.player)}<b${flNick(id).length > 10 ? ' style="font-size:18px"' : ''}>${escapeHtml(flNick(id))}</b></span>
+              <span class="tb-sub${flTile(k + 't', th)}" data-thru>${th}</span><span class="tb-sub${flUnder(x)}${flTile(k + 's', x)}">${x}</span><span class="tb-main${flUnder(m)}${flTile(k + 'm', m)}">${m}</span></button>${open ? `<div class="tb-card">${renderMiniScorecardHtml(r.holes)}</div>` : ''}`;
+          }).join('')}` : `
+          <p class="tb-wait">No scores yet today. Names go up on the board when someone saves their first hole.</p>`;
+        return `<div class="tb">
+          <div class="tb-face">
+            <div class="tb-head"><div class="min-w-0"><h2>Leaderboard</h2></div>${rows.length ? '<span class="tb-live"><i></i>Live</span>' : ''}</div>
+            <p class="tb-lede">${rows.length ? escapeHtml(flBoardLede(mode, rows)) : 'The first tee is open'}${courses.length === 1 ? `<br><span style="color:#dce8e1;font-size:17px">${escapeHtml(courses[0])}</span>` : ''}</p>
+            <div class="tb-modes" role="group" aria-label="Rank by">${[['net', 'Net'], ['gross', 'Gross'], ['points', 'Points'], ['skins', 'Birdies']].map(([k, l]) => `<button type="button" data-livelb-mode="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
+            ${body}
+            <p class="tb-wait" id="livelb-about" style="font-size:16px">${about}${rows.some(r => r.player.id === meId) ? ' Tap your name to see your holes.' : ''}</p>
+          </div>
+          ${flBoardGamesHtml()}
+          <svg class="tb-hill" viewBox="0 0 360 74" preserveAspectRatio="xMidYMin slice" aria-hidden="true"><path d="M52 0h11v44H52zM297 0h11v44h-11z" fill="#0a2a1e"/><path d="M0 44C60 22 120 30 180 38s120 8 180-8v44H0z" fill="#3f8f5b"/><path d="M0 58c70-16 150-4 210 0s110 0 150-8v24H0z" fill="#2c7547"/><path d="M196 48c12-7 42-7 50 0 4 6-10 9-26 9s-32-3-24-9z" fill="#ecdcae"/><path d="M150 8v38" stroke="#fff" stroke-width="2.4"/><path d="M151 8l24 7-24 8z" fill="#c4122f"/><ellipse cx="150" cy="46.500" rx="6" ry="1.800" fill="#0a2a1e"/></svg>
+        </div>`;
+      }
+      function flBoardGamesHtml() {
+        const nicks = ids => ids.map(id => escapeHtml(flNick(id))).join(' + ');
+        const top = (icon, name, st) => `<span class="tb-game-top"><span>${icon} ${name}</span><small>${st}</small></span>`;
+        const line = txt => `<span class="tb-t" style="justify-content:flex-start;padding:6px 10px;font-size:19px;font-weight:600;line-height:1.2">${txt}</span>`;
+        const out = flTodayGroupGames().filter(g => g.date === flToday()).map(g => {
+          const r = flGameResult(g), meta = FL_ALL_GAMES[g.type], started = r.rows.some(x => x.thru) || r.doneHoles.length;
+          const level = r.rows.length > 1 && r.rows.every(x => x.text === r.rows[0].text);
+          const lead = row => started && !level && (r.settled ? (r.winners || []).some(id => row.ids.includes(id)) : row.thru && row.text === r.rows[0].text);
+          const cash = row => { if (!r.settled || !r.stake) return ''; const m = row.ids.reduce((s, id) => s + r.byPlayer[id].net, 0) / row.ids.length; return Math.abs(m) > 0.004 ? ` ${flMoney(m)}${row.ids.length > 1 ? ' each' : ''}` : ''; };
+          const tile = (row, i) => flTile('g' + g.id + row.key, row.text);
+          const rows = !started ? line(nicks(g.players) + '. Waiting for the first score.')
+            : r.rows.length === 2 ? `<span class="tb-vs">${r.rows.map(row => `<span class="tb-t${lead(row) ? ' lead' : ''}">${nicks(row.ids)}<strong class="${flUnder(row.text)}${tile(row)}">${row.text}</strong>${cash(row)}</span>`).join('')}</span>`
+            : r.rows.filter(row => row.thru).map(row => `<span class="tb-grow${lead(row) ? ' lead' : ''}"><span class="tb-t">${nicks(row.ids)}${cash(row) ? `<span style="margin-left:auto;padding-left:8px;font-weight:600">${cash(row)}</span>` : ''}</span><span class="tb-t${flUnder(row.text)}${tile(row)}">${row.text}</span></span>`).join('');
+          return `<button type="button" class="tb-game" data-tb-game="${g.id}">${top(meta.icon, meta.name, r.settled ? 'Final' : started ? 'Thru ' + Math.max(...r.rows.map(x => x.thru || 0)) : 'Not started')}${rows}</button>`;
+        });
+        ['sixes', 'poker', 'ctp'].filter(k => state[k] && state[k].gameDate === flToday()).forEach(k => {
+          let txt = 'Tap to see it';
+          try {
+            if (k === 'sixes') { const s = computeSixesStandings(state.sixes.players, flSixesResults(state.sixes), state.sixes.buyIn); txt = s.hasAny ? `${nicks(s.winners)} on top with ${s.maxPts} pts` : 'Waiting for the first match'; }
+            else if (k === 'ctp') { const h = computeCtpPayouts(flPool(state.ctp), state.ctp.buyIn, state.ctp.holes).holeResults.filter(x => x.winners.length); txt = h.length ? h.map(x => `Hole ${x.holeNum}: ${nicks(x.winners)}`).join('<br>') : 'Nobody is on a green yet'; }
+            else txt = state.poker.revealed ? 'The hands are up. Tap to see who won.' : 'Hands stay hidden until Final Call';
+          } catch (_) {}
+          out.push(`<button type="button" class="tb-game" data-tb-game="${k}">${top(FL_ALL_GAMES[k].icon, FL_ALL_GAMES[k].name, '')}${line(txt)}</button>`);
+        });
+        return out.length ? `<div class="tb-face" style="margin-top:-5px"><h3 style="padding:0 4px 4px">Today’s games</h3>${out.join('')}</div>` : '';
+      }
+      function flTickHtml() {
+        const { main, rows } = flBoardRows(flLiveMode());
+        if (rows.length < 2) return '';
+        // As many leaders as fit without cutting names short, and always you
+        const size = list => list.reduce((s, r) => s + String(r.pos).length + flNick(r.player.id).length + main[1](r).length + 3, 0);
+        let show = rows.slice(0, 3);
+        if (size(show) > (window.innerWidth < 360 ? 28 : 36)) show = rows.slice(0, 2);
+        const mine = rows.find(r => r.player.id === state.currentPlayerId);
+        if (mine && !show.includes(mine)) show = [rows[0], mine];
+        return `<button type="button" id="fl-tick" class="tb tb-tick" aria-label="Open the leaderboard">${show.map(r => { const v = main[1](r); return `<span><b>${r.pos} ${escapeHtml(flNick(r.player.id))}</b> <span class="${flUnder(v).trim()}" style="padding:0;background:none;flex:none">${v}</span></span>`; }).join('')}</button>`;
+      }
+      function flSetCaddyView(v) {
+        flCaddyView = v;
+        if (state.activeTab !== 'caddy') { state.activeTab = 'caddy'; saveState(); renderAll(); }
+        else renderCaddyTab(document.getElementById('app-main'));
+        window.scrollTo(0, 0);
+      }
+      function flBoardSignature() {
+        const m = flLiveMode();
+        return JSON.stringify([m, computeLiveStandings(m).map(r => [r.player.id, r.pos, r.thru, r.netVsPar, r.grossVsPar, r.pts, r.birdies, flNick(r.player.id)]), flTodayGroupGames().map(g => { const r = flGameResult(g); return [g.id, r.settled, r.rows.map(x => [x.key, x.text, x.thru])]; }), ['sixes', 'poker', 'ctp'].map(k => state[k])]);
+      }
+      // Redraws only the board, so the map, GPS and an open score window are left alone
+      function flPaintBoard() {
+        const box = document.getElementById('fl-board');
+        if (box) {
+          const was = {};
+          box.querySelectorAll('[data-livelb-row]').forEach(e => { was[e.dataset.livelbRow] = e.getBoundingClientRect().top; });
+          box.innerHTML = flBoardHtml();
+          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) box.querySelectorAll('[data-livelb-row]').forEach(e => {
+            const d = was[e.dataset.livelbRow] - e.getBoundingClientRect().top;
+            if (Math.abs(d) > 20 && e.animate) e.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 600, easing: 'ease-in-out' });
+          });
+          box.querySelectorAll('[data-livelb-mode]').forEach(b => b.addEventListener('click', () => { state.liveLbMode = b.dataset.livelbMode; state.liveLbDay = flToday(); saveState(); flPaintBoard(); }));
+          box.querySelectorAll('[data-livelb-row]').forEach(row => row.addEventListener('click', () => {
+            const pid = row.dataset.livelbRow;
+            if (!flCanSee(pid)) { showToast('Hole-by-hole scores are private.', 'gold'); return; }
+            state.liveLbExpandedId = state.liveLbExpandedId === pid ? null : pid;
+            flPaintBoard();
+          }));
+          box.querySelectorAll('[data-tb-game]').forEach(b => b.addEventListener('click', () => { (window._flFold = window._flFold || {})[b.dataset.tbGame] = true; flOpenGamesView('today'); }));
+        }
+        const slot = document.getElementById('fl-tick-slot');
+        if (slot) { slot.innerHTML = flTickHtml(); slot.style.display = slot.innerHTML ? '' : 'none'; slot.querySelector('#fl-tick')?.addEventListener('click', () => flSetCaddyView('board')); }
+        flBoardSig = flBoardSignature();
+      }
+      function flMountBoard(container, roundActive) {
+        const id = roundActive ? (state.activeRound.startedAt || state.activeRound.date) : null;
+        if (id && id !== flSeenRound) flCaddyView = 'play';
+        flSeenRound = id;
+        const root = container.firstElementChild, bar = root.querySelector('#caddy-quick-bar-wrap'), board = flCaddyView === 'board';
+        const tabs = document.createElement('div');
+        tabs.className = 'tb-seg'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Caddy');
+        tabs.innerHTML = [['play', 'My hole'], ['board', 'Leaderboard']].map(([k, l]) => `<button type="button" role="tab" data-caddy-view="${k}" aria-selected="${flCaddyView === k}">${k === 'play' && !roundActive ? 'Play' : l}</button>`).join('');
+        if (bar) bar.after(tabs); else root.prepend(tabs);
+        tabs.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { if (b.dataset.caddyView !== flCaddyView) flSetCaddyView(b.dataset.caddyView); }));
+        if (board) {
+          for (let e = tabs.nextElementSibling; e; e = e.nextElementSibling) e.style.display = 'none';
+          const box = document.createElement('section'); box.id = 'fl-board'; box.setAttribute('aria-label', 'Leaderboard'); tabs.after(box);
+        } else {
+          const hud = root.querySelector('.hud-fcb');
+          if (hud) { const slot = document.createElement('div'); slot.id = 'fl-tick-slot'; hud.after(slot); }
+        }
+        flPaintBoard();
+      }
+      setInterval(() => {
+        if (state.activeTab !== 'caddy' || document.hidden || !(document.getElementById('fl-board') || document.getElementById('fl-tick-slot'))) return;
+        if (flBoardSignature() !== flBoardSig) flPaintBoard();
+      }, 3000);
+      // The Times screen keeps one line that leads to the board
+      function flBoardLinkHtml() {
+        const mode = flLiveMode(), { rows } = flBoardRows(mode);
+        return rows.length ? `<button type="button" data-open-board class="tb w-full text-left"><span class="tb-face flex items-center justify-between gap-3" style="padding:12px"><span><span style="display:block;font-size:24px;font-weight:800;line-height:1.1">Live leaderboard</span><span style="display:block;font-size:18px;font-weight:600;color:#f6dc9c">${escapeHtml(flBoardLede(mode, rows))}</span></span><span class="tb-t" style="padding:0 14px;font-size:19px;font-weight:700">Open</span></span></button>` : '';
       }
 
       function renderLeaderboardTab(container) {
@@ -5622,8 +5750,7 @@
         container.innerHTML = `
           <div class="space-y-4">
             ${flGamesTabsHtml('board')}
-            <!-- Live On-Course Leaderboard (preserved) -->
-            ${renderLiveOnCourseSectionHtml()}
+            ${flBoardLinkHtml()}
             <button type="button" id="fl-recap" class="touch-target w-full px-3 py-2.5 rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Make a round recap picture</button>
             ${flSeasonHtml()}
 
@@ -5786,7 +5913,7 @@
         flBindSeason(container);
         flBindGamesTabs(container);
         container.querySelector('#fl-recap')?.addEventListener('click', openRecapModal);
-        flBindLiveBoard(container, () => renderLeaderboardTab(container));
+        container.querySelector('[data-open-board]')?.addEventListener('click', () => flSetCaddyView('board'));
         container.querySelectorAll('[data-lb-open-player]').forEach(row => {
           row.addEventListener('click', () => {
             if (!flCanSee(row.dataset.lbOpenPlayer)) { showToast('Round details are private.', 'gold'); return; }
@@ -7691,7 +7818,6 @@
                 <div class="flex items-center gap-1.5 overflow-x-auto scroll-clean">
                   <button type="button" id="hud-jump-gamelab" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">Stats and practice</button>
                   <button type="button" id="hud-jump-poker" class="px-3 py-1.5 rounded-xl border border-gold-300 bg-gold-50 hover:bg-gold-100 text-fairway-900 text-xs font-bold shrink-0 transition">♠ Poker &amp; CTP</button>
-                  <button type="button" id="hud-jump-leaderboard" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">Leaderboard</button>
                 </div>
                 <div class="flex items-center gap-2 text-[11px] font-semibold">
                   <button type="button" id="fl-course-setup" class="touch-target text-fairway-700 hover:text-fairway-900 underline decoration-cream-300 underline-offset-2">Course setup</button>
@@ -7915,6 +8041,7 @@
             <!-- Shot tracker now opens as a focused SwingU-style pop-up via Track Shot -->
           </div>
         `;
+        flMountBoard(container, roundActive);
 
         // Bind Hole Shot Tracker events
         bindHoleTrackerEvents(container, course, hole, ballToPin, ballToTarget);
@@ -9838,7 +9965,7 @@
         </div>`;
       }
       function flGamesTabsHtml(on) {
-        return `<div role="tablist" aria-label="Games" class="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-cream-100 border border-cream-200">${[['today', 'Today'], ['board', 'Leaderboard'], ['learn', 'How to play']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${on === k}" data-fl-view="${k}" class="touch-target rounded-xl text-[13px] font-bold ${on === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600'}">${l}</button>`).join('')}</div>`;
+        return `<div role="tablist" aria-label="Games" class="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-cream-100 border border-cream-200">${[['today', 'Today'], ['board', 'Season'], ['learn', 'How to play']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${on === k}" data-fl-view="${k}" class="touch-target rounded-xl text-[13px] font-bold ${on === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600'}">${l}</button>`).join('')}</div>`;
       }
       function flOpenGamesView(k) {
         window._flGamesView = k === 'learn' ? 'learn' : 'today';
@@ -11180,7 +11307,7 @@
         const busy = caddyQuickScoreOpen || state.caddy.editMap || !modal.classList.contains('hidden') || document.querySelector('#fl-home, body > .fixed.inset-0:not(#modal-root):not(.hidden)') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
         if (busy) { flTouchedAt = Date.now(); return; }
         const shown = document.getElementById('fl-yd-center');
-        if (!ready || !shown || !/^\d+$/.test(shown.textContent.trim()) || Date.now() - flTouchedAt < 20000) return;
+        if (!ready || !shown || !/^\d+$/.test(shown.textContent.trim()) || Date.now() - flTouchedAt < (flCaddyView === 'board' ? 60000 : 20000)) return;
         const fix = flPocketFix;
         flPocketOpen();
         flPocketFix = fix;
@@ -13216,7 +13343,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.15';
+      var VERSION = '2026.12.27.16';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
