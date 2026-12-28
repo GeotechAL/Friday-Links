@@ -3330,6 +3330,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.27.14', d: '2026-12-27', t: 'See who gets strokes', n: ['The rules now explain how strokes even out a game between different handicaps.', 'Each game shows how many strokes every player gets. Tap Who gets strokes, and where, to see the holes.'] },
         { v: '2026.12.27.13', d: '2026-12-27', t: 'Please open the app once', n: ['We are making Friday Links more private for our group.', 'Open the app once in the next week, the way you usually do. If you use a watch, open Friday Links on it once too.', 'That is all. There is nothing to type or set up.'] },
         { v: '2026.12.27.12', d: '2026-12-27', t: 'Pocket Mode', n: ['During a round, the Caddy screen turns into big, simple distances on a black screen after 20 seconds without a touch.', 'It ignores touches in your pocket and keeps sending distances to your watch.', 'Press and hold the button at the bottom to go back. Do not lock the phone, or the distances stop.', 'You can also tap Pocket Mode to open it, or tap Auto to turn the automatic part off.'] },
         { v: '2026.12.27.11', d: '2026-12-27', t: 'Easier taps on the watch', n: ['Tap the big distance number on the watch to refresh it.', 'Double taps should no longer zoom the watch screen in.'] },
@@ -9811,6 +9812,7 @@
         return `<div class="space-y-3 text-[13px] text-stone-700 leading-relaxed">
           <p><strong class="text-fairway-900">${g.goal}</strong><br>Players: ${g.players}.</p>
           <div>${head('How to play')}${list(g.steps, 'ol')}</div>
+          ${g.strokes ? `<div>${head('Strokes keep it even')}${list(['The lowest handicap in the game gets <strong>no strokes</strong>.', 'Everyone else gets the difference. An 18 playing a 10 gets <strong>8 strokes</strong>.', 'They go on the hardest holes first, one per hole. With more than 18, the hardest holes get a second one.', k === 'stableford' ? 'Take the stroke off your score, then count your points.' : 'Take the stroke off your score, then compare.'], 'ul')}${k === 'stableford' ? '<p class="mt-1">Winning a hole does not matter here. Only total points count.</p>' : ''}</div>` : ''}
           <div>${head(k === 'poker' ? 'Earning cards' : k === 'bestball' || k === 'ctp' ? 'Winning' : 'Points')}${list(g.win, 'ul')}</div>
           <div class="rounded-xl bg-gold-50 border border-gold-300/60 px-3 py-2">${head('Example')}<p class="mt-0.5">${g.example}</p></div>
           <div>${head('Money')}<p class="mt-0.5">${g.money}</p></div>
@@ -9964,7 +9966,22 @@
         const status = r.settled ? 'Final' : (r.doneHoles.length || r.rows.some(x => x.thru)) ? 'Live' : 'Not started';
         const transfers = r.settled && r.stake ? computeSixesSettlements(g.players, r.byPlayer) : [];
         const getter = g.closed && g.frozen ? null : flGameScoreGetter(g);
-        const strokesTxt = g.basis === 'gross' ? 'Gross, no strokes' : 'Strokes: ' + g.players.map(id => `${escapeHtml(flNick(id))} ${r.strokes[id]}`).join(' · ');
+        const netGame = g.basis !== 'gross';
+        const strokesTxt = netGame ? '' : '<br>Gross scoring, so nobody gets strokes';
+        // Count only the holes this game uses, so a nine-hole game shows the strokes that really apply
+        const got = id => course ? r.holes.reduce((s, h) => s + flStrokesOnHole(course, r.strokes[id], h), 0) : r.strokes[id];
+        const getsTxt = id => got(id) > 0 ? `gets ${got(id)} stroke${got(id) === 1 ? '' : 's'}` : 'no strokes';
+        const rowStrokes = row => !netGame ? '' : ' · ' + (row.ids.length > 1 ? row.ids.map(id => `${escapeHtml(flNick(id))} ${getsTxt(id)}`).join(', ') : getsTxt(row.ids[0]));
+        // Which holes each player's strokes land on, so nobody has to work it out
+        const holesFor = id => {
+          const by = {};
+          r.holes.forEach(h => { const n = flStrokesOnHole(course, r.strokes[id], h); if (n > 0) (by[n] = by[n] || []).push(h); });
+          const ks = Object.keys(by).map(Number).sort((x, y) => y - x), all = ks.reduce((s, n) => s + by[n].length, 0) === r.holes.length;
+          return ks.map((n, i) => by[n].length === r.holes.length ? `${n} on every hole` : all && i === ks.length - 1 ? `${n} on every other hole` : `${ks.length > 1 ? n + ' on ' : ''}${by[n].length === 1 ? 'hole' : 'holes'} ${by[n].join(', ')}`).join(', and ');
+        };
+        const strokesHtml = !netGame || !course ? '' : flSub('strokes-' + g.id, 'Who gets strokes, and where', `
+              <p class="text-xs text-stone-600">The lowest handicap gets none. Everyone else gets the difference, starting on the hardest holes. ${g.type === 'stableford' ? 'Strokes come off your score before points are counted. Most points wins, not most holes.' : 'Strokes come off your score before scores are compared.'}</p>
+              <ul class="divide-y divide-cream-200">${g.players.map(id => `<li class="py-1.5 text-[13px] text-stone-700"><strong class="text-fairway-900">${escapeHtml(flNick(id))}</strong> <span class="text-stone-500">(plays as ${Math.round(Number(g.hcps && g.hcps[id]) || 0)})</span><br>${got(id) > 0 ? 'Gets ' + got(id) + ': ' + holesFor(id) : 'No strokes'}</li>`).join('')}</ul>`);
         let wolfHtml = '';
         if (g.type === 'wolf' && !g.closed) {
           const next = r.holes.find(h => !r.detail[h].result) || r.holes[r.holes.length - 1];
@@ -9997,13 +10014,14 @@
                 const money = r.settled && r.stake ? row.ids.reduce((s, id) => s + r.byPlayer[id].net, 0) / row.ids.length : null;
                 return `<div class="flex items-center justify-between gap-2 px-3 py-2 text-xs ${win ? 'bg-gold-50 bg-gold-100/50' : 'bg-white'}">
                   <div class="min-w-0"><div class="font-bold text-fairway-900">${win ? '🏆 ' : ''}${row.ids.map(id => escapeHtml(flNick(id))).join(' + ')}</div>
-                  <div class="text-[10px] text-stone-500">${g.type === 'bestball' ? `Team ${escapeHtml(row.key)} · ` : ''}Thru ${row.thru}</div></div>
+                  <div class="text-xs text-stone-600">${g.type === 'bestball' ? `Team ${escapeHtml(row.key)} · ` : ''}Thru ${row.thru}${rowStrokes(row)}</div></div>
                   <div class="text-right shrink-0"><div class="text-sm font-extrabold tabular-nums text-fairway-900">${row.text}</div>${money !== null ? `<div class="text-[11px] font-bold tabular-nums ${money > 0 ? 'text-emerald-700' : money < 0 ? 'text-red-700' : 'text-stone-500'}">${flMoney(money)}${row.ids.length > 1 ? ' each' : ''}</div>` : ''}</div>
                 </div>`;
               }).join('')}
             </div>
             ${wolfHtml}
-            <div class="text-[11px] text-stone-600">${escapeHtml(course ? course.name : '')} · ${holesTxt} · ${fmt} · ${stakeTxt}<br>${strokesTxt}</div>
+            <div class="text-[11px] text-stone-600">${escapeHtml(course ? course.name : '')} · ${holesTxt} · ${fmt} · ${stakeTxt}${strokesTxt}</div>
+            ${strokesHtml}
             ${g.basis !== 'gross' && flIsCardEstimated(course) ? `<div class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900"><strong>Check the scorecard.</strong> This course's pars and hole handicaps are estimates, so strokes may land on the wrong holes. <button type="button" data-flg-card-setup="${escapeHtml(g.courseId)}" class="underline font-bold">Fix it</button></div>` : ''}
             ${transfers.length ? `<div class="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs space-y-1">${transfers.map(t => `<div class="flex justify-between gap-2"><span><strong>${escapeHtml(flNick(t.fromId))}</strong> owes <strong>${escapeHtml(flNick(t.toId))}</strong></span><strong class="tabular-nums">$${t.amount.toFixed(2)}</strong></div>`).join('')}</div>` : ''}
             ${mine ? `<div class="flex flex-wrap gap-2">
@@ -13180,7 +13198,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.13';
+      var VERSION = '2026.12.27.14';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
