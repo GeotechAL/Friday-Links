@@ -3383,6 +3383,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.28.1', d: '2026-12-28', t: 'Try a hand of Putting Poker', n: ['New to Putting Poker? You can now play a sample hand, from the putts to the payout.', 'Go to Games, How to play, Putting Poker, and tap Try a sample hand. It uses made-up players and no real money.'] },
         { v: '2026.12.27.16', d: '2026-12-27', t: 'A real tournament board', n: ['The live leaderboard moved to the Caddy screen. Tap Leaderboard at the top, and My hole to go back.', 'It looks like the big board at a tournament, and shows today’s games too.', 'During a round, the leaders and your own spot show under your distances.'] },
         { v: '2026.12.27.15', d: '2026-12-27', t: 'Stableford on the leaderboard', n: ['The leaderboard has a new Points button for Stableford. It opens there by itself when Stableford is being played that day.', 'The Net, Gross and Birdies buttons now work on the Times screen too.'] },
         { v: '2026.12.27.14', d: '2026-12-27', t: 'See who gets strokes', n: ['The rules now explain how strokes even out a game between different handicaps.', 'Each game shows how many strokes every player gets. Tap Who gets strokes, and where, to see the holes.'] },
@@ -9957,6 +9958,7 @@
         return `<div class="space-y-3 text-[13px] text-stone-700 leading-relaxed">
           <p><strong class="text-fairway-900">${g.goal}</strong><br>Players: ${g.players}.</p>
           <div>${head('How to play')}${list(g.steps, 'ol')}</div>
+          ${k === 'poker' ? '<a href="poker.html" class="touch-target flex items-center justify-center rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Try a sample hand</a>' : ''}
           ${g.strokes ? `<div>${head('Strokes keep it even')}${list(['The lowest handicap in the game gets <strong>no strokes</strong>.', 'Everyone else gets the difference. An 18 playing a 10 gets <strong>8 strokes</strong>.', 'They go on the hardest holes first, one per hole. With more than 18, the hardest holes get a second one.', k === 'stableford' ? 'Take the stroke off your score, then count your points.' : 'Take the stroke off your score, then compare.'], 'ul')}${k === 'stableford' ? '<p class="mt-1">Winning a hole does not matter here. Only total points count.</p>' : ''}</div>` : ''}
           <div>${head(k === 'poker' ? 'Earning cards' : k === 'bestball' || k === 'ctp' ? 'Winning' : 'Points')}${list(g.win, 'ul')}</div>
           <div class="rounded-xl bg-gold-50 border border-gold-300/60 px-3 py-2">${head('Example')}<p class="mt-0.5">${g.example}</p></div>
@@ -13343,7 +13345,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.16';
+      var VERSION = '2026.12.28.1';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

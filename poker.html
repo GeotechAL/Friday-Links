@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a2a1e">
+<title>Putting Poker sample hand</title>
+<link rel="icon" href="icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root { --felt:#0f3b2a; --rail:#0a2a1e; --brass:#dba93a; --ink:#16211c; --red:#c4122f; --pale:#dce8e1; }
+* { box-sizing:border-box; margin:0; }
+body { background:var(--rail); color:#fff; font:18px/1.4 system-ui,-apple-system,sans-serif; min-height:100dvh; }
+main { max-width:560px; margin:0 auto; min-height:100dvh; display:flex; flex-direction:column; padding:calc(env(safe-area-inset-top,0px) + 14px) 14px 0; }
+h1, h2, .n, .big { font-family:'Barlow Condensed','Arial Narrow',sans-serif; }
+header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+h1 { font-size:24px; font-weight:800; } header a { color:#f6dc9c; font-size:16px; font-weight:600; min-height:44px; display:flex; align-items:center; }
+.steps { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; list-style:none; padding:0; margin:4px 0 14px; }
+.steps li { font:700 16px 'Barlow Condensed','Arial Narrow',sans-serif; text-align:center; color:#a9c2b5; border-top:5px solid #24503d; padding-top:4px; }
+.steps li.on { color:#fff; border-color:var(--brass); } .steps li.done { border-color:#5f9b7c; }
+#stage { flex:1; background:var(--felt); border-radius:8px; padding:16px 14px; }
+h2 { font-size:32px; line-height:1.05; font-weight:800; outline:none; } #stage > p { margin:6px 0 14px; color:var(--pale); }
+footer { position:sticky; bottom:0; background:var(--rail); padding:12px 0 calc(env(safe-area-inset-bottom,0px) + 12px); }
+button.go { width:100%; min-height:56px; border:0; border-radius:8px; background:var(--brass); color:var(--ink); font:800 22px 'Barlow Condensed','Arial Narrow',sans-serif; }
+button:disabled { opacity:.5; } button:focus-visible, a:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+table { width:100%; border-collapse:separate; border-spacing:2px; font-variant-numeric:tabular-nums; table-layout:fixed; }
+td, th { background:#fff; color:var(--ink); text-align:center; height:36px; font-size:17px; font-weight:600; }
+th { background:var(--rail); color:var(--pale); height:26px; font-size:14px; } td.two { background:#f3dfae; } td.none { color:var(--red); }
+.key { display:grid; gap:6px; margin:14px 0; font-size:17px; } .key b { color:#f6dc9c; }
+.tot, .seat { background:var(--rail); border-radius:6px; padding:10px; margin-top:8px; }
+.top { display:flex; justify-content:space-between; gap:10px; align-items:baseline; } .n { font-size:22px; font-weight:700; } .r { font-weight:600; color:#f6dc9c; text-align:right; }
+.cards { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.c { width:46px; height:66px; border-radius:6px; background:#fff; border:0; padding:4px 5px; display:flex; flex-direction:column; justify-content:space-between; font:800 19px/1 'Barlow Condensed','Arial Narrow',sans-serif; text-align:left; transition:transform .15s; }
+.c i { font-style:normal; font-size:26px; align-self:center; } .c.back { background:repeating-linear-gradient(45deg,#143d2b 0 5px,#2c6b4d 5px 10px); box-shadow:inset 0 0 0 2px var(--brass); }
+.seat .c.back { width:26px; height:38px; }
+.c.sel { transform:translateY(-8px); box-shadow:0 0 0 4px var(--brass); } .c.new { box-shadow:0 0 0 4px #7fd0a3; }
+.c.win { box-shadow:0 0 0 3px var(--brass); } .c.dim { opacity:.4; }
+.in { animation:deal .3s ease-out backwards; } @keyframes deal { from { transform:translateY(-60px) rotate(-12deg); opacity:0; } }
+.seat.won { background:var(--brass); color:var(--ink); } .seat.won .r { color:var(--ink); } .seat.won .c.win { box-shadow:0 0 0 3px var(--ink); }
+.big { font-size:54px; line-height:1; font-weight:800; } .pay { display:flex; justify-content:space-between; align-items:center; background:#fff; color:var(--ink); border-radius:4px; padding:10px 14px; margin-bottom:4px; }
+.pay.won { background:var(--brass); } .pay .n:last-child { font-variant-numeric:tabular-nums; font-size:26px; }
+.note { margin-top:14px; font-size:16px; color:var(--pale); }
+@media (prefers-reduced-motion:reduce) { .in { animation:none; } .c { transition:none; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Putting Poker sample</h1><a href="./">Open the app</a></header>
+  <ol class="steps" id="steps"></ol>
+  <section id="stage" aria-live="polite"></section>
+  <footer><button class="go" id="go" type="button"></button></footer>
+</main>
+<script>
+(function () {
+  // Same deck and hand ranking as the app
+      const POKER_SUITS = [
+        { key: 'S', sym: '♠', color: '#1d2420' },
+        { key: 'H', sym: '♥', color: '#b91c1c' },
+        { key: 'D', sym: '♦', color: '#b91c1c' },
+        { key: 'C', sym: '♣', color: '#1d2420' }
+      ];
+      const POKER_RANKS = [
+        { r: 2, label: '2' }, { r: 3, label: '3' }, { r: 4, label: '4' },
+        { r: 5, label: '5' }, { r: 6, label: '6' }, { r: 7, label: '7' },
+        { r: 8, label: '8' }, { r: 9, label: '9' }, { r: 10, label: '10' },
+        { r: 11, label: 'J' }, { r: 12, label: 'Q' }, { r: 13, label: 'K' },
+        { r: 14, label: 'A' }
+      ];
+
+      function createPokerDeck() {
+        const deck = [];
+        POKER_SUITS.forEach(s => {
+          POKER_RANKS.forEach(rk => {
+            deck.push({ id: rk.label + s.key, rank: rk.r, label: rk.label, suit: s.key, sym: s.sym, color: s.color });
+          });
+        });
+        for (let i = deck.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [deck[i], deck[j]] = [deck[j], deck[i]];
+        }
+        return deck;
+      }
+
+      function compareScoreArr(a, b) {
+        const len = Math.max(a.length, b.length);
+        for (let i = 0; i < len; i++) {
+          const av = a[i] || 0;
+          const bv = b[i] || 0;
+          if (av !== bv) return av > bv ? 1 : -1;
+        }
+        return 0;
+      }
+
+      function getStraightHigh(uniqueRanksDesc) {
+        const set = new Set(uniqueRanksDesc);
+        for (let hi = 14; hi >= 6; hi--) {
+          if (set.has(hi) && set.has(hi - 1) && set.has(hi - 2) && set.has(hi - 3) && set.has(hi - 4)) {
+            return hi;
+          }
+        }
+        // Wheel A-2-3-4-5
+        if (set.has(14) && set.has(5) && set.has(4) && set.has(3) && set.has(2)) return 5;
+        return 0;
+      }
+
+      function evalPokerCardsExact(cards) {
+        if (!Array.isArray(cards) || cards.length === 0) {
+          return { category: -1, name: 'No Cards', score: [-1], bestCards: [] };
+        }
+        const byRank = {};
+        const suitCounts = {};
+        cards.forEach(c => {
+          if (!byRank[c.rank]) byRank[c.rank] = [];
+          byRank[c.rank].push(c);
+          suitCounts[c.suit] = (suitCounts[c.suit] || 0) + 1;
+        });
+        const ranksDesc = Object.keys(byRank).map(Number).sort((a, b) => b - a);
+        const groups = ranksDesc.map(r => ({ rank: r, count: byRank[r].length, cards: byRank[r] }))
+          .sort((a, b) => b.count - a.count || b.rank - a.rank);
+        const sortedAll = [...cards].sort((a, b) => b.rank - a.rank);
+
+        if (cards.length === 5) {
+          const isFlush = Object.keys(suitCounts).length === 1;
+          const straightHi = ranksDesc.length === 5 ? getStraightHigh(ranksDesc) : 0;
+          if (isFlush && straightHi === 14) return { category: 9, name: 'Royal Flush', score: [9, 14], bestCards: sortedAll };
+          if (isFlush && straightHi > 0) return { category: 8, name: 'Straight Flush', score: [8, straightHi], bestCards: sortedAll };
+          if (groups[0].count === 4) return { category: 7, name: 'Four of a Kind', score: [7, groups[0].rank, groups[1].rank], bestCards: sortedAll };
+          if (groups[0].count === 3 && groups[1].count === 2) return { category: 6, name: 'Full House', score: [6, groups[0].rank, groups[1].rank], bestCards: sortedAll };
+          if (isFlush) return { category: 5, name: 'Flush', score: [5, ...ranksDesc], bestCards: sortedAll };
+          if (straightHi > 0) return { category: 4, name: 'Straight', score: [4, straightHi], bestCards: sortedAll };
+        }
+        // Works for 1–5 cards gracefully
+        if (groups[0].count === 4) {
+          const kickers = groups.slice(1).map(g => g.rank);
+          return { category: 7, name: 'Four of a Kind', score: [7, groups[0].rank, ...kickers], bestCards: sortedAll };
+        }
+        if (groups[0].count === 3) {
+          const kickers = groups.slice(1).map(g => g.rank);
+          return { category: 3, name: 'Three of a Kind', score: [3, groups[0].rank, ...kickers], bestCards: sortedAll };
+        }
+        if (groups[0].count === 2 && groups[1] && groups[1].count === 2) {
+          const hiP = Math.max(groups[0].rank, groups[1].rank);
+          const loP = Math.min(groups[0].rank, groups[1].rank);
+          const kickers = groups.slice(2).map(g => g.rank);
+          return { category: 2, name: 'Two Pair', score: [2, hiP, loP, ...kickers], bestCards: sortedAll };
+        }
+        if (groups[0].count === 2) {
+          const kickers = groups.slice(1).map(g => g.rank);
+          return { category: 1, name: 'One Pair', score: [1, groups[0].rank, ...kickers], bestCards: sortedAll };
+        }
+        return { category: 0, name: 'High Card', score: [0, ...ranksDesc], bestCards: sortedAll };
+      }
+
+      function evaluateBestPokerHand(cards) {
+        if (!Array.isArray(cards) || cards.length === 0) {
+          return { category: -1, name: 'No Cards', score: [-1], bestCards: [], winIds: [] };
+        }
+        if (cards.length <= 5) {
+          const ev = evalPokerCardsExact(cards);
+          return { ...ev, winIds: ev.bestCards.map(c => c.id) };
+        }
+        // Pick best 5-card combo out of n cards
+        let best = null;
+        const n = cards.length;
+        for (let a = 0; a < n - 4; a++) {
+          for (let b = a + 1; b < n - 3; b++) {
+            for (let c = b + 1; c < n - 2; c++) {
+              for (let d = c + 1; d < n - 1; d++) {
+                for (let e = d + 1; e < n; e++) {
+                  const combo = [cards[a], cards[b], cards[c], cards[d], cards[e]];
+                  const ev = evalPokerCardsExact(combo);
+                  if (!best || compareScoreArr(ev.score, best.score) > 0) best = ev;
+                }
+              }
+            }
+          }
+        }
+        return { ...best, winIds: best.bestCards.map(c => c.id) };
+      }
+
+      function getPokerWinners(entries) {
+        let best = null;
+        entries.forEach(en => {
+          if (!en.hand || en.hand.category < 0) return;
+          if (!best || compareScoreArr(en.hand.score, best.score) > 0) best = en.hand;
+        });
+        if (!best) return [];
+        return entries.filter(en => en.hand && en.hand.category >= 0 && compareScoreArr(en.hand.score, best.score) === 0).map(en => en.playerId);
+      }
+
+  // Made-up players and putts. Nothing here touches the group's real games.
+  const BUY = 5, STEPS = ['Putt', 'Deal', 'Trade', 'Reveal', 'Payout'];
+  const P = [{ playerId: 'You', putts: [1,2,2,1,3,2,1,2,2] }, { playerId: 'Bob', putts: [2,2,1,3,2,2,2,1,3] }, { playerId: 'Carl', putts: [2,1,2,2,2,2,3,1,2] }, { playerId: 'Dan', putts: [2,2,2,3,2,1,2,2,3] }];
+  const earn = n => n <= 1 ? 2 : n === 2 ? 1 : 0;
+  P.forEach(p => { p.count = p.putts.reduce((s, n) => s + earn(n), 0); });
+  let step = 0, deck = [], sel = [], swapped = [], run = 0;
+  const $ = id => document.getElementById(id), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const SUIT = { '♠': 'spades', '♥': 'hearts', '♦': 'diamonds', '♣': 'clubs' };
+  const card = (c, cls, tag, extra) => `<${tag || 'span'} class="c ${cls || ''}" style="color:${c.color}" ${tag ? `aria-label="${c.label} of ${SUIT[c.sym] || c.sym}"` : ''} ${extra || ''}>${c.label}<i>${c.sym}</i></${tag || 'span'}>`;
+  const sorted = a => a.slice().sort((x, y) => y.rank - x.rank);
+  const names = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const money = n => (n < 0 ? '-$' : '+$') + Math.abs(n).toFixed(2).replace(/\.00$/, '');
+  function show(html, label, off) {
+    $('steps').innerHTML = STEPS.map((s, i) => `<li class="${i === step ? 'on' : i < step ? 'done' : ''}" ${i === step ? 'aria-current="step"' : ''}>${s}</li>`).join('');
+    $('stage').innerHTML = html; $('go').textContent = label; $('go').disabled = !!off;
+  }
+  function putt() {
+    const y = P[0];
+    show(`<h2>Your putts earn your cards</h2><p>Here is your front nine. You just enter putts with each score.</p>
+      <table><tr>${y.putts.map((_, i) => `<th scope="col">${i + 1}</th>`).join('')}</tr><tr>${y.putts.map(n => `<td class="${n === 1 ? 'two' : n > 2 ? 'none' : ''}">${n}</td>`).join('')}</tr></table>
+      <div class="key"><div><b>1 putt or a chip-in:</b> 2 cards</div><div><b>2 putts:</b> 1 card</div><div><b>3 putts or more:</b> no cards</div></div>
+      ${P.map(p => `<div class="tot top"><span class="n">${p.playerId}</span><span class="r">${p.count} cards</span></div>`).join('')}`, 'Deal the cards');
+  }
+  const others = () => P.slice(1).map(p => `<div class="seat"><div class="top"><span class="n">${p.playerId}</span><span class="r">${p.count} cards</span></div><div class="cards" aria-hidden="true">${p.cards.map(() => '<span class="c back"></span>').join('')}</div></div>`).join('');
+  function deal() {
+    deck = createPokerDeck(); sel = []; swapped = [];
+    P.forEach(p => { p.cards = deck.splice(0, p.count); });
+    show(`<h2>You get ${P[0].count} cards</h2><p>More good putts mean more cards to choose from. Only your best 5 count.</p><div class="cards">${sorted(P[0].cards).map((c, i) => card(c, 'in', '', `style2 `).replace('style2 ', '').replace('style="', `style="animation-delay:${i * 90}ms;`)).join('')}</div><div style="height:10px"></div>${others()}`, 'Go to the trade');
+  }
+  function trade() {
+    const y = P[0], done = swapped.length > 0, h = evaluateBestPokerHand(y.cards);
+    show(`<h2>${done ? 'Your new cards' : 'Trade in up to 2 cards'}</h2><p>${done ? 'The new ones have a green edge. You get one trade each nine.' : 'Tap the cards you want to give back. You can also keep them all.'}</p>
+      <div class="cards">${sorted(y.cards).map(c => card(c, sel.includes(c.id) ? 'sel' : swapped.includes(c.id) ? 'new' : '', 'button', `type="button" data-c="${c.id}" aria-pressed="${sel.includes(c.id)}" ${done ? 'disabled style2' : ''}`).replace(' style2', '')).join('')}</div>
+      <p class="note">Your best hand right now: <b>${h.name}</b></p>`, done ? 'Final Call: show the hands' : sel.length ? `Trade ${sel.length} card${sel.length > 1 ? 's' : ''}` : 'Keep them all');
+    $('stage').querySelectorAll('[data-c]').forEach(b => { b.style.opacity = 1; b.onclick = () => {
+      const id = b.dataset.c;
+      if (sel.includes(id)) sel = sel.filter(x => x !== id); else if (sel.length < 2) sel.push(id); else return;
+      trade(); const again = $('stage').querySelector(`[data-c="${id}"]`); if (again) again.focus({ preventScroll: true });
+    }; });
+  }
+  function swap(p, ids) { const got = deck.splice(0, ids.length); p.cards = p.cards.filter(c => !ids.includes(c.id)).concat(got); return got.map(c => c.id); }
+  function reveal() {
+    const mine = ++run;
+    P.forEach(p => { p.hand = evaluateBestPokerHand(p.cards); });
+    const win = getPokerWinners(P), order = P.slice().sort((a, b) => compareScoreArr(a.hand.score, b.hand.score));
+    let n = still ? P.length : 0;
+    const draw = () => {
+      if (mine !== run) return;
+      const end = n >= P.length;
+      const seat = (p, i) => { const up = i < n, w = end && win.includes(p.playerId); return `<div class="seat ${w ? 'won' : ''}"><div class="top"><span class="n">${p.playerId}</span><span class="r">${up ? p.hand.name : ''}</span></div><div class="cards">${up ? sorted(p.cards).map(c => card(c, p.hand.winIds.includes(c.id) ? 'win' : 'dim')).join('') : p.cards.map(() => '<span class="c back"></span>').join('')}</div></div>`; };
+      show(`<h2>${end ? (win.length > 1 ? `${names(win)} tie` : win[0] === 'You' ? 'You win the front nine' : `${win[0]} wins the front nine`) : 'Final Call'}</h2><p>${end ? 'The bright cards are each player’s best 5.' : 'Hands turn over from lowest to highest.'}</p>${(end ? order.map((p, i) => [p, i]).reverse() : order.map((p, i) => [p, i])).map(x => seat(x[0], x[1])).join('')}`, 'See the payout', !end);
+      if (!end) setTimeout(() => { n++; draw(); }, n ? 1300 : 900);
+    };
+    P.win = win; draw();
+  }
+  function payout() {
+    const pot = BUY * P.length, each = +(pot / P.win.length).toFixed(2);
+    show(`<h2>${P.win.length > 1 ? `${names(P.win)} split the pot` : P.win[0] === 'You' ? 'You take the pot' : `${P.win[0]} takes the pot`}</h2><p>Everyone put in $${BUY} for the front nine.</p><div class="big" style="margin-bottom:14px">$${pot} pot</div>
+      ${P.slice().sort((a, b) => P.win.includes(b.playerId) - P.win.includes(a.playerId)).map(p => { const w = P.win.includes(p.playerId); return `<div class="pay ${w ? 'won' : ''}"><span class="n">${p.playerId}<br><small style="font-size:17px;font-weight:600">${p.hand.name}</small></span><span class="n">${money((w ? each : 0) - BUY)}</span></div>`; }).join('')}
+      <p class="note">The back nine is a new deal with its own pot. The app counts the cards and adds up the money for you.</p>`, 'Play another sample hand');
+  }
+  const screens = [putt, deal, trade, reveal, payout];
+  $('go').onclick = () => {
+    if (step === 2 && !swapped.length && sel.length) { swapped = swap(P[0], sel); sel = []; trade(); return; }
+    // The others trade their two lowest cards that are not helping them
+    if (step === 2) P.slice(1).forEach(p => { const keep = evaluateBestPokerHand(p.cards).winIds; swap(p, sorted(p.cards).filter(c => !keep.includes(c.id)).slice(-2).map(c => c.id)); });
+    step = (step + 1) % screens.length; screens[step](); scrollTo(0, 0);
+  };
+  putt();
+})();
+</script>
+</body>
+</html>
