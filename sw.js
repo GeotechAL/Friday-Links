@@ -2,7 +2,7 @@
 const CACHE = 'friday-links-v1';
 const TILES = 'friday-links-tiles-v1';
 const PAGES = ['index.html', 'watch.html'];
-const SOUNDS = ['sounds/birdie.mp3', 'sounds/eagle.mp3', 'sounds/ace.mp3'];
+const SOUNDS = ['sounds/birdie.mp3', 'sounds/eagle.mp3', 'sounds/ace.mp3', 'sounds/par.mp3'];
 const LIBS = [
   'https://cdn.tailwindcss.com/3.4.17',
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js',

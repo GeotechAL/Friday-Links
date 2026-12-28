@@ -1702,8 +1702,12 @@
           if (flMineTimer) clearInterval(flMineTimer);
           flMineTimer = setInterval(() => { if (state.activeRound && state.activeRound.started) { flPollMine(); if (flDonePending) flShowDone(); } }, 4000);
           if (supaLivePollTimer) clearInterval(supaLivePollTimer);
+          let flBeat = 0;
           supaLivePollTimer = setInterval(async () => {
             if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+            // Every 5 seconds while anyone is playing, every 10 the rest of the time
+            const playing = isRoundActive() || Object.values(remoteLiveScores || {}).some(r => r && r.started && flRowDay(r) === flToday());
+            if (!playing && ++flBeat % 2) return;
             if (!supaClient || !supaInitialPullDone || supaApplyingRemote) return;
             const me = getCurrentPlayer();
             if (!me) return;
@@ -1727,7 +1731,7 @@
               }
               if (!gs.error && gs.data && gs.data.updated_at !== flLastGroupTs && shouldRefreshOnRemoteUpdate()) await pullCloudState(false);
             } catch (_) {}
-          }, 10000);
+          }, 5000);
         } catch (err) {
           setSyncStatus('error', err && err.message ? err.message : 'Init failed');
         }
@@ -3351,6 +3355,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.28.8', d: '2026-12-28', t: 'Claps for par too', n: ['Make a par and you get a short round of applause. Birdies and better still get the bigger crowd.', 'Applause now starts about 8 seconds after a score is saved, so all the phones clap at close to the same time.'] },
         { v: '2026.12.28.7', d: '2026-12-28', t: 'Real applause', n: ['Birdies, eagles and holes-in-one now get a recording of a real crowd clapping.'] },
         { v: '2026.12.28.6', d: '2026-12-28', t: 'The crowd goes wild', n: ['Make a birdie and you will hear applause. Eagles get a bigger crowd, and a hole-in-one gets a roar.', 'It plays on every phone with the app open and the sound on. Put your phone on silent if others are hitting.', 'To turn it off, go to Games, open More at the bottom, and tap Applause.'] },
         { v: '2026.12.28.5', d: '2026-12-28', t: 'Cleaner Times screen', n: ['The Times screen no longer repeats the same numbers. Who is in, maybe or out shows once, on the tee time itself.', 'The rule book finds the right answer first more often.'] },
@@ -10368,7 +10373,7 @@
           storageSet(FL_ALERT_KEY, turnOn ? 'on' : 'off');
           if (turnOn && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (_) {} }
           renderAll();
-          showToast(turnOn ? 'You will see birdies and lead changes while the app is open.' : 'Live alerts are off.');
+          showToast(turnOn ? 'You will see pars, birdies and lead changes while the app is open.' : 'Live alerts are off.');
         });
         on('[data-flg-scores]', b => openGameScoresModal(b.dataset.flgScores));
         on('[data-flg-card-setup]', b => openCourseSetupModal(b.dataset.flgCardSetup));
@@ -11161,7 +11166,7 @@
 
       // ================= CROWD APPLAUSE =================
       // Real applause, about 40 people. Recordings by Joseph Sardin, BigSoundBank.com, public domain (CC0).
-      const FL_CROWD_KEY = 'friday_links_crowd_v1', FL_CROWD_FILES = ['sounds/birdie.mp3', 'sounds/eagle.mp3', 'sounds/ace.mp3'];
+      const FL_CROWD_KEY = 'friday_links_crowd_v1', FL_CROWD_FILES = ['sounds/birdie.mp3', 'sounds/eagle.mp3', 'sounds/ace.mp3', 'sounds/par.mp3'], FL_PAR_CLAP = 3;
       let flAudio = null;
       const flCrowdMade = {};
       function flCrowdOn() { return storageGet(FL_CROWD_KEY) !== 'off'; }
@@ -11175,7 +11180,7 @@
           if (navigator.audioSession) navigator.audioSession.type = 'ambient';
           if (!flAudio || flAudio.state === 'closed') flAudio = new A();
           if (flAudio.state !== 'running') flAudio.resume().catch(() => {});
-          [0, 1, 2].forEach(flCrowdBuffer);
+          FL_CROWD_FILES.forEach((f, i) => flCrowdBuffer(i));
         } catch (_) {}
       }
       ['pointerup', 'touchend', 'click'].forEach(n => window.addEventListener(n, () => { if (!flAudio || flAudio.state !== 'running') flAudioReady(); }, { capture: true, passive: true }));
@@ -11194,9 +11199,12 @@
         const asked = Date.now();
         const play = () => flCrowdBuffer(level).then(sound => {
           if (flAudio.state !== 'running' || Date.now() - asked > 4000) return; // late applause is worse than none
+          if (level === FL_PAR_CLAP && flCrowdNow) return; // a par never cuts off a bigger crowd
           try { if (flCrowdNow) flCrowdNow.stop(); } catch (_) {}
+          window._flApplaudedAt = Date.now();
           const s = flCrowdNow = flAudio.createBufferSource();
           s.buffer = sound; s.connect(flAudio.destination); s.start();
+          s.onended = () => { if (flCrowdNow === s) flCrowdNow = null; };
           window._flApplauded = (window._flApplauded || []).concat(level);
         }).catch(() => {});
         if (flAudio.state === 'running') play(); else flAudio.resume().then(play).catch(() => {});
@@ -11212,10 +11220,24 @@
           }
         } catch (_) {}
       }
+      // Phones hear about a score at different moments, so each one waits until the same time: 8 seconds
+      // after the score was saved. Phones set their own clocks closely enough for that to line up.
+      const FL_CHEER_WAIT = 8000;
+      function flCheerLater(pid, hole, score, level, savedAt, msg) {
+        const age = savedAt ? Date.now() - savedAt : FL_CHEER_WAIT;
+        // A phone with a wrong clock, or one that heard late, does not wait
+        const wait = age >= 0 && age < FL_CHEER_WAIT ? FL_CHEER_WAIT - age : 0;
+        setTimeout(() => {
+          // Skip it if the score was corrected in the meantime
+          const now = flScoresFor(pid).holes.find(h => Number(h.hole) === hole);
+          if (!now || Number(now.score) !== score || !flAlertsOn()) return;
+          flNotify(msg);
+          if (age < 60000) flApplaud(level); // old news gets the message without the noise
+        }, wait);
+      }
       function flCheckAlerts() {
         if (!flAlertsReady && !supaInitialPullDone && performance.now() < 12000) return; // wait for the group's scores first
         const news = [];
-        let crowd = -1;
         state.players.forEach(p => {
           const s = flScoresFor(p.id), me = p.id === state.currentPlayerId;
           if (!s.live) { flSeen[p.id] = { course: null, h: {} }; return; }
@@ -11228,9 +11250,9 @@
             const n = Number(h.hole), d = Number(h.score) - flPar(c, n), ace = Number(h.score) === 1;
             if (seen.h[n]) return;
             seen.h[n] = 1;
-            if (old || (d >= 0 && !ace)) return;
-            crowd = Math.max(crowd, ace || d <= -3 ? 2 : d === -2 ? 1 : 0);
-            news.push(`👏 ${me ? 'You' : flNick(p.id)} ${ace ? 'made a hole-in-one on' : d === -1 ? 'birdied' : d === -2 ? 'eagled' : 'made an albatross on'} ${n}!`);
+            if (old || (d > 0 && !ace)) return;
+            const level = ace || d <= -3 ? 2 : d === -2 ? 1 : d === -1 ? 0 : FL_PAR_CLAP;
+            flCheerLater(p.id, n, Number(h.score), level, flHoleTime(h), `👏 ${me ? 'You' : flNick(p.id)} ${ace ? 'made a hole-in-one on' : d === 0 ? 'made par on' : d === -1 ? 'birdied' : d === -2 ? 'eagled' : 'made an albatross on'} ${n}!`);
           });
         });
         flAlertsReady = true;
@@ -11244,7 +11266,6 @@
           }
         }
         if (news.length) flNotify(news.slice(0, 2).join(' '));
-        if (crowd >= 0 && flAlertsOn()) flApplaud(crowd);
       }
 
       // ================= GROUP KEY (KEEPS STRANGERS OUT) =================
@@ -13483,7 +13504,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.28.7';
+      var VERSION = '2026.12.28.8';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
