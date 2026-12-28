@@ -891,6 +891,7 @@
       let syncStatus = 'local'; // local | syncing | live | offline | error
       let syncNote = 'Saved locally in this browser.';
       const GROUP_KEY = 'friday_links_group_key_v1';
+      const DEVICE_REG = 'friday_links_device_reg_v1';
       let groupKey = '';
       const WHO_KEY = 'friday_links_watch_who_v1';
       let wantedPlayer = null;
@@ -1922,6 +1923,36 @@
         if (!wantedPlayer && state.players.length > 1) askWho();
       }
 
+      // This watch makes its own private key and lists only a fingerprint of it, so nobody has to type anything
+      let regBusy = false;
+      async function registerDevice() {
+        const pid = wantedPlayer, me = pid && state.players.find(p => p.id === pid), stamp = pid + '|' + todayIso();
+        if (regBusy || !me || document.hidden || !window.crypto || !crypto.subtle || typeof TextEncoder !== 'function' || storageGet(DEVICE_REG) === stamp) return;
+        regBusy = true;
+        const slug = getSupabaseConfig().groupSlug, json = { 'Content-Type': 'application/json' };
+        try {
+          let lock = null;
+          try { lock = await rest('rpc/fl_key_ok', { method: 'POST', headers: json, body: JSON.stringify({ slug }) }); }
+          catch (e) { if (!/Server 404/.test(e.message)) return; } // 404 means there is no lock yet
+          if (typeof lock === 'boolean') { if (lock) storageSet(DEVICE_REG, stamp); return; }
+          let key = groupKey || String(storageGet(GROUP_KEY) || '');
+          if (!key) {
+            const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            key = 'FLD' + Array.from(crypto.getRandomValues(new Uint8Array(32)), b => a[b & 31]).join('');
+            storageSet(GROUP_KEY, key);
+          }
+          if (storageGet(GROUP_KEY) !== key) return; // this browser does not keep anything
+          const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+          const print = Array.from(new Uint8Array(h), b => b.toString(16).padStart(2, '0')).join('');
+          await rest('live_scores?on_conflict=group_slug,player_id', { method: 'POST', headers: Object.assign({ Prefer: 'resolution=merge-duplicates,return=representation' }, json),
+            body: JSON.stringify({ group_slug: slug + '-devices', player_id: print, player_name: me.name, started: false, holes: { p: pid, kind: 'watch' }, updated_at: new Date().toISOString() }) });
+          groupKey = key;
+          storageSet(DEVICE_REG, stamp);
+        } catch (_) {} finally { regBusy = false; }
+      }
+      setInterval(registerDevice, 15000);
+      setTimeout(registerDevice, 4000);
+
       // Ask once whose watch this is, so it follows the right phone
       function askWho() {
         if (document.getElementById('who-panel')) return;
@@ -2523,7 +2554,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.12';
+      var VERSION = '2026.12.27.13';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

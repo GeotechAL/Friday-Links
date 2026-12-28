@@ -1439,6 +1439,7 @@
             if (flReconcile(remState)) setTimeout(scheduleCloudPush, 0);
           }
           supaInitialPullDone = true;
+          setTimeout(flRegisterDevice, 1500);
           const nextRemote = {};
           const _meNow = getCurrentPlayer();
           (lsRes.data || []).forEach(row => {
@@ -1606,6 +1607,7 @@
           return;
         }
         try {
+          flClientKey = flGroupKey();
           supaClient = window.supabase.createClient(cfg.url, cfg.anonKey, flGroupKey() ? { global: { headers: { 'x-group-key': flGroupKey() } } } : undefined);
           pullCloudState(false);
 
@@ -1716,7 +1718,7 @@
             </form>
 
             <div class="pt-3 border-t border-cream-200 space-y-2">
-              <label class="block text-xs font-semibold text-stone-600">Group key<input id="fl-key-in" autocomplete="off" autocapitalize="characters" value="${escapeHtml(flGroupKey())}" class="mt-1 w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm font-bold tracking-wider"></label>
+              <label class="block text-xs font-semibold text-stone-600">Group key<input id="fl-key-in" autocomplete="off" autocapitalize="characters" value="${escapeHtml(flOwnKey(flGroupKey()) ? '' : flGroupKey())}" class="mt-1 w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm font-bold tracking-wider"></label>
               <div class="grid grid-cols-2 gap-2"><button type="button" id="fl-key-save" class="touch-target rounded-xl bg-fairway-700 text-white text-xs font-bold">Save key</button><button type="button" id="fl-key-link" class="touch-target rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Copy group link</button></div>
               <p class="text-[11px] text-stone-500">The group link includes the key. Send it only to your players.</p>
             </div>
@@ -1730,8 +1732,8 @@
             </div>
           </div>
         `, (body) => {
-          body.querySelector('#fl-key-save').addEventListener('click', () => { storageSet(FL_GROUP_KEY, flCleanKey(body.querySelector('#fl-key-in').value)); initSupabaseSync(); closeModal(); showToast('Group key saved'); });
-          body.querySelector('#fl-key-link').addEventListener('click', () => { if (!flGroupKey()) { showToast('Save the group key first.', 'gold'); return; } copyText(new URL('./', location.href).href + flShareHash()); });
+          body.querySelector('#fl-key-save').addEventListener('click', () => { const k = flCleanKey(body.querySelector('#fl-key-in').value); if (!k && flOwnKey(flGroupKey())) { showToast('Type the group key first.', 'gold'); return; } storageSet(FL_GROUP_KEY, k); storageSet(FL_DEVICE_REG, ''); initSupabaseSync(); closeModal(); showToast('Group key saved'); });
+          body.querySelector('#fl-key-link').addEventListener('click', () => { if (!flShareHash()) { showToast('Save the group key first.', 'gold'); return; } copyText(new URL('./', location.href).href + flShareHash()); });
           const keyInp = body.querySelector('#supa-anon-input');
           const toggleKeyBtn = body.querySelector('#supa-toggle-key-btn');
           if (keyInp && toggleKeyBtn) {
@@ -3328,6 +3330,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.27.13', d: '2026-12-27', t: 'Please open the app once', n: ['We are making Friday Links more private for our group.', 'Open the app once in the next week, the way you usually do. If you use a watch, open Friday Links on it once too.', 'That is all. There is nothing to type or set up.'] },
         { v: '2026.12.27.12', d: '2026-12-27', t: 'Pocket Mode', n: ['During a round, the Caddy screen turns into big, simple distances on a black screen after 20 seconds without a touch.', 'It ignores touches in your pocket and keeps sending distances to your watch.', 'Press and hold the button at the bottom to go back. Do not lock the phone, or the distances stop.', 'You can also tap Pocket Mode to open it, or tap Auto to turn the automatic part off.'] },
         { v: '2026.12.27.11', d: '2026-12-27', t: 'Easier taps on the watch', n: ['Tap the big distance number on the watch to refresh it.', 'Double taps should no longer zoom the watch screen in.'] },
         { v: '2026.12.27.10', d: '2026-12-27', t: 'Test your watch from home', n: ['The watch now shows the distance to the green from anywhere, even many miles away.'] },
@@ -10918,13 +10921,66 @@
           history.replaceState(null, '', u.href.replace(/#$/, ''));
         } catch (_) {}
       }
-      function flShareHash() { const k = flGroupKey(); return k ? '#k=' + k : ''; }
+      // Before the lock is on, links stay short. After it, they carry a key so they keep opening.
+      function flShareHash() { const k = flGroupKey(); return k && (!flOwnKey(k) || storageGet(FL_LOCK_ON) === '1') ? '#k=' + k : ''; }
+
+      // Each device makes its own private key and lists only a fingerprint of it, so nobody has to type anything.
+      const FL_LOCK_ON = 'friday_links_lock_on_v1', FL_DEVICE_REG = 'friday_links_device_reg_v1';
+      let flClientKey = '', flRegBusy = false;
+      function flOwnKey(k) { return /^FLD[A-Z0-9]{32}$/.test(k); }
+      function flNewDeviceKey() {
+        const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        return 'FLD' + Array.from(crypto.getRandomValues(new Uint8Array(32)), b => a[b & 31]).join('');
+      }
+      async function flFingerprint(s) {
+        const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+        return Array.from(new Uint8Array(h), b => b.toString(16).padStart(2, '0')).join('');
+      }
+      async function flRegisterDevice() {
+        const pid = getClaimedPlayerId();
+        if (flRegBusy || flLocked || !pid || !supaClient || !supaInitialPullDone || document.hidden || !window.crypto || !crypto.subtle) return;
+        const me = state.players.find(p => p.id === pid), stamp = pid + '|' + new Date().toLocaleDateString('en-CA');
+        if (!me || storageGet(FL_DEVICE_REG) === stamp) return;
+        flRegBusy = true;
+        try {
+          const lock = await supaClient.rpc('fl_key_ok', { slug: getSupabaseConfig().groupSlug });
+          if (!lock.error && typeof lock.data === 'boolean') {
+            // The lock is on, so the list is closed. This device either has a key by now or gets asked for one.
+            if (lock.data) { storageSet(FL_LOCK_ON, '1'); storageSet(FL_DEVICE_REG, stamp); }
+            return;
+          }
+          if (!flGroupKey()) storageSet(FL_GROUP_KEY, flNewDeviceKey());
+          const { error } = await supaClient.from('live_scores').upsert({
+            group_slug: getSupabaseConfig().groupSlug + '-devices', player_id: await flFingerprint(flGroupKey()), player_name: me.name,
+            started: false, holes: { p: pid, kind: 'phone', app: flOnHomeScreen() }, updated_at: new Date().toISOString()
+          }, { onConflict: 'group_slug,player_id' });
+          if (!error) storageSet(FL_DEVICE_REG, stamp);
+        } catch (_) {} finally { flRegBusy = false; }
+      }
+      setInterval(flRegisterDevice, 15000);
+
+      // Captain only: who has opened the app since this began, so nobody is left out when the lock goes on
+      async function flShowReady(box) {
+        if (!box || !supaClient) return;
+        const lock = await supaClient.rpc('fl_key_ok', { slug: getSupabaseConfig().groupSlug });
+        if (!lock.error && lock.data === true) { box.innerHTML = '<p class="text-sm font-bold text-emerald-700">The lock is on. Only your group can open the data.</p>'; return; }
+        const { data, error } = await supaClient.from('live_scores').select('*').eq('group_slug', getSupabaseConfig().groupSlug + '-devices');
+        if (error || !Array.isArray(data)) { box.innerHTML = '<p class="text-sm text-stone-600">Could not load the list. Check your signal and try again.</p>'; return; }
+        const by = {};
+        data.forEach(r => { const h = r.holes || {}; if (h.p) (by[h.p] = by[h.p] || []).push(h.kind === 'watch' ? 'watch' : 'phone'); });
+        const people = state.players.slice().sort((a, b) => !!by[a.id] - !!by[b.id] || a.name.localeCompare(b.name));
+        const hasPhone = p => (by[p.id] || []).includes('phone'), n = people.filter(hasPhone).length;
+        const say = p => { const l = by[p.id] || [], c = k => l.filter(x => x === k).length; return ['phone', 'watch'].filter(c).map(k => c(k) > 1 ? c(k) + ' ' + k + (k === 'watch' ? 'es' : 's') : k).join(' and '); };
+        box.innerHTML = `<p class="text-sm font-bold text-fairway-900">${n} of ${people.length} phones ready</p><ul class="divide-y divide-cream-200">${people.map(p => `<li class="flex items-center justify-between gap-2 py-2 text-sm"><span class="font-semibold text-fairway-900">${escapeHtml(p.name)}</span><span class="${hasPhone(p) ? 'text-emerald-700' : 'text-amber-700'} font-bold text-xs">${hasPhone(p) ? '✓ ' + say(p) : by[p.id] ? 'Watch only' : 'Not yet'}</span></li>`).join('')}</ul>`;
+      }
       // An empty answer can mean "new group" or "wrong key". Ask the database which one it is.
       async function flCheckLocked() {
         try {
           const { data, error } = await supaClient.rpc('fl_key_ok', { slug: getSupabaseConfig().groupSlug });
           flLocked = !error && data === false;
         } catch (_) { flLocked = false; }
+        // This device got its key after it connected, so connect again with it before asking for one
+        if (flLocked && flGroupKey() && flGroupKey() !== flClientKey) { flLocked = false; setTimeout(initSupabaseSync, 0); return true; }
         if (flLocked) flAskKey();
         return flLocked;
       }
@@ -10938,7 +10994,7 @@
           <h2 class="font-serif text-xl font-bold text-fairway-900">Enter the group key</h2>
           <p class="text-xs text-stone-600">Your captain can text it to you. You only need to do this once on each device.</p>
           <input name="k" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Group key" placeholder="XXXX-XXXX-XXXX" class="w-full px-3 py-3 rounded-xl border border-cream-300 bg-white text-lg font-bold tracking-wider text-center">
-          <p role="alert" class="text-xs font-semibold text-red-700">${flGroupKey() ? 'The saved key is not right for this group.' : ''}</p>
+          <p role="alert" class="text-xs font-semibold text-red-700">${flGroupKey() && !flOwnKey(flGroupKey()) ? 'The saved key is not right for this group.' : ''}</p>
           <button class="touch-target w-full py-3 rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Continue</button>
           <button type="button" data-later class="touch-target w-full py-2 text-xs font-semibold text-stone-600">Use this phone without syncing</button></form>`;
         d.querySelector('[data-later]').addEventListener('click', () => d.remove());
@@ -11312,6 +11368,7 @@
 
             <!-- Full Custom What's in My Bag Editor -->
             ${flAvatarPickerHtml(me)}
+            ${isProtectedCaptain(me) && getClaimedPlayerId() === me.id ? `<section class="lg:col-span-12 card-club rounded-2xl p-5 space-y-3"><div><h3 class="font-serif text-lg font-bold text-fairway-900">Who is ready for the lock</h3><p class="text-sm text-stone-600">Only you see this. A phone or watch is ready once it has opened Friday Links.</p></div><div id="fl-ready" class="space-y-2"><p class="text-sm text-stone-500">Loading…</p></div></section>` : ''}
             ${flOnHomeScreen() ? '' : `<section class="card-club rounded-2xl p-5 space-y-3"><h3 class="font-serif text-lg font-bold text-fairway-900">Put the app on your phone</h3><p class="text-sm text-stone-600">Open Friday Links with one tap, like your other apps.</p><button type="button" id="fl-home-btn" class="touch-target w-full rounded-xl bg-gold-400 text-fairway-900 text-sm font-bold">Show me how</button></section>`}
             <section class="lg:col-span-12 card-club rounded-2xl p-4 space-y-3">
               <div><h3 class="font-serif text-lg font-bold text-fairway-900">${escapeHtml(flNick(me.id))}'s watch</h3>
@@ -11430,6 +11487,7 @@
         const _profPinBtn = container.querySelector('#profile-change-pin-btn');
         if (_profPinBtn) _profPinBtn.addEventListener('click', openChangeMyPinModal);
         container.querySelector('#fl-home-btn')?.addEventListener('click', () => flOpenHome());
+        flShowReady(container.querySelector('#fl-ready')).catch(() => {});
         const _profSwitchBtn = container.querySelector('#profile-switch-welcome-btn');
         if (_profSwitchBtn) _profSwitchBtn.addEventListener('click', () => openFirstTimeWelcomeOverlay(true));
         container.querySelectorAll('[data-fl-watch]').forEach(b => b.addEventListener('click', () => openWatchSetupModal(b.dataset.flWatch)));
@@ -13122,7 +13180,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.27.12';
+      var VERSION = '2026.12.27.13';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
