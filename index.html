@@ -3383,6 +3383,9 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.28.3', d: '2026-12-28', t: 'New game: Skins', n: ['Low score by itself wins the hole. If it is tied, the skin rolls over and the next hole is worth more.', 'Play for points or for dollars per hole. The app keeps track of the roll over.', 'Add it when you start a round, or from Games. The rules are under How to play.', 'The golf words list under How to play is much bigger now, from ace to whiff.'] },
+        { v: '2026.12.28.3', d: '2026-12-28', t: 'Ending a round', n: ['If you end a round early, the app now asks what to do with today’s games, so they are not left in play by mistake.'] },
+        { v: '2026.12.28.2', d: '2026-12-28', t: 'Putting Poker cards stay secret', n: ['You now see and trade only your own cards. The other hands stay face down until Final Call.', 'The front 9 and back 9 are separate. Each gets a fresh shuffle and its own Final Call.', 'You can see who is ready and who is still deciding. No phone with you? The captain can hand you theirs.'] },
         { v: '2026.12.28.1', d: '2026-12-28', t: 'Try a hand of Putting Poker', n: ['New to Putting Poker? You can now play a sample hand, from the putts to the payout.', 'Go to Games, How to play, Putting Poker, and tap Try a sample hand. It uses made-up players and no real money.'] },
         { v: '2026.12.27.16', d: '2026-12-27', t: 'A real tournament board', n: ['The live leaderboard moved to the Caddy screen. Tap Leaderboard at the top, and My hole to go back.', 'It looks like the big board at a tournament, and shows today’s games too.', 'During a round, the leaders and your own spot show under your distances.'] },
         { v: '2026.12.27.15', d: '2026-12-27', t: 'Stableford on the leaderboard', n: ['The leaderboard has a new Points button for Stableford. It opens there by itself when Stableford is being played that day.', 'The Net, Gross and Birdies buttons now work on the Times screen too.'] },
@@ -5580,19 +5583,19 @@
           const r = flGameResult(g), meta = FL_ALL_GAMES[g.type], started = r.rows.some(x => x.thru) || r.doneHoles.length;
           const level = r.rows.length > 1 && r.rows.every(x => x.text === r.rows[0].text);
           const lead = row => started && !level && (r.settled ? (r.winners || []).some(id => row.ids.includes(id)) : row.thru && row.text === r.rows[0].text);
-          const cash = row => { if (!r.settled || !r.stake) return ''; const m = row.ids.reduce((s, id) => s + r.byPlayer[id].net, 0) / row.ids.length; return Math.abs(m) > 0.004 ? ` ${flMoney(m)}${row.ids.length > 1 ? ' each' : ''}` : ''; };
+          const cash = row => { if (!(r.settled || r.live) || !r.stake) return ''; const m = row.ids.reduce((s, id) => s + r.byPlayer[id].net, 0) / row.ids.length; return Math.abs(m) > 0.004 ? ` ${flMoney(m)}${row.ids.length > 1 ? ' each' : ''}` : ''; };
           const tile = (row, i) => flTile('g' + g.id + row.key, row.text);
           const rows = !started ? line(nicks(g.players) + '. Waiting for the first score.')
             : r.rows.length === 2 ? `<span class="tb-vs">${r.rows.map(row => `<span class="tb-t${lead(row) ? ' lead' : ''}">${nicks(row.ids)}<strong class="${flUnder(row.text)}${tile(row)}">${row.text}</strong>${cash(row)}</span>`).join('')}</span>`
             : r.rows.filter(row => row.thru).map(row => `<span class="tb-grow${lead(row) ? ' lead' : ''}"><span class="tb-t">${nicks(row.ids)}${cash(row) ? `<span style="margin-left:auto;padding-left:8px;font-weight:600">${cash(row)}</span>` : ''}</span><span class="tb-t${flUnder(row.text)}${tile(row)}">${row.text}</span></span>`).join('');
-          return `<button type="button" class="tb-game" data-tb-game="${g.id}">${top(meta.icon, meta.name, r.settled ? 'Final' : started ? 'Thru ' + Math.max(...r.rows.map(x => x.thru || 0)) : 'Not started')}${rows}</button>`;
+          return `<button type="button" class="tb-game" data-tb-game="${g.id}">${top(meta.icon, meta.name, r.settled ? 'Final' : started ? 'Thru ' + Math.max(...r.rows.map(x => x.thru || 0)) : 'Not started')}${rows}${started && g.type === 'skins' && r.next ? line(`Hole ${r.next} is worth ${r.carry + 1} skin${r.carry ? 's' : ''}`) : ''}</button>`;
         });
         ['sixes', 'poker', 'ctp'].filter(k => state[k] && state[k].gameDate === flToday()).forEach(k => {
           let txt = 'Tap to see it';
           try {
             if (k === 'sixes') { const s = computeSixesStandings(state.sixes.players, flSixesResults(state.sixes), state.sixes.buyIn); txt = s.hasAny ? `${nicks(s.winners)} on top with ${s.maxPts} pts` : 'Waiting for the first match'; }
             else if (k === 'ctp') { const h = computeCtpPayouts(flPool(state.ctp), state.ctp.buyIn, state.ctp.holes).holeResults.filter(x => x.winners.length); txt = h.length ? h.map(x => `Hole ${x.holeNum}: ${nicks(x.winners)}`).join('<br>') : 'Nobody is on a green yet'; }
-            else txt = state.poker.revealed ? 'The hands are up. Tap to see who won.' : 'Hands stay hidden until Final Call';
+            else { const ns = [flPokerNine(state.poker, 'front'), flPokerNine(state.poker, 'back')].filter(n => n.dealt); txt = ns.length ? ns.map(n => `${n.nine === 'front' ? 'Front' : 'Back'} 9: ${n.up ? (n.winners.length ? `${nicks(n.winners)} with ${escapeHtml(n.rows.find(r => r.playerId === n.winners[0]).hand.name)}` : 'no winner') : 'waiting for Final Call'}`).join('<br>') : 'Cards are dealt after the round'; }
           } catch (_) {}
           out.push(`<button type="button" class="tb-game" data-tb-game="${k}">${top(FL_ALL_GAMES[k].icon, FL_ALL_GAMES[k].name, '')}${line(txt)}</button>`);
         });
@@ -6869,6 +6872,32 @@
         showToast(`Round saved: ${saved.sum.score} (${saved.sum.toPar === 0 ? 'even' : saved.sum.toPar > 0 ? '+' + saved.sum.toPar : saved.sum.toPar})`);
         return true;
       }
+      // Games are shared, so they outlive one player's round. Ask what to do with them instead of leaving them behind.
+      function flAskAboutGames(saved) {
+        const me = state.currentPlayerId, day = flToday();
+        const mine = Object.keys(FL_ALL_GAMES).map(k => ({ k, g: flGameToday(k, me) })).filter(x => x.g && !(FL_GAME_META[x.k] && flGameResult(x.g).settled));
+        const list = saved ? mine.filter(x => FL_GAME_META[x.k]) : mine; // after a saved round, poker still has to be dealt
+        const others = [...new Set(list.flatMap(x => x.g.players))].filter(id => id !== me);
+        const live = others.filter(id => { const r = remoteLiveScores && remoteLiveScores[id]; return r && r.started && flRowDay(r) === day; });
+        if (!list.length || (saved && live.length)) return;
+        const names = `<strong>${flJoin(list.map(x => FL_ALL_GAMES[x.k].name))}</strong>`, many = list.length > 1;
+        const note = live.length ? `<p class="text-sm font-bold text-amber-800">${flJoin(live.map(id => escapeHtml(flNick(id))))} ${live.length > 1 ? 'are' : 'is'} still playing. Taking ${many ? 'these games' : 'this game'} off removes ${many ? 'them' : 'it'} for everyone.</p>` : others.length ? `<p class="text-sm text-stone-600">Also in ${many ? 'these games' : 'this game'}: ${flJoin(others.map(id => escapeHtml(flNick(id))))}. This changes ${many ? 'them' : 'it'} for everyone.</p>` : '';
+        const btn = 'touch-target w-full px-4 py-3 rounded-xl text-sm font-bold ';
+        const gold = 'bg-gold-400 text-fairway-900', plain = 'border border-cream-300 bg-white text-stone-700';
+        openModal(saved ? 'Finish today’s games?' : 'What about today’s games?', `<div class="space-y-4"><p class="text-sm text-stone-700">${names} ${many ? 'are' : 'is'} still in play.${saved ? ' Finishing now counts only the holes where everyone has a score.' : ''}</p>${note}<div class="space-y-2"><button type="button" id="eg-yes" class="${btn}${live.length ? plain : gold}">${saved ? 'Finish' : 'Take'} ${many ? 'them' : 'it'}${saved ? ' now' : ' off'}</button><button type="button" id="eg-no" class="${btn}${live.length ? gold : plain}">Keep ${many ? 'them' : 'it'} going</button></div></div>`, body => {
+          body.querySelector('#eg-no').addEventListener('click', closeModal);
+          body.querySelector('#eg-yes').addEventListener('click', () => {
+            list.forEach(({ k, g }) => {
+              if (!FL_GAME_META[k]) { if (state[k].gameDate === day) state[k].gameDate = 'removed'; return; }
+              const now = flGames().find(x => x.id === g.id);
+              if (now && saved) flFinishGame(now); else state.groupGames = flGames().filter(x => x.id !== g.id);
+            });
+            closeModal(); saveState(); renderAll();
+            showToast(saved ? 'Games finished' : `${many ? 'Games' : 'Game'} taken off`);
+          });
+        });
+      }
+
       function openEndRoundModal(container) {
         const course = getCourse((state.activeRound && state.activeRound.courseId) || state.caddy.courseId);
         const sum = getActiveRoundSummary(course);
@@ -6906,6 +6935,7 @@
             closeModal();
             renderAll();
             showToast('Round ended', 'gold');
+            flAskAboutGames(false);
           });
           const saveBtn = body.querySelector('#er-save-btn');
           if (saveBtn) saveBtn.addEventListener('click', () => {
@@ -6917,6 +6947,7 @@
             closeModal();
             renderAll();
             showToast(`Saved ${saved.sum.loggedCount}-hole round to Scores & Trends and Leaderboard!`);
+            flAskAboutGames(true);
           });
         });
       }
@@ -6974,8 +7005,8 @@
           startingHole: 1,
           partners: [],
           trackScores: true,
-          sideGames: { bestball: false, stableford: false, wolf: false, sixes: false, poker: false, ctp: false },
-          stakes: {}, teams: {}, order: [], hcps: {}, hcpKey: '', basis: 'net', balls: 1, format: 'stroke', rulesOpen: ''
+          sideGames: { bestball: false, stableford: false, skins: false, wolf: false, sixes: false, poker: false, ctp: false },
+          stakes: {}, skinsUnit: 'points', teams: {}, order: [], hcps: {}, hcpKey: '', basis: 'net', balls: 1, format: 'stroke', rulesOpen: ''
         };
 
         // Includes courses just found by GPS that are not saved to the group yet
@@ -7398,6 +7429,7 @@
           const problem = k => {
             const g = FL_ALL_GAMES[k], n = inGame.length;
             if (k === 'sixes' && wizard.roundType !== '18') return 'Sixes needs all 18 holes.';
+            if (k === 'skins' && wizard.skinsUnit === 'money' && !(Number(wizard.stakes.skins) > 0)) return 'Enter the dollars per hole, or pick Points.';
             if (n < g.min) return `Needs ${g.min === g.max ? '' : 'at least '}${g.min} players. Add ${g.min - n} more above.`;
             if (n > g.max) return `Needs exactly ${g.max} players. You have ${n}.`;
             if (k === 'bestball') {
@@ -7416,6 +7448,7 @@
             const o = wizard.order;
             if (k === 'bestball') return `<div class="grid grid-cols-2 gap-2"><select data-sr-opt="format" aria-label="Format" class="${selCls}"><option value="stroke" ${wizard.format === 'stroke' ? 'selected' : ''}>Stroke play</option><option value="match" ${wizard.format === 'match' ? 'selected' : ''}>Match play</option></select><select data-sr-opt="balls" aria-label="Balls that count" class="${selCls}"><option value="1" ${Number(wizard.balls) === 1 ? 'selected' : ''}>Best 1 ball</option><option value="2" ${Number(wizard.balls) === 2 ? 'selected' : ''}>Best 2 balls</option></select></div>
               <div class="flex flex-wrap gap-1.5">${inGame.map(id => `<label class="inline-flex items-center gap-1 text-xs font-semibold text-stone-700">${nm(id)}<select data-sr-team="${escapeHtml(id)}" aria-label="Team for ${nm(id)}" class="${selCls}">${['A', 'B', 'C', 'D'].map(x => `<option ${wizard.teams[id] === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>`;
+            if (k === 'skins') return `<div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-cream-100 border border-cream-200" role="group" aria-label="Play for">${[['points', 'Points'], ['money', '$ per hole']].map(([k, l]) => `<button type="button" data-sk-unit="${k}" aria-pressed="${wizard.skinsUnit === k}" class="touch-target rounded-lg text-[13px] font-bold ${wizard.skinsUnit === k ? 'bg-fairway-800 text-white' : 'text-stone-600'}">${l}</button>`).join('')}</div>`;
             if (k === 'wolf' && inGame.length === 4) return `<div class="flex items-center justify-between gap-2 text-xs text-stone-700"><span><strong>Tee order:</strong> ${o.map(nm).join(', ')}</span><button type="button" data-sr-shuffle class="touch-target shrink-0 px-3 rounded-lg border border-cream-300 bg-white font-bold text-fairway-800">Shuffle</button></div>`;
             if (k === 'sixes' && inGame.length === 4) return `<div class="flex items-center justify-between gap-2 text-xs text-stone-700"><span><strong>First 6:</strong> ${nm(o[0])} + ${nm(o[1])} vs ${nm(o[2])} + ${nm(o[3])}</span><button type="button" data-sr-shuffle class="touch-target shrink-0 px-3 rounded-lg border border-cream-300 bg-white font-bold text-fairway-800">Shuffle</button></div>`;
             if (k === 'ctp') { const b = getRoundHoleBounds({ roundType: wizard.roundType }), p3 = []; for (let h = b.start; h <= b.end; h++) if (flPar(gCourse, h) === 3) p3.push(h); return `<div class="text-xs text-stone-700">${p3.length ? `<strong>Holes:</strong> ${p3.join(', ')}` : 'This course has no par 3s set. Add holes on the Games screen.'}</div>`; }
@@ -7433,8 +7466,9 @@
               </div>
               ${open ? `<div class="px-3 pb-3">${flRulesHtml(k)}</div>` : ''}
               ${on && !already[k] ? `<div class="px-3 pb-3 space-y-2.5">
-                <label class="flex items-center justify-between gap-2 text-xs font-semibold text-stone-700">${g.stake.replace('$', 'Dollars')}<input data-sr-stake="${k}" type="number" inputmode="decimal" min="0" step="0.25" value="${escapeHtml(String(wizard.stakes[k] ?? ''))}" placeholder="0 for fun" class="w-28 ${selCls} text-right"></label>
-                ${gameExtra(k)}
+                ${k === 'skins' ? gameExtra(k) : ''}
+                <label class="${k === 'skins' && wizard.skinsUnit !== 'money' ? 'hidden' : 'flex'} items-center justify-between gap-2 text-xs font-semibold text-stone-700">${g.stake.replace('$', 'Dollars')}<input data-sr-stake="${k}" type="number" inputmode="decimal" min="0" step="0.25" value="${escapeHtml(String(wizard.stakes[k] ?? ''))}" placeholder="0 for fun" class="w-28 ${selCls} text-right"></label>
+                ${k === 'skins' ? '' : gameExtra(k)}
                 ${bad ? `<p role="alert" class="text-xs font-bold text-red-700">${bad}</p>` : ''}
               </div>` : ''}
             </div>`;
@@ -7505,6 +7539,7 @@
           });
           { const mb = document.getElementById('modal-body'); if (mb && wizard.step3Seen) mb.scrollTop = scrollWas; wizard.step3Seen = true; }
           body.querySelectorAll('[data-sr-rules]').forEach(b => b.addEventListener('click', () => { wizard.rulesOpen = wizard.rulesOpen === b.dataset.srRules ? '' : b.dataset.srRules; renderStep(body); }));
+          body.querySelectorAll('[data-sk-unit]').forEach(b => b.addEventListener('click', () => { wizard.skinsUnit = b.dataset.skUnit; if (b.dataset.skUnit === 'money' && !(Number(wizard.stakes.skins) > 0)) wizard.stakes.skins = '1'; renderStep(body); }));
           body.querySelectorAll('[data-sr-stake]').forEach(x => x.addEventListener('input', () => { wizard.stakes[x.dataset.srStake] = x.value; }));
           body.querySelectorAll('[data-sr-hcp]').forEach(x => x.addEventListener('input', () => { wizard.hcps[x.dataset.srHcp] = x.value; }));
           body.querySelectorAll('[data-sr-team]').forEach(x => x.addEventListener('change', () => { wizard.teams[x.dataset.srTeam] = x.value; renderStep(body); }));
@@ -9335,6 +9370,7 @@
       const FL_GAME_META = {
         bestball: { icon: '🤝', name: 'Team Best Ball' },
         stableford: { icon: '⭐', name: 'Stableford' },
+        skins: { icon: '💰', name: 'Skins' },
         wolf: { icon: '🐺', name: 'Wolf' }
       };
 
@@ -9482,6 +9518,29 @@
             const total = players.reduce((s, id) => s + pts[id], 0);
             players.forEach(id => { byPlayer[id].net = +(stake * (players.length * pts[id] - total)).toFixed(2); });
           }
+        } else if (g.type === 'skins') {
+          // Holes are settled in the order they are played, because a tie rolls into the next one
+          const at = holes.indexOf(Number(g.startHole)), order = at > 0 ? holes.slice(at).concat(holes.slice(0, at)) : holes;
+          const won = Object.fromEntries(players.map(id => [id, 0])), scored = [];
+          let carry = 0, next = null;
+          order.forEach(h => {
+            const all = players.map(id => net(id, h));
+            if (next || all.some(x => x === null)) { if (!g.closed && !next) next = h; return; }
+            const low = Math.min(...all), best = players.filter((id, i) => all[i] === low), worth = carry + 1;
+            scored.push(h);
+            res.detail[h] = { win: best.length === 1 ? best[0] : null, worth };
+            if (best.length === 1) { won[best[0]] += worth; carry = 0; } else carry = worth;
+          });
+          res.doneHoles = scored;
+          res.complete = scored.length === holes.length;
+          res.settled = scored.length > 0 && (res.complete || !!g.closed);
+          res.live = true; // a skin is won for good, so money shows as you go
+          res.carry = carry;
+          res.next = next;
+          res.rows = players.map(id => ({ key: id, ids: [id], value: won[id], text: g.unit === 'money' ? `${won[id]} skin${won[id] === 1 ? '' : 's'}` : `${won[id]} pt${won[id] === 1 ? '' : 's'}`, thru: scored.length })).sort((a, b) => b.value - a.value);
+          const total = players.reduce((s, id) => s + won[id], 0);
+          players.forEach(id => { byPlayer[id].net = +(stake * (players.length * won[id] - total)).toFixed(2); });
+          if (res.settled && total) res.winners = res.rows.filter(r => r.value === res.rows[0].value).map(r => r.key);
         }
         return res;
       }
@@ -9904,7 +9963,7 @@
       // Keep these in step with how each game is really scored
       const FL_GAME_TYPES = [
         { name: 'Team games', note: 'You and a partner against the others', games: ['bestball', 'sixes'] },
-        { name: 'Every player for themselves', note: 'Collect the most points', games: ['stableford', 'wolf'] },
+        { name: 'Every player for themselves', note: 'Collect the most points', games: ['skins', 'stableford', 'wolf'] },
         { name: 'Side bets', note: 'Add these on top of any game', games: ['poker', 'ctp'] }
       ];
       const FL_ALL_GAMES = {
@@ -9929,6 +9988,13 @@
           money: 'The player with the most points takes the pot. Ties split it.',
           example: 'You make a 5 on a par 4 where you get a stroke. That counts as a 4, which is par, so you get 2 points.',
           app: 'Just enter scores. If you pick up, enter a high score like 10 so you get 0 points.' },
+        skins: { icon: '💰', name: 'Skins', level: 'Easy', short: 'Win the hole. Ties roll over', players: '2 or more', min: 2, max: 99, stake: '$ per hole', strokes: true,
+          goal: 'Win holes outright. Each hole you win is a skin.',
+          steps: ['Play your own ball as normal.', 'The <strong>lowest score by itself</strong> wins the hole.', 'If two or more tie for low, nobody wins. The skin <strong>rolls over</strong>, so the next hole is worth one more.', 'It keeps rolling until someone wins a hole outright.'],
+          win: ['No ties before it: the hole is worth <strong>1 skin</strong>.', 'After one tied hole: <strong>2 skins</strong>. After two: <strong>3 skins</strong>, and so on.', 'If the last hole is tied, the skins left over are not won.'],
+          money: 'Play for points, or for dollars per hole. With dollars, each other player pays the winner that amount for every skin.',
+          example: 'Four of you play $1 a hole. Holes 1 and 2 are tied, and you win hole 3. That is 3 skins, so each of the other three pays you $3 and you are up $9.',
+          app: 'Just enter scores. A hole counts once everyone in the game has a score, and the roll over is worked out for you.' },
         wolf: { icon: '🐺', name: 'Wolf', level: 'Trickier', short: 'Pick a partner or go alone', players: 'Exactly 4', min: 4, max: 4, stake: '$ per point', strokes: true,
           goal: 'Collect the most points by choosing well when you are the wolf.',
           steps: ['One player is the <strong>wolf</strong> on each hole. The turn passes in tee order.', 'The others tee off. After watching, the wolf <strong>picks a partner</strong>, or goes alone against all three.', 'Finish the hole. The best score on each side is compared.', 'On the last two holes, whoever is in last place is the wolf.'],
@@ -9938,7 +10004,7 @@
           app: 'On the Games screen, tap who the wolf picked on every hole. A hole without a pick does not count.' },
         poker: { icon: '♠', name: 'Putting Poker', level: 'Easy', short: 'Good putting earns cards', players: 'Any number', min: 1, max: 99, stake: '$ per nine',
           goal: 'Putt well to earn cards, then make the best poker hand.',
-          steps: ['Earn cards on every green (see below).', 'After nine holes, tap <strong>Deal</strong>. Everyone gets the cards they earned.', 'Trade in up to 2 cards, once per nine.', 'Tap <strong>Final Call</strong> to show the hands. The best 5 cards win.'],
+          steps: ['Earn cards on every green (see below).', 'When the putts are in, go to <strong>Games</strong>, then <strong>Putting Poker</strong>, and tap <strong>Deal</strong>. The front 9 and back 9 are separate hands.', 'You see only your own cards. Trade in up to 2, or keep them all.', 'When everyone is ready, tap <strong>Final Call</strong> to show all the hands. The best 5 cards win.'],
           win: ['1 putt, or a chip-in: <strong>2 cards</strong>', '2 putts: <strong>1 card</strong>', '3 putts or more: <strong>no cards</strong>'],
           money: 'Each nine has its own pot. Best hand over all 18 is for bragging rights.',
           example: 'On the front nine you have three 1-putts, five 2-putts and one 3-putt. That is 6 + 5 + 0 = 11 cards to make your best 5 from.',
@@ -9981,7 +10047,7 @@
         return `<div id="fl-rules" class="space-y-4">
           <p class="text-sm text-stone-600">New to these? Start with <strong>Team Best Ball</strong> or <strong>Stableford</strong>, and add <strong>Closest to the Pin</strong> for fun.</p>
           ${FL_GAME_TYPES.map(c => `<section class="card-club rounded-2xl px-4 pt-4 pb-1"><h2 class="font-serif text-lg font-bold text-fairway-900">${c.name}</h2><p class="text-xs text-stone-500">${c.note}</p><div class="mt-1 divide-y divide-cream-200">${c.games.map(k => { const g = FL_ALL_GAMES[k]; return row(k, g.icon, g.name, g.short, flRulesHtml(k) + `<button type="button" data-fl-add="${k}" class="touch-target mt-3 w-full rounded-xl bg-fairway-700 text-white text-sm font-bold">Set up ${g.name}</button>`, g.level); }).join('')}</div></section>`).join('')}
-          <section class="card-club rounded-2xl px-4 pt-4 pb-1"><h2 class="font-serif text-lg font-bold text-fairway-900">Golf words</h2><div class="divide-y divide-cream-200">${row('words', '📖', 'Strokes, net, gross and pot', 'What the words mean', `<dl class="space-y-2 text-[13px] text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Gross</dt><dd>The shots you really took.</dd></div><div><dt class="font-bold text-fairway-900">Strokes</dt><dd>Free shots that let players of different levels compete. The best player gets none. Everyone else gets the difference between their handicaps, starting on the hardest holes.</dd></div><div><dt class="font-bold text-fairway-900">Net</dt><dd>Your score after taking off your strokes. A 5 with one stroke is a net 4.</dd></div><div><dt class="font-bold text-fairway-900">Pot</dt><dd>The money everyone puts in, paid to the winner.</dd></div></dl>`)}</div></section>
+          <section class="card-club rounded-2xl px-4 pt-4 pb-1"><h2 class="font-serif text-lg font-bold text-fairway-900">Golf words</h2><p class="text-xs text-stone-500">Tap a group to see what the words mean.</p><div class="divide-y divide-cream-200">${row('words-0', '⛳', 'Scores', 'Par, birdie, bogey and the rest', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Par</dt><dd>The score a good player should make on a hole. Most holes are par 3, 4 or 5.</dd></div><div><dt class="font-bold text-fairway-900">Birdie</dt><dd>One under par. A 3 on a par 4.</dd></div><div><dt class="font-bold text-fairway-900">Eagle</dt><dd>Two under par. A 3 on a par 5.</dd></div><div><dt class="font-bold text-fairway-900">Albatross</dt><dd>Three under par. Very rare. Also called a double eagle.</dd></div><div><dt class="font-bold text-fairway-900">Hole in one</dt><dd>The tee shot goes in the hole. Also called an ace.</dd></div><div><dt class="font-bold text-fairway-900">Bogey</dt><dd>One over par. A 5 on a par 4.</dd></div><div><dt class="font-bold text-fairway-900">Double bogey</dt><dd>Two over par. A 6 on a par 4.</dd></div><div><dt class="font-bold text-fairway-900">Even, or E</dt><dd>Your total is exactly par.</dd></div><div><dt class="font-bold text-fairway-900">Thru</dt><dd>How many holes a player has finished. F means all done.</dd></div><div><dt class="font-bold text-fairway-900">Snowman</dt><dd>An 8 on one hole, because an 8 looks like a snowman.</dd></div></dl>`)}${row('words-1', '⚖️', 'Handicaps and strokes', 'How different players compete fairly', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Handicap</dt><dd>A number that shows about how many over par you play on a good day. Lower is better.</dd></div><div><dt class="font-bold text-fairway-900">Handicap Index</dt><dd>Your official handicap. You can use it at any course.</dd></div><div><dt class="font-bold text-fairway-900">Course handicap</dt><dd>Your handicap for the course and tees you are playing today. Harder courses give you more strokes.</dd></div><div><dt class="font-bold text-fairway-900">Scratch</dt><dd>A player with a handicap of 0.</dd></div><div><dt class="font-bold text-fairway-900">Strokes</dt><dd>Free shots that let players of different levels compete. In our games the best player gets none. Everyone else gets the difference, starting on the hardest holes.</dd></div><div><dt class="font-bold text-fairway-900">Getting a stroke</dt><dd>You take one shot off your score on that hole.</dd></div><div><dt class="font-bold text-fairway-900">Hole handicap</dt><dd>Each hole is ranked 1 to 18. Number 1 is usually where strokes are needed most, so it gets the first one.</dd></div><div><dt class="font-bold text-fairway-900">Gross</dt><dd>The shots you really took.</dd></div><div><dt class="font-bold text-fairway-900">Net</dt><dd>Your score after taking off your strokes. A 5 with one stroke is a net 4.</dd></div><div><dt class="font-bold text-fairway-900">Slope and rating</dt><dd>Numbers on the scorecard that show how hard the course plays from each set of tees.</dd></div></dl>`)}${row('words-2', '💰', 'Games and money', 'Words you will hear in our games', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Pot</dt><dd>The money everyone puts in, paid to the winner.</dd></div><div><dt class="font-bold text-fairway-900">Buy-in</dt><dd>What each player puts in the pot.</dd></div><div><dt class="font-bold text-fairway-900">Skin</dt><dd>A hole you win outright, with the low score all by yourself.</dd></div><div><dt class="font-bold text-fairway-900">Roll over</dt><dd>A tied hole is not won. Its skin moves to the next hole, which is then worth more. Also called a carryover.</dd></div><div><dt class="font-bold text-fairway-900">Push</dt><dd>A tie. Nobody wins that hole or bet.</dd></div><div><dt class="font-bold text-fairway-900">Best ball</dt><dd>Your team counts only its best score on each hole.</dd></div><div><dt class="font-bold text-fairway-900">Match play</dt><dd>You play hole by hole. Win the most holes to win the match.</dd></div><div><dt class="font-bold text-fairway-900">Stroke play</dt><dd>Every shot counts. Lowest total wins.</dd></div><div><dt class="font-bold text-fairway-900">All square</dt><dd>A match that is tied.</dd></div><div><dt class="font-bold text-fairway-900">2 up, or 2 down</dt><dd>You have won two more holes than the other side, or two fewer.</dd></div><div><dt class="font-bold text-fairway-900">3 and 2</dt><dd>A match won early. The winner was 3 holes ahead with only 2 left to play.</dd></div><div><dt class="font-bold text-fairway-900">Dormie</dt><dd>A side is ahead by as many holes as are left, so it cannot lose in regular play.</dd></div><div><dt class="font-bold text-fairway-900">Lone wolf</dt><dd>In Wolf, going alone against the other three.</dd></div><div><dt class="font-bold text-fairway-900">Closest to the pin</dt><dd>The tee shot on a par 3 that ends nearest the hole.</dd></div></dl>`)}${row('words-3', '🚩', 'Parts of the course', 'Tee, fairway, green and trouble', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Tee box</dt><dd>Where you start the hole.</dd></div><div><dt class="font-bold text-fairway-900">Fairway</dt><dd>The short grass between the tee and the green.</dd></div><div><dt class="font-bold text-fairway-900">Rough</dt><dd>The longer grass beside the fairway.</dd></div><div><dt class="font-bold text-fairway-900">Green</dt><dd>The very short grass around the hole, where you putt.</dd></div><div><dt class="font-bold text-fairway-900">Fringe</dt><dd>The strip of short grass around the green. Also called the apron.</dd></div><div><dt class="font-bold text-fairway-900">Pin</dt><dd>The flagstick in the hole.</dd></div><div><dt class="font-bold text-fairway-900">Bunker</dt><dd>A sand trap.</dd></div><div><dt class="font-bold text-fairway-900">Penalty area</dt><dd>Water or other trouble marked with red or yellow stakes or lines.</dd></div><div><dt class="font-bold text-fairway-900">Out of bounds, or OB</dt><dd>Off the course, usually marked with white stakes.</dd></div><div><dt class="font-bold text-fairway-900">Dogleg</dt><dd>A hole that bends left or right.</dd></div><div><dt class="font-bold text-fairway-900">Front nine and back nine</dt><dd>Holes 1 to 9, and holes 10 to 18.</dd></div><div><dt class="font-bold text-fairway-900">The turn</dt><dd>The break between hole 9 and hole 10.</dd></div></dl>`)}${row('words-4', '🏌️', 'Shots', 'What to call what just happened', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Drive</dt><dd>Your first shot on a long hole.</dd></div><div><dt class="font-bold text-fairway-900">Approach</dt><dd>A shot meant to reach the green.</dd></div><div><dt class="font-bold text-fairway-900">Chip</dt><dd>A short, low shot from near the green that lands and rolls.</dd></div><div><dt class="font-bold text-fairway-900">Pitch</dt><dd>A short, higher shot that stops sooner.</dd></div><div><dt class="font-bold text-fairway-900">Lay up</dt><dd>Hitting a shorter, safer shot on purpose.</dd></div><div><dt class="font-bold text-fairway-900">Carry</dt><dd>How far the ball flies before it lands.</dd></div><div><dt class="font-bold text-fairway-900">Fade and draw</dt><dd>For a right-handed player, a fade curves gently right and a draw curves gently left.</dd></div><div><dt class="font-bold text-fairway-900">Slice and hook</dt><dd>The big, wild versions. A slice goes hard right and a hook goes hard left, for a right-handed player.</dd></div><div><dt class="font-bold text-fairway-900">Fat, or chunked</dt><dd>You hit the ground before the ball, and it goes nowhere.</dd></div><div><dt class="font-bold text-fairway-900">Thin, or bladed</dt><dd>You hit the ball too high up with the bottom edge of the club. It flies low and often too far.</dd></div><div><dt class="font-bold text-fairway-900">Shank</dt><dd>The ball hits the part where the club meets the shaft and shoots off sideways.</dd></div><div><dt class="font-bold text-fairway-900">Whiff</dt><dd>You swing at the ball and miss it. It still counts as a shot.</dd></div><div><dt class="font-bold text-fairway-900">Mulligan</dt><dd>A free do-over. Friendly, but not in the real rules.</dd></div><div><dt class="font-bold text-fairway-900">Fore!</dt><dd>What you shout when your ball might hit someone. If you hear it, cover your head.</dd></div></dl>`)}${row('words-5', '🕳️', 'On the green', 'Putting and good manners', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Lag putt</dt><dd>A long putt you try to leave close, so the next one is easy.</dd></div><div><dt class="font-bold text-fairway-900">Gimme</dt><dd>A putt so short that the others say you can pick it up. Count it as one putt.</dd></div><div><dt class="font-bold text-fairway-900">Break</dt><dd>How much a putt curves because of the slope.</dd></div><div><dt class="font-bold text-fairway-900">Line</dt><dd>The path your putt will take. Try not to step on anyone else’s.</dd></div><div><dt class="font-bold text-fairway-900">Away</dt><dd>The player farthest from the hole, who usually goes next.</dd></div><div><dt class="font-bold text-fairway-900">Up and down</dt><dd>One shot onto the green and one putt in.</dd></div><div><dt class="font-bold text-fairway-900">Three-putt</dt><dd>Taking three putts on one green. No cards in Putting Poker!</dd></div><div><dt class="font-bold text-fairway-900">Green in regulation, or GIR</dt><dd>Your ball is on the green with two putts left for par. On a par 4, that means in 2 shots.</dd></div><div><dt class="font-bold text-fairway-900">Ball mark</dt><dd>The dent your ball makes when it lands on the green. Please fix it.</dd></div><div><dt class="font-bold text-fairway-900">Divot</dt><dd>The piece of grass your club digs up. Put it back or fill the hole.</dd></div></dl>`)}</div></section>
         </div>`;
       }
       // Opens setup for a game, or its section if it is one of the shared ones
@@ -10045,6 +10111,7 @@
               courseId: course.id, holes: w.roundType === '18' ? '18' : w.roundType, basis: w.basis, stake: stake(k), players: list.slice(),
               hcps: Object.fromEntries(list.map(id => [id, parseInt(w.hcps[id], 10) || 0])),
               ...(k === 'bestball' ? { teams: Object.fromEntries(list.map(id => [id, w.teams[id] || 'A'])), balls: Number(w.balls) || 1, format: w.format } : {}),
+              ...(k === 'skins' ? { unit: w.skinsUnit === 'money' ? 'money' : 'points', stake: w.skinsUnit === 'money' ? stake(k) : 0, startHole: Number(w.startingHole) || 1 } : {}),
               picks: {}, scores: {}, closed: false
             });
           } else if (k === 'sixes') {
@@ -10052,7 +10119,7 @@
           } else {
             const pot = state[k];
             const sameDay = pot.gameDate === day; // another foursome already started it: join their pot
-            if (!sameDay && k === 'poker') Object.assign(pot, { manualOverrides: {}, dealtFront: {}, dealtBack: {}, tradedFront: {}, tradedBack: {}, revealed: false, locked: false, buyInFront: stake(k), buyInBack: stake(k) });
+            if (!sameDay && k === 'poker') Object.assign(pot, { manualOverrides: {}, dealtFront: {}, dealtBack: {}, tradedFront: {}, tradedBack: {}, spareFront: {}, spareBack: {}, revealedFront: false, revealedBack: false, revealed: false, locked: false, buyInFront: stake(k), buyInBack: stake(k) });
             if (!sameDay && k === 'ctp') {
               pot.buyIn = stake(k);
               const b = getRoundHoleBounds({ roundType: w.roundType });
@@ -10100,7 +10167,7 @@
       }
       function flInPlay() {
         const day = flToday();
-        return flGames().filter(g => !g.closed && g.date >= day).length + ['sixes', 'poker', 'ctp'].filter(k => state[k] && state[k].gameDate === day).length;
+        return flGames().filter(g => !g.closed && g.date >= day && !flGameResult(g).settled).length + ['sixes', 'poker', 'ctp'].filter(k => state[k] && state[k].gameDate === day).length;
       }
       function flGameCardHtml(g, canManage, openByDefault, when) {
         const meta = FL_GAME_META[g.type] || FL_GAME_META.bestball;
@@ -10108,8 +10175,8 @@
         const course = getCourse(g.courseId);
         const mine = canManage || (g.players || []).includes(state.currentPlayerId) || g.createdBy === state.currentPlayerId;
         const holesTxt = g.holes === 'front9' ? 'Front 9' : g.holes === 'back9' ? 'Back 9' : '18 holes';
-        const fmt = g.type === 'bestball' ? `${g.balls || 1} best ball${Number(g.balls) > 1 ? 's' : ''} · ${g.format === 'match' ? 'Match play' : 'Stroke play'}` : g.type === 'wolf' ? 'Points per hole' : 'Most points wins';
-        const stakeTxt = r.stake ? (g.type === 'wolf' ? `$${r.stake}/point` : `$${r.stake} buy-in`) : 'No money';
+        const fmt = g.type === 'bestball' ? `${g.balls || 1} best ball${Number(g.balls) > 1 ? 's' : ''} · ${g.format === 'match' ? 'Match play' : 'Stroke play'}` : g.type === 'wolf' ? 'Points per hole' : g.type === 'skins' ? 'Ties roll over' : 'Most points wins';
+        const stakeTxt = g.type === 'skins' ? (r.stake ? `$${r.stake} per hole` : 'Playing for points') : r.stake ? (g.type === 'wolf' ? `$${r.stake}/point` : `$${r.stake} buy-in`) : 'No money';
         const status = r.settled ? 'Final' : (r.doneHoles.length || r.rows.some(x => x.thru)) ? 'Live' : 'Not started';
         const transfers = r.settled && r.stake ? computeSixesSettlements(g.players, r.byPlayer) : [];
         const getter = g.closed && g.frozen ? null : flGameScoreGetter(g);
@@ -10148,17 +10215,20 @@
             </div>`;
         }
         const names = row => row.ids.map(id => escapeHtml(flNick(id))).join(' + ');
+        const skinsHtml = g.type !== 'skins' ? '' : `
+            ${r.next && r.doneHoles.length ? `<p class="rounded-xl ${r.carry ? 'bg-gold-100' : 'bg-cream-100'} px-3 py-2 text-[13px] font-bold text-fairway-900">Hole ${r.next} is worth ${r.carry + 1} skin${r.carry ? 's' : ''}${g.unit === 'money' ? `, $${+(r.stake * (r.carry + 1)).toFixed(2)} from each player` : ''}</p>` : r.settled && r.carry ? `<p class="text-[13px] text-stone-600">${r.carry} skin${r.carry > 1 ? 's' : ''} left over from tied holes. Nobody won ${r.carry > 1 ? 'them' : 'it'}.</p>` : ''}
+            ${r.doneHoles.length ? flSub('skins-' + g.id, 'Hole by hole', `<ul class="divide-y divide-cream-200">${r.doneHoles.map(h => { const d = r.detail[h]; return `<li class="flex justify-between gap-2 py-1.5 text-[13px] text-stone-700"><span>Hole ${h}</span><span class="${d.win ? 'font-bold text-fairway-900' : ''}">${d.win ? `${escapeHtml(flNick(d.win))} wins ${d.worth} skin${d.worth > 1 ? 's' : ''}` : 'Tied, rolls over'}</span></li>`; }).join('')}</ul>`) : ''}`;
         const won = r.winners && r.winners.length ? r.winners.map(id => escapeHtml(flNick(id))).join(' + ') : '';
         const best = r.rows[0];
         const line = (when ? when + ' · ' : '') + (status === 'Final' ? (won ? won + ' won' : 'No winner') : status === 'Live' && best ? (r.rows.length > 1 && r.rows[1].text === best.text ? `Tied at ${best.text}` : `${names(best)} · ${best.text}`) : 'Waiting for the first score');
         const wolfNext = g.type === 'wolf' && !g.closed ? r.holes.find(h => !r.detail[h].result) : null;
-        const lead = wolfNext && r.detail[wolfNext].wolf ? `Hole ${wolfNext}: ${escapeHtml(flNick(r.detail[wolfNext].wolf))} ${r.detail[wolfNext].pick ? 'is the wolf' : 'to pick a partner'}` : line;
+        const lead = wolfNext && r.detail[wolfNext].wolf ? `Hole ${wolfNext}: ${escapeHtml(flNick(r.detail[wolfNext].wolf))} ${r.detail[wolfNext].pick ? 'is the wolf' : 'to pick a partner'}` : g.type === 'skins' && r.carry && r.next ? `Hole ${r.next} is worth ${r.carry + 1} skins` : line;
         return flFold(g.id, g.type, status === 'Final' ? 'Final' : 'In play', lead, `
           <div class="space-y-3" data-flg-card="${g.id}">
             <div class="divide-y divide-cream-200 rounded-xl border border-cream-200 overflow-hidden">
               ${r.rows.map((row, i) => {
                 const win = r.winners && row.ids.some(id => r.winners.includes(id));
-                const money = r.settled && r.stake ? row.ids.reduce((s, id) => s + r.byPlayer[id].net, 0) / row.ids.length : null;
+                const money = (r.settled || (r.live && row.thru)) && r.stake ? row.ids.reduce((s, id) => s + r.byPlayer[id].net, 0) / row.ids.length : null;
                 return `<div class="flex items-center justify-between gap-2 px-3 py-2 text-xs ${win ? 'bg-gold-50 bg-gold-100/50' : 'bg-white'}">
                   <div class="min-w-0"><div class="font-bold text-fairway-900">${win ? '🏆 ' : ''}${row.ids.map(id => escapeHtml(flNick(id))).join(' + ')}</div>
                   <div class="text-xs text-stone-600">${g.type === 'bestball' ? `Team ${escapeHtml(row.key)} · ` : ''}Thru ${row.thru}${rowStrokes(row)}</div></div>
@@ -10166,7 +10236,7 @@
                 </div>`;
               }).join('')}
             </div>
-            ${wolfHtml}
+            ${wolfHtml}${skinsHtml}
             <div class="text-[11px] text-stone-600">${escapeHtml(course ? course.name : '')} · ${holesTxt} · ${fmt} · ${stakeTxt}${strokesTxt}</div>
             ${strokesHtml}
             ${g.basis !== 'gross' && flIsCardEstimated(course) ? `<div class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900"><strong>Check the scorecard.</strong> This course's pars and hole handicaps are estimates, so strokes may land on the wrong holes. <button type="button" data-flg-card-setup="${escapeHtml(g.courseId)}" class="underline font-bold">Fix it</button></div>` : ''}
@@ -10294,13 +10364,14 @@
         const inputCls = 'w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm';
         openModal(`${meta.icon} New ${meta.name} game`, `
           <form id="flg-form" class="space-y-3">
-            <p class="text-xs text-stone-600">${type === 'bestball' ? 'Each team counts its lowest score or scores on every hole.' : type === 'stableford' ? 'Points per hole after strokes: bogey 1, par 2, birdie 3, eagle 4.' : 'Exactly 4 players. The wolf rotates each hole, and last place is the wolf on the final two. Wolf and partner win: 2 points each. Other side wins: 3 each. Lone wolf wins: 4. Lone wolf loses: 1 to each opponent.'}</p>
+            <p class="text-xs text-stone-600">${type === 'bestball' ? 'Each team counts its lowest score or scores on every hole.' : type === 'stableford' ? 'Points per hole after strokes: bogey 1, par 2, birdie 3, eagle 4.' : type === 'skins' ? 'The low score by itself wins the hole. Ties roll over to the next hole.' : 'Exactly 4 players. The wolf rotates each hole, and last place is the wolf on the final two. Wolf and partner win: 2 points each. Other side wins: 3 each. Lone wolf wins: 4. Lone wolf loses: 1 to each opponent.'}</p>
             <label class="block text-xs font-semibold text-stone-600">Course<select name="course" class="${inputCls} mt-1">${state.courses.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${escapeHtml(c.id)}" ${c.id === startCourse ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</select></label>
             <div class="grid grid-cols-2 gap-2">
               <label class="block text-xs font-semibold text-stone-600">Tees<select name="tee" class="${inputCls} mt-1"></select></label>
               <label class="block text-xs font-semibold text-stone-600">Holes<select name="holes" class="${inputCls} mt-1"><option value="18">18 holes</option><option value="front9">Front 9</option><option value="back9">Back 9</option></select></label>
               <label class="block text-xs font-semibold text-stone-600">Scoring<select name="basis" class="${inputCls} mt-1"><option value="net">Net, off low man</option><option value="gross">Gross</option></select></label>
-              <label class="block text-xs font-semibold text-stone-600">${type === 'wolf' ? '$ per point' : '$ buy-in each'}<input name="stake" type="number" inputmode="decimal" min="0" step="0.25" value="0" class="${inputCls} mt-1"></label>
+              ${type === 'skins' ? `<label class="block text-xs font-semibold text-stone-600">Play for<select name="unit" class="${inputCls} mt-1"><option value="points">Points</option><option value="money">$ per hole</option></select></label>` : ''}
+              <label class="block text-xs font-semibold text-stone-600 ${type === 'skins' ? 'hidden' : ''}" id="flg-stake-row">${type === 'wolf' ? '$ per point' : type === 'skins' ? '$ per hole' : '$ buy-in each'}<input name="stake" type="number" inputmode="decimal" min="0" step="0.25" value="0" class="${inputCls} mt-1"></label>
               ${type === 'bestball' ? `
                 <label class="block text-xs font-semibold text-stone-600">Balls that count<select name="balls" class="${inputCls} mt-1"><option value="1">Best 1</option><option value="2">Best 2</option></select></label>
                 <label class="block text-xs font-semibold text-stone-600">Format<select name="format" class="${inputCls} mt-1"><option value="stroke">Stroke play</option><option value="match">Match play (2 teams)</option></select></label>` : ''}
@@ -10310,7 +10381,7 @@
               <div class="space-y-1.5">${state.players.map((p) => `
                 <div class="flex items-center gap-2 rounded-lg border border-cream-200 bg-white px-2 py-1.5">
                   <label class="flex items-center gap-2 flex-1 min-w-0 touch-target text-sm"><input type="checkbox" data-gp="${escapeHtml(p.id)}" class="w-5 h-5 shrink-0"><span class="truncate">${escapeHtml(p.name)}</span></label>
-                  ${type !== 'stableford' ? `<select data-gt="${escapeHtml(p.id)}" aria-label="${type === 'wolf' ? 'Order' : 'Team'} for ${escapeHtml(p.name)}" class="w-16 px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-sm">${seq.map(s => `<option>${s}</option>`).join('')}</select>` : ''}
+                  ${type !== 'stableford' && type !== 'skins' ? `<select data-gt="${escapeHtml(p.id)}" aria-label="${type === 'wolf' ? 'Order' : 'Team'} for ${escapeHtml(p.name)}" class="w-16 px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-sm">${seq.map(s => `<option>${s}</option>`).join('')}</select>` : ''}
                   <input data-gh="${escapeHtml(p.id)}" type="number" inputmode="numeric" aria-label="Course handicap for ${escapeHtml(p.name)}" class="w-16 px-2 py-1.5 rounded-lg border border-cream-300 text-sm text-center">
                 </div>`).join('')}</div>
             </div>
@@ -10337,6 +10408,7 @@
             on.forEach((x, i) => { const s = body.querySelector(`[data-gt="${CSS.escape(x.dataset.gp)}"]`); if (s && !s.dataset.touched) s.value = type === 'wolf' ? String(Math.min(i + 1, 4)) : (i < on.length / 2 ? 'A' : 'B'); });
           };
           form.course.addEventListener('change', setTees);
+          form.unit?.addEventListener('change', () => { const m = form.unit.value === 'money'; body.querySelector('#flg-stake-row').classList.toggle('hidden', !m); if (m && !(Number(form.stake.value) > 0)) form.stake.value = '1'; });
           form.tee.addEventListener('change', setHcps);
           body.querySelectorAll('[data-gt]').forEach(s => s.addEventListener('change', () => { s.dataset.touched = '1'; }));
           const pre = [state.currentPlayerId, ...(ar.started ? ar.partners || [] : [])];
@@ -10354,6 +10426,7 @@
               players.sort((a, b) => slot[a] - slot[b]);
             }
             if (players.length < 2) return err('Pick at least 2 players.');
+            if (type === 'skins' && form.unit.value === 'money' && !(Number(form.stake.value) > 0)) return err('Enter the dollars per hole, or pick Points.');
             const teamCount = new Set(Object.values(slot)).size;
             if (type === 'bestball' && teamCount < 2) return err('Put players on at least 2 teams.');
             if (type === 'bestball' && form.format.value === 'match' && teamCount !== 2) return err('Match play needs exactly 2 teams.');
@@ -10367,6 +10440,7 @@
               courseId: form.course.value, holes: form.holes.value, basis: form.basis.value, stake: Math.max(0, Number(form.stake.value) || 0),
               players, hcps: Object.fromEntries(players.map(id => [id, parseInt(body.querySelector(`[data-gh="${CSS.escape(id)}"]`).value, 10) || 0])),
               ...(type === 'bestball' ? { teams: slot, balls: Number(form.balls.value), format: form.format.value } : {}),
+              ...(type === 'skins' ? { unit: form.unit.value, stake: form.unit.value === 'money' ? Number(form.stake.value) : 0, startHole: Number(ar.started && ar.startingHole) || 1 } : {}),
               picks: {}, scores: {}, closed: false
             });
             state.activeTab = 'poker';
@@ -12487,6 +12561,63 @@
         `;
       }
 
+      // Each nine has its own Final Call. Until then nobody's cards, hand or winnings are shown to the others.
+      function flPokerUp(poker, nine) { const f = nine === 'front' ? poker.revealedFront : poker.revealedBack; return f === undefined ? !!poker.revealed : !!f; }
+      function flPokerNine(poker, nine) {
+        const K = nine === 'front' ? 'Front' : 'Back', ids = flPool(poker), dealtMap = poker['dealt' + K] || {};
+        const rows = state.players.filter(p => ids.includes(p.id)).map(p => { const cards = Array.isArray(dealtMap[p.id]) ? dealtMap[p.id] : []; return { player: p, playerId: p.id, cards, traded: !!(poker['traded' + K] || {})[p.id], hand: evaluateBestPokerHand(cards) }; });
+        const dealt = Object.keys(dealtMap).length > 0, up = dealt && flPokerUp(poker, nine);
+        return { nine, K, rows, dealt, up, winners: up ? getPokerWinners(rows) : [] };
+      }
+      // A freshly shuffled deck for every nine. No card shows up twice while one deck is enough. Big groups need
+      // more than 52 cards, so another shuffled deck joins in, but never the same card twice in one hand,
+      // the same hand for two players, or the same hand a player had on the other nine.
+      function flPokerDeal(need, otherNine) {
+        const key = a => (a || []).map(c => c.id).sort().join(' ');
+        let dealtNow, spare;
+        for (let go = 0; go < 50; go++) {
+          let deck = createPokerDeck();
+          const take = held => {
+            let i = deck.findIndex(c => !held.some(h => h.id === c.id));
+            if (i < 0) { deck = deck.concat(createPokerDeck()); i = deck.findIndex(c => !held.some(h => h.id === c.id)); }
+            return deck.splice(i, 1)[0];
+          };
+          dealtNow = {}; spare = {};
+          Object.keys(need).forEach(id => { dealtNow[id] = []; for (let n = 0; n < need[id]; n++) dealtNow[id].push(take(dealtNow[id])); });
+          // Two cards set aside for each player's trade, so trades from different phones never collide
+          Object.keys(need).forEach(id => { spare[id] = []; if (need[id]) for (let n = 0; n < 2; n++) spare[id].push(take(dealtNow[id].concat(spare[id]))); });
+          const hands = Object.values(dealtNow).filter(h => h.length).map(key);
+          if (new Set(hands).size === hands.length && !Object.keys(need).some(id => need[id] && key(dealtNow[id]) === key(otherNine[id]))) break;
+        }
+        return { dealtNow, spare };
+      }
+      const flBackCard = '<span class="poker-card poker-card-back" style="width:22px;height:32px;border-radius:4px;animation:none"></span>';
+      function flPokerNineHtml(n, poker, me, canManage, pay) {
+        const name = n.nine === 'front' ? 'Front 9' : 'Back 9', pot = n.nine === 'front' ? pay.fPot : pay.bPot, each = n.nine === 'front' ? pay.fEach : pay.bEach;
+        const peek = window._flPokerPeek && window._flPokerPeek.nine === n.nine && !n.up ? window._flPokerPeek.pid : null;
+        const big = 'touch-target w-full px-3 py-3 rounded-xl text-sm font-extrabold disabled:opacity-50 ';
+        const wrap = (sub, html) => `<section class="rounded-2xl border border-cream-200 bg-white p-3 space-y-3" data-pk-nine="${n.nine}"><div class="flex items-baseline justify-between gap-2"><h3 class="font-serif text-lg font-bold text-fairway-900">${name}</h3><span class="text-xs font-semibold text-stone-600 text-right">${sub}</span></div>${html}</section>`;
+        if (!n.dealt) return wrap(pot ? `$${pot} pot` : '', `<p class="text-[13px] text-stone-600">Deal when everyone’s putts for holes ${n.nine === 'front' ? '1 to 9' : '10 to 18'} are in.</p><button type="button" id="poker-deal-${n.nine}" ${poker.locked ? 'disabled' : ''} class="${big}bg-fairway-700 text-white">Deal ${name.toLowerCase()}</button>`);
+        const by = a => a.slice().sort((x, y) => y.rank - x.rank);
+        const face = p => `<span class="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0 overflow-hidden" style="background:${p.color}">${flFace(p)}</span>`;
+        const label = r => `<span class="flex items-center gap-2 min-w-0">${face(r.player)}<span class="text-sm font-bold text-fairway-900 truncate">${escapeHtml(flNick(r.playerId))}</span></span>`;
+        if (n.up) {
+          const order = n.rows.slice().sort((a, b) => compareScoreArr(b.hand.score, a.hand.score)), won = n.winners.map(id => escapeHtml(flNick(id)));
+          return wrap(pot ? `$${pot} pot` : '', `<p class="rounded-xl bg-gold-100 px-3 py-2 text-sm font-bold text-fairway-900" data-pk-result>${won.length ? `🏆 ${won.join(' and ')} ${won.length > 1 ? 'tie' : 'wins'}${pot ? `, $${each.toFixed(2).replace(/\.00$/, '')}${won.length > 1 ? ' each' : ''}` : ''}` : 'Nobody had any cards'}</p>
+            ${order.map(r => { const win = n.winners.includes(r.playerId); return `<div class="rounded-xl border p-2.5 space-y-2 ${win ? 'border-gold-400 bg-gold-50' : 'border-cream-200'}"><div class="flex items-center justify-between gap-2">${label(r)}<span class="text-[13px] font-bold text-fairway-900">${escapeHtml(r.hand.name)}</span></div><div class="flex flex-wrap gap-1.5">${by(r.cards).map(c => `<span style="${r.hand.winIds.includes(c.id) ? '' : 'opacity:.4'}">${renderCardHtml(c, win && r.hand.winIds.includes(c.id))}</span>`).join('')}</div></div>`; }).join('')}`);
+        }
+        const viewer = peek || me.id, mine = n.rows.find(r => r.playerId === viewer), sel = ((window._pokerTradeSel || {})[n.nine] || {})[viewer] || [];
+        const can = mine && mine.cards.length && !mine.traded && !poker.locked;
+        const hand = !mine ? '' : `<div class="rounded-xl bg-fairway-50 border border-fairway-200 p-3 space-y-2.5" data-pk-mine="${viewer}">
+            <div class="flex items-center justify-between gap-2"><span class="text-sm font-bold text-fairway-900">${peek ? escapeHtml(flNick(peek)) + '’s cards' : 'Your cards'}</span><span class="text-[13px] font-semibold text-stone-600">${mine.cards.length ? 'Best hand: ' + escapeHtml(mine.hand.name) : ''}</span></div>
+            ${mine.cards.length ? `<div class="flex flex-wrap gap-2">${by(mine.cards).map(c => can ? `<button type="button" data-trade-card="${escapeHtml(c.id)}" data-trade-nine="${n.nine}" data-trade-pid="${escapeHtml(viewer)}" aria-pressed="${sel.includes(c.id)}" aria-label="${escapeHtml(c.label + ' ' + c.sym)}" class="rounded-lg ${sel.includes(c.id) ? 'ring-4 ring-amber-400 -translate-y-1' : ''}">${renderCardHtml(c, false)}</button>` : renderCardHtml(c, false)).join('')}</div>` : '<p class="text-[13px] text-stone-600">No cards this nine. Cards come from 1-putts and 2-putts.</p>'}
+            ${can ? `<p class="text-[13px] text-stone-600">Tap up to 2 cards to trade, or keep them all. You get one trade.</p><button type="button" data-trade-exec="${n.nine}" data-trade-pid="${escapeHtml(viewer)}" class="${big}${sel.length ? 'bg-amber-500 text-white' : 'bg-white border border-fairway-300 text-fairway-800'}">${sel.length ? `Trade ${sel.length} card${sel.length > 1 ? 's' : ''}` : 'Keep my cards'}</button>` : mine.cards.length && mine.traded ? '<p class="text-[13px] font-semibold text-emerald-700">You are ready for Final Call.</p>' : ''}
+            ${peek ? `<button type="button" data-pk-hide class="${big}bg-fairway-800 text-white">Hide the cards</button>` : ''}
+          </div>`;
+        const rest = peek ? '' : n.rows.filter(r => r.playerId !== me.id).map(r => `<div class="rounded-xl border border-cream-200 p-2.5 space-y-2" data-pk-other="${r.playerId}"><div class="flex items-center justify-between gap-2">${label(r)}<span class="text-xs font-bold ${r.traded || !r.cards.length ? 'text-emerald-700' : 'text-amber-700'}">${!r.cards.length ? 'No cards' : r.traded ? '✓ Ready' : 'Still deciding'}</span></div>${r.cards.length ? `<div class="flex items-center justify-between gap-2"><div class="flex flex-wrap gap-1" aria-label="${r.cards.length} cards, face down">${flBackCard.repeat(r.cards.length)}</div>${canManage && !r.traded ? `<button type="button" data-pk-pass="${r.playerId}" class="touch-target shrink-0 px-2 text-xs font-bold text-fairway-700 underline">No phone?</button>` : ''}</div>` : ''}</div>`).join('');
+        return wrap(pot ? `$${pot} pot` : '', `${hand}${rest}${peek ? '' : `<button type="button" data-pk-call="${n.nine}" class="${big}bg-gold-400 text-fairway-900">Final Call: show all hands</button>`}`);
+      }
+
       function renderPuttingPokerTab(container) {
         const me = getCurrentPlayer();
         const poker = state.poker || (state.poker = { buyInPer9: 5, rulePreset: 'classic', threePuttPenalty: true, splitDeck: true, locked: false, date: flToday(), manualOverrides: {}, dealtFront: {}, dealtBack: {} });
@@ -12503,9 +12634,9 @@
           return { player: p, playerId: p.id, earned, fCards, bCards, fHand, bHand, oHand };
         });
 
-        const fWinners = getPokerWinners(playerRows.map(r => ({ playerId: r.playerId, hand: r.fHand })));
-        const bWinners = getPokerWinners(playerRows.map(r => ({ playerId: r.playerId, hand: r.bHand })));
-        const oWinners = getPokerWinners(playerRows.map(r => ({ playerId: r.playerId, hand: r.oHand })));
+        const pkF = flPokerNine(poker, 'front'), pkB = flPokerNine(poker, 'back');
+        const fWinners = pkF.winners, bWinners = pkB.winners;
+        const oWinners = pkF.up && pkB.up ? getPokerWinners(playerRows.map(r => ({ playerId: r.playerId, hand: r.oHand }))) : [];
         const buyInFront = poker.buyInFront != null ? Math.max(0, Number(poker.buyInFront) || 0) : 1;
         const buyInBack = poker.buyInBack != null ? Math.max(0, Number(poker.buyInBack) || 0) : 1;
         const buyIn = +(buyInFront + buyInBack).toFixed(2);
@@ -12523,13 +12654,6 @@
         const groupNet = flTodayGamesNet(playerIds);
         playerIds.forEach(id => { combinedTotals[id].gamesNet = +groupNet[id].toFixed(2); combinedTotals[id].totalNet = +(combinedTotals[id].totalNet + groupNet[id]).toFixed(2); });
 
-        const payoutLine = (label, winners, pot, each) => {
-          if (!winners.length) return `<div class="text-xs text-stone-400">${label}: Not dealt yet</div>`;
-          const names = winners.map(id => escapeHtml(getPlayer(id).name)).join(', ');
-          const amt = pot > 0 ? ` · $${each.toFixed(2)} each` : '';
-          return `<div class="text-xs text-fairway-900"><strong>${label}:</strong> ${names}${winners.length > 1 ? ' (Tie)' : ''}${amt}</div>`;
-        };
-
         if (window._flGamesView === 'learn') {
           container.innerHTML = `<div class="space-y-4">${flGamesTabsHtml('learn')}${flLearnHtml()}</div>`;
           bindGroupGames(container);
@@ -12543,95 +12667,20 @@
         const nickList = ids => ids.map(id => escapeHtml(flNick(id))).join(' + ');
         const sxTeams = sixesStandings.segments[0];
         const sixesLine = sixesStandings.hasAny ? `${nickList(sixesStandings.winners)} · ${sixesStandings.maxPts} pts` : sxTeams ? `${nickList(sxTeams.team1)} vs ${nickList(sxTeams.team2)}` : 'Needs 4 players';
-        const pokerLine = dealt ? (poker.revealed ? [['Front', fWinners], ['Back', bWinners]].filter(x => x[1].length).map(x => `${x[0]}: ${nickList(x[1])}`).join(' · ') : 'Cards dealt. Trade, then Final Call.') : mine ? `You have earned ${mine.earned.front + mine.earned.back} cards` : 'Cards come from your putts';
+        const pkSay = n => { const l = n.nine === 'front' ? 'Front' : 'Back'; return n.up ? `${l}: ${nickList(n.winners) || 'no winner'}` : n.dealt ? `${l}: waiting for Final Call` : ''; };
+        const pokerLine = dealt ? [pkF, pkB].map(pkSay).filter(Boolean).join(' · ') : mine ? `You have earned ${mine.earned.front + mine.earned.back} cards` : 'Cards come from your putts';
         const ctpLed = ctpPay.holeResults.filter(h => h.winners.length);
         const ctpLine = ctpLed.length ? ctpLed.map(h => `Hole ${h.holeNum}: ${nickList(h.winners)}`).join(' · ') : ctpState.holes.length ? `Holes ${ctpState.holes.map(h => h.holeNum).join(', ')}` : 'No par 3s picked yet';
         const money = state.players.filter(p => combinedTotals[p.id] && Math.abs(combinedTotals[p.id].totalNet) > 0.004).sort((x, y) => combinedTotals[y.id].totalNet - combinedTotals[x.id].totalNet);
-        const dealBtn = (id, l, main) => `<button type="button" id="${id}" ${poker.locked ? 'disabled' : ''} class="touch-target flex-1 px-3 py-2 rounded-xl disabled:opacity-50 text-xs font-bold ${main ? 'bg-fairway-700 text-white' : 'border border-fairway-300 bg-white text-fairway-800'}">${l}</button>`;
         const pokerHtml = !shown.includes('poker') ? '' : `
-            <div class="flex gap-2">${dealBtn('poker-deal-front', 'Deal front 9', true)}${dealBtn('poker-deal-back', 'Deal back 9', true)}</div>
-            ${dealt ? `<button type="button" id="poker-reveal-btn" class="touch-target w-full px-3 py-2 rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">${poker.revealed ? 'Hide hands' : 'Final Call: show hands'}</button>` : ''}
-            ${dealt && poker.revealed ? `<div class="rounded-xl bg-gold-50 border border-gold-300/60 px-3 py-2 space-y-1">${payoutLine('Front 9', fWinners, pay.fPot, pay.fEach)}${payoutLine('Back 9', bWinners, pay.bPot, pay.bEach)}${payoutLine('Best over 18', oWinners, 0, 0)}</div>` : ''}
-            <div class="text-xs font-bold text-stone-600">Cards earned</div>
-            <!-- Player Hands Table -->
-            <div class="space-y-2">
-              ${playerRows.map(row => {
-                const isFW = fWinners.includes(row.playerId);
-                const isBW = bWinners.includes(row.playerId);
-                const isOW = oWinners.includes(row.playerId);
-                return `
-                  <div class="rounded-xl border border-cream-200 bg-white p-3 space-y-2">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <div class="flex items-center gap-2.5">
-                        <span class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:${row.player.color}">${flFace(row.player)}</span>
-                        <div>
-                          <div class="text-sm font-bold text-fairway-900 flex flex-wrap items-center gap-1.5">
-                            <span>${escapeHtml(row.player.name)}</span>
-                            ${isOW ? '<span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-gold-400 text-fairway-900">Overall Best</span>' : ''}
-                          </div>
-                        </div>
-                      </div>
-                      <div class="flex items-center gap-2 text-xs">
-                        <label class="flex items-center gap-1 font-semibold text-stone-600">Front
-                          <input data-poker-f="${row.playerId}" type="number" min="0" max="10" value="${row.earned.front}" class="w-12 px-1.5 py-1 rounded-lg border border-cream-300 bg-cream-50 text-center font-bold tabular-nums" />
-                        </label>
-                        <label class="flex items-center gap-1 font-semibold text-stone-600">Back
-                          <input data-poker-b="${row.playerId}" type="number" min="0" max="10" value="${row.earned.back}" class="w-12 px-1.5 py-1 rounded-lg border border-cream-300 bg-cream-50 text-center font-bold tabular-nums" />
-                        </label>
-                      </div>
-                    </div>
-
-                    ${!(row.fCards.length || row.bCards.length) ? '' : (() => {
-                      const tSel = (window._pokerTradeSel = window._pokerTradeSel || { front: {}, back: {} });
-                      const fTraded = !!(poker.tradedFront && poker.tradedFront[row.playerId]);
-                      const bTraded = !!(poker.tradedBack && poker.tradedBack[row.playerId]);
-                      const fSel = Array.isArray(tSel.front[row.playerId]) ? tSel.front[row.playerId] : [];
-                      const bSel = Array.isArray(tSel.back[row.playerId]) ? tSel.back[row.playerId] : [];
-                      const showRank = !!poker.revealed;
-                      const renderSelectable = (cards, nineKey, traded, selArr, winFlag, winIds) => {
-                        if (!cards.length) return '<span class="text-xs text-stone-400 italic">No cards dealt</span>';
-                        return cards.map(c => {
-                          const isSel = selArr.includes(c.id);
-                          const isWin = showRank && winFlag && winIds.includes(c.id);
-                          const wrapCls = isSel
-                            ? 'ring-2 ring-amber-400 -translate-y-1 shadow-md rounded-lg cursor-pointer transition'
-                            : (!traded && !poker.revealed && !poker.locked ? 'cursor-pointer hover:-translate-y-0.5 transition' : '');
-                          return `<button type="button" data-trade-card="${escapeHtml(c.id)}" data-trade-nine="${nineKey}" data-trade-pid="${escapeHtml(row.playerId)}" ${traded || poker.revealed || poker.locked ? 'disabled' : ''} class="${wrapCls} bg-transparent border-0 p-0">${renderCardHtml(c, isWin)}</button>`;
-                        }).join('');
-                      };
-                      return `
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          <div class="rounded-xl p-3 border ${showRank && isFW ? 'bg-gold-50/70 border-gold-400' : 'bg-cream-50/60 border-cream-200'} space-y-2">
-                            <div class="flex items-center justify-between text-[11px] font-bold">
-                              <span class="text-fairway-800">Front 9 (${row.fCards.length} dealt)</span>
-                              <span class="${showRank && isFW ? 'text-gold-600' : 'text-stone-500'}">${showRank ? `${escapeHtml(row.fHand.name)}${isFW ? ' ★' : ''}` : (fTraded ? 'Traded · Ready' : 'Tap up to 2 to trade')}</span>
-                            </div>
-                            <div class="flex flex-wrap gap-1.5">${renderSelectable(row.fCards, 'front', fTraded, fSel, isFW, row.fHand.winIds)}</div>
-                            ${(row.fCards.length && !fTraded && !poker.revealed && !poker.locked && fSel.length > 0) ? `
-                              <button type="button" data-trade-exec="front" data-trade-pid="${escapeHtml(row.playerId)}" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-extrabold transition">Trade In ${fSel.length} Card${fSel.length > 1 ? 's' : ''}</button>
-                            ` : ''}
-                          </div>
-                          <div class="rounded-xl p-3 border ${showRank && isBW ? 'bg-gold-50/70 border-gold-400' : 'bg-cream-50/60 border-cream-200'} space-y-2">
-                            <div class="flex items-center justify-between text-[11px] font-bold">
-                              <span class="text-fairway-800">Back 9 (${row.bCards.length} dealt)</span>
-                              <span class="${showRank && isBW ? 'text-gold-600' : 'text-stone-500'}">${showRank ? `${escapeHtml(row.bHand.name)}${isBW ? ' ★' : ''}` : (bTraded ? 'Traded · Ready' : 'Tap up to 2 to trade')}</span>
-                            </div>
-                            <div class="flex flex-wrap gap-1.5">${renderSelectable(row.bCards, 'back', bTraded, bSel, isBW, row.bHand.winIds)}</div>
-                            ${(row.bCards.length && !bTraded && !poker.revealed && !poker.locked && bSel.length > 0) ? `
-                              <button type="button" data-trade-exec="back" data-trade-pid="${escapeHtml(row.playerId)}" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-extrabold transition">Trade In ${bSel.length} Card${bSel.length > 1 ? 's' : ''}</button>
-                            ` : ''}
-                          </div>
-                        </div>
-                      `;
-                    })()}
-                  </div>
-                `;
-              }).join('')}
-            </div>
+            ${flPokerNineHtml(pkF, poker, me, canManage, pay)}
+            ${flPokerNineHtml(pkB, poker, me, canManage, pay)}
+            ${oWinners.length ? `<p class="text-[13px] text-stone-700"><strong>Best hand over all 18:</strong> ${nickList(oWinners)}, for bragging rights</p>` : ''}
+            ${flSub('poker-earned', 'Cards earned from putts', `<p class="text-xs text-stone-600">Counted from saved putts. Change a number here before you deal if it is wrong.</p>${playerRows.map(row => `<div class="flex items-center justify-between gap-2 text-xs"><span class="text-sm font-bold text-fairway-900 truncate">${escapeHtml(flNick(row.playerId))}</span><span class="flex items-center gap-2 shrink-0">${[['f', 'Front', row.earned.front], ['b', 'Back', row.earned.back]].map(([k, l, n]) => `<label class="flex items-center gap-1 font-semibold text-stone-600">${l}<input data-poker-${k}="${row.playerId}" type="number" inputmode="numeric" min="0" max="18" value="${n}" class="w-12 px-1.5 py-2 rounded-lg border border-cream-300 bg-cream-50 text-center font-bold tabular-nums" /></label>`).join('')}</span></div>`).join('')}`)}
             ${flSub('poker-set', 'Settings', `
               <div class="grid grid-cols-2 gap-2">${[['front', buyInFront], ['back', buyInBack]].map(([n, v]) => `<label class="flex items-center justify-between gap-2 text-xs font-semibold text-stone-600">$ ${n} 9<input id="poker-buyin-${n}" type="number" inputmode="decimal" min="0" step="0.5" value="${v}" ${canManage ? '' : 'disabled'} class="w-20 px-2 py-2 rounded-lg border border-cream-300 bg-white text-sm text-right"></label>`).join('')}</div>
               ${flPoolChipsHtml('poker', canManage)}
-              <div class="flex flex-wrap gap-2">${canManage ? `<button type="button" id="poker-lock-btn" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-stone-700">${poker.locked ? 'Unlock' : 'Lock'} dealing</button>` : ''}${dealt ? '<button type="button" id="poker-save-history" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-stone-700">Save results</button>' : ''}${flEndBtn('poker')}</div>
+              <div class="flex flex-wrap gap-2">${canManage ? `<button type="button" id="poker-lock-btn" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-stone-700">${poker.locked ? 'Unlock' : 'Lock'} dealing</button>` : ''}${canManage ? [pkF, pkB].filter(n => n.dealt).map(n => `<button type="button" data-pk-again="${n.nine}" ${poker.locked ? 'disabled' : ''} class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-red-700 disabled:opacity-50">Deal ${n.nine} 9 again</button>${n.up ? `<button type="button" data-pk-undo="${n.nine}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-stone-700">Hide ${n.nine} 9 hands</button>` : ''}`).join('') : ''}${dealt ? '<button type="button" id="poker-save-history" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-xs font-bold text-stone-700">Save results</button>' : ''}${flEndBtn('poker')}</div>
             `)}`;
         container.innerHTML = `
           <div class="space-y-3">
@@ -12664,55 +12713,44 @@
           });
         });
 
-        function dealNine(which) {
+        function dealNine(nine) {
+          const poker = state.poker; // the newest copy, in case another phone just changed it
           if (poker.locked) return;
-          let deck = createPokerDeck();
-          const draw = (n) => {
-            if (deck.length < n) deck = createPokerDeck();
-            return deck.splice(0, n);
-          };
+          const K = nine === 'front' ? 'Front' : 'Back';
+          const need = {};
+          state.players.filter(p => pokerIds.includes(p.id)).forEach(p => { need[p.id] = getPlayerPokerCounts(p.id, poker)[nine]; });
+          const { dealtNow, spare } = flPokerDeal(need, poker['dealt' + (nine === 'front' ? 'Back' : 'Front')] || {});
+          poker['dealt' + K] = dealtNow; poker['spare' + K] = spare; poker['traded' + K] = {}; poker['revealed' + K] = false;
+          if (poker['revealed' + (nine === 'front' ? 'Back' : 'Front')] === undefined) poker['revealed' + (nine === 'front' ? 'Back' : 'Front')] = !!poker.revealed;
           poker.revealed = false;
-          if (!poker.tradedFront) poker.tradedFront = {};
-          if (!poker.tradedBack) poker.tradedBack = {};
-          if (which === 'front' || which === 'both') {
-            poker.dealtFront = {};
-            poker.tradedFront = {};
-            state.players.filter(p => pokerIds.includes(p.id)).forEach(p => {
-              const cnt = getPlayerPokerCounts(p.id, poker).front;
-              poker.dealtFront[p.id] = draw(cnt);
-            });
-            poker.deckFront = deck.slice();
-            if (window._pokerTradeSel) window._pokerTradeSel.front = {};
-          }
-          if (which === 'both' && poker.splitDeck) deck = createPokerDeck();
-          if (which === 'back' || which === 'both') {
-            poker.dealtBack = {};
-            poker.tradedBack = {};
-            state.players.filter(p => pokerIds.includes(p.id)).forEach(p => {
-              const cnt = getPlayerPokerCounts(p.id, poker).back;
-              poker.dealtBack[p.id] = draw(cnt);
-            });
-            poker.deckBack = deck.slice();
-            if (window._pokerTradeSel) window._pokerTradeSel.back = {};
-          }
+          window._flPokerPeek = null;
+          if (window._pokerTradeSel) window._pokerTradeSel[nine] = {};
           saveState();
           renderPuttingPokerTab(container);
-          showToast(`Dealt ${which === 'both' ? 'Front 9 & Back 9' : which === 'front' ? 'Front 9' : 'Back 9'} cards!`);
+          showToast(`${nine === 'front' ? 'Front' : 'Back'} 9 dealt. You see only your own cards.`);
         }
-
-        const df = container.querySelector('#poker-deal-front');
-        if (df) df.addEventListener('click', () => dealNine('front'));
-        const db = container.querySelector('#poker-deal-back');
-        if (db) db.addEventListener('click', () => dealNine('back'));
-        const da = container.querySelector('#poker-deal-both');
-        if (da) da.addEventListener('click', () => dealNine('both'));
-        const rv = container.querySelector('#poker-reveal-btn');
-        if (rv) rv.addEventListener('click', () => {
-          poker.revealed = !poker.revealed;
-          saveState();
-          renderPuttingPokerTab(container);
-          showToast(poker.revealed ? 'Final Call! All hands revealed.' : 'Hands hidden for trading.');
+        const ask = (title, text, yes, go) => openModal(title, `<p class="text-sm text-stone-700">${text}</p><div class="mt-4 grid grid-cols-2 gap-2"><button type="button" data-no class="touch-target px-3 py-3 rounded-xl border border-cream-300 bg-white text-sm font-bold text-stone-700">Not yet</button><button type="button" data-yes class="touch-target px-3 py-3 rounded-xl bg-gold-400 text-sm font-extrabold text-fairway-900">${yes}</button></div>`, body => {
+          body.querySelector('[data-no]').addEventListener('click', closeModal);
+          body.querySelector('[data-yes]').addEventListener('click', () => { closeModal(); go(); });
         });
+        // The screen may have been redrawn while the question was open, so always act on the newest cards
+        const redraw = () => { saveState(); renderAll(); };
+        ['front', 'back'].forEach(nine => container.querySelector('#poker-deal-' + nine)?.addEventListener('click', () => {
+          if (flPokerNine(state.poker, nine).dealt) { renderAll(); return; }
+          dealNine(nine);
+        }));
+        container.querySelectorAll('[data-pk-again]').forEach(b => b.addEventListener('click', () => ask(`Deal the ${b.dataset.pkAgain} 9 again?`, 'Everyone’s cards for that nine are thrown in and replaced with new ones. Any trades are lost.', 'Deal again', () => { if (state.activeTab !== 'poker') return; renderAll(); window._flPokerRedeal && window._flPokerRedeal(b.dataset.pkAgain); })));
+        window._flPokerRedeal = dealNine;
+        container.querySelectorAll('[data-pk-undo]').forEach(b => b.addEventListener('click', () => { state.poker[b.dataset.pkUndo === 'front' ? 'revealedFront' : 'revealedBack'] = false; state.poker.revealed = false; redraw(); }));
+        container.querySelectorAll('[data-pk-call]').forEach(b => b.addEventListener('click', () => {
+          const nine = b.dataset.pkCall, wait = flPokerNine(state.poker, nine).rows.filter(r => r.cards.length && !r.traded).map(r => escapeHtml(flNick(r.playerId)));
+          ask('Final Call?', wait.length ? `Still deciding: <strong>${flJoin(wait)}</strong>. If you go on, they keep the cards they have.` : 'Everyone is ready. This shows all the hands to everyone.', 'Show hands', () => { state.poker[nine === 'front' ? 'revealedFront' : 'revealedBack'] = true; window._flPokerPeek = null; redraw(); showToast('Final Call! Here are the hands.'); });
+        }));
+        container.querySelectorAll('[data-pk-pass]').forEach(b => b.addEventListener('click', () => {
+          const pid = b.dataset.pkPass, nine = b.closest('[data-pk-nine]').dataset.pkNine, who = escapeHtml(flNick(pid));
+          ask(`Hand the phone to ${who}`, `The next screen shows ${who}’s cards. No peeking.`, `I am ${who}`, () => { window._flPokerPeek = { pid, nine }; renderAll(); });
+        }));
+        container.querySelectorAll('[data-pk-hide]').forEach(b => b.addEventListener('click', () => { window._flPokerPeek = null; renderAll(); }));
         container.querySelectorAll('[data-trade-card]').forEach(btn => {
           btn.addEventListener('click', () => {
             const nine = btn.dataset.tradeNine;
@@ -12734,27 +12772,25 @@
         });
         container.querySelectorAll('[data-trade-exec]').forEach(btn => {
           btn.addEventListener('click', () => {
+            const poker = state.poker;
             const nine = btn.dataset.tradeExec;
             const pid = btn.dataset.tradePid;
             const tSel = (window._pokerTradeSel = window._pokerTradeSel || { front: {}, back: {} });
             const selIds = Array.isArray(tSel[nine][pid]) ? tSel[nine][pid] : [];
-            if (!selIds.length) return;
-            const dealtKey = nine === 'front' ? 'dealtFront' : 'dealtBack';
-            const deckKey = nine === 'front' ? 'deckFront' : 'deckBack';
-            const tradedKey = nine === 'front' ? 'tradedFront' : 'tradedBack';
-            if (!poker[dealtKey] || !Array.isArray(poker[dealtKey][pid])) return;
-            let remDeck = Array.isArray(poker[deckKey]) && poker[deckKey].length >= selIds.length
-              ? poker[deckKey].slice()
-              : createPokerDeck();
-            const replacements = remDeck.splice(0, selIds.length);
-            poker[deckKey] = remDeck;
-            poker[dealtKey][pid] = poker[dealtKey][pid].filter(c => !selIds.includes(c.id)).concat(replacements);
-            if (!poker[tradedKey]) poker[tradedKey] = {};
-            poker[tradedKey][pid] = true;
+            const K = nine === 'front' ? 'Front' : 'Back', hand = (poker['dealt' + K] || {})[pid];
+            if (!Array.isArray(hand) || flPokerUp(poker, nine) || (poker['traded' + K] || {})[pid]) return;
+            if (selIds.length) {
+              let extra = ((poker['spare' + K] || {})[pid] || []).slice(0, selIds.length);
+              // Hands dealt before this update have no spares set aside
+              if (extra.length < selIds.length) extra = createPokerDeck().filter(c => !hand.some(h => h.id === c.id)).slice(0, selIds.length);
+              poker['dealt' + K][pid] = hand.filter(c => !selIds.includes(c.id)).concat(extra);
+            }
+            if (!poker['traded' + K]) poker['traded' + K] = {};
+            poker['traded' + K][pid] = true;
             tSel[nine][pid] = [];
             saveState();
             renderPuttingPokerTab(container);
-            showToast(`Traded ${selIds.length} card${selIds.length > 1 ? 's' : ''} — synced live!`);
+            showToast(selIds.length ? `Traded ${selIds.length} card${selIds.length > 1 ? 's' : ''}` : 'Keeping your cards');
           });
         });
         const lk = container.querySelector('#poker-lock-btn');
@@ -13345,7 +13381,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.28.1';
+      var VERSION = '2026.12.28.3';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

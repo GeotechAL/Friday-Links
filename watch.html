@@ -1379,6 +1379,29 @@
             const total = players.reduce((s, id) => s + pts[id], 0);
             players.forEach(id => { byPlayer[id].net = +(stake * (players.length * pts[id] - total)).toFixed(2); });
           }
+        } else if (g.type === 'skins') {
+          // Holes are settled in the order they are played, because a tie rolls into the next one
+          const at = holes.indexOf(Number(g.startHole)), order = at > 0 ? holes.slice(at).concat(holes.slice(0, at)) : holes;
+          const won = Object.fromEntries(players.map(id => [id, 0])), scored = [];
+          let carry = 0, next = null;
+          order.forEach(h => {
+            const all = players.map(id => net(id, h));
+            if (next || all.some(x => x === null)) { if (!g.closed && !next) next = h; return; }
+            const low = Math.min(...all), best = players.filter((id, i) => all[i] === low), worth = carry + 1;
+            scored.push(h);
+            res.detail[h] = { win: best.length === 1 ? best[0] : null, worth };
+            if (best.length === 1) { won[best[0]] += worth; carry = 0; } else carry = worth;
+          });
+          res.doneHoles = scored;
+          res.complete = scored.length === holes.length;
+          res.settled = scored.length > 0 && (res.complete || !!g.closed);
+          res.live = true; // a skin is won for good, so money shows as you go
+          res.carry = carry;
+          res.next = next;
+          res.rows = players.map(id => ({ key: id, ids: [id], value: won[id], text: g.unit === 'money' ? `${won[id]} skin${won[id] === 1 ? '' : 's'}` : `${won[id]} pt${won[id] === 1 ? '' : 's'}`, thru: scored.length })).sort((a, b) => b.value - a.value);
+          const total = players.reduce((s, id) => s + won[id], 0);
+          players.forEach(id => { byPlayer[id].net = +(stake * (players.length * won[id] - total)).toFixed(2); });
+          if (res.settled && total) res.winners = res.rows.filter(r => r.value === res.rows[0].value).map(r => r.key);
         }
         return res;
       }
@@ -1642,6 +1665,7 @@
           if (g.type === 'bestball' && g.format !== 'match') s = 'Team ' + row.text;
           if (g.type !== 'bestball' && r.rows.some(x => x.value)) s += ' (' + (r.rows.filter(x => x.value > row.value).length + 1) + ' of ' + r.rows.length + ')';
           if (g.type === 'wolf' && r.detail[n] && r.detail[n].wolf === me) s = '🐺 You · ' + s;
+          if (g.type === 'skins' && r.next && r.carry) s += ', hole ' + r.next + ' worth ' + (r.carry + 1);
           parts.push(s);
         });
         el.textContent = parts.join(' · ');
@@ -2554,7 +2578,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.28.1';
+      var VERSION = '2026.12.28.3';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
