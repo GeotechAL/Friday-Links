@@ -3355,6 +3355,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.6', d: '2026-12-29', t: 'Card yards at Oak Island Par 3', n: ['Oak Island Par 3 now uses the scorecard yards on every hole. All other courses still use live GPS.'] },
         { v: '2026.12.29.5', d: '2026-12-29', t: 'Pocket Mode always shows a number', n: ['If a green is not on the map, Pocket Mode now shows the scorecard yards from the tee instead of blanks.'] },
         { v: '2026.12.29.4', d: '2026-12-29', t: 'Cleaner Caddy screen', n: ['The big I’m on the green button is gone. To add a missing green, tap Mark this green on the map.'] },
         { v: '2026.12.29.3', d: '2026-12-29', t: 'Oak Island Par 3 yardages', n: ['Oak Island Par 3 now has scorecard yardages for the Blue and White tees.', 'The app looks again for greens at par 3 courses, so more live distances should fill in by themselves.'] },
@@ -7765,8 +7766,8 @@
                 </div>
               </div>
 
-              <div id="fl-yd-acc" class="mt-2 text-center text-[11px] font-semibold ${range.known ? 'text-emerald-300' : 'text-amber-300'}">${range.known ? (caddy.gpsBall.isLive ? 'Live GPS' : 'From the tee or your ball marker') + (range.est ? ' · front and back are estimates' : '') : range.card ? 'Card yards from the tee, not live. This green is not on the map yet.' : 'This green is not located yet. Tap Edit map, then tap the green.'}</div>
-              ${roundActive && !range.known ? `<div id="fl-need-green" class="mt-3 rounded-xl bg-black/30 border border-gold-400/60 p-3 space-y-2">
+              <div id="fl-yd-acc" class="mt-2 text-center text-[11px] font-semibold ${range.known ? 'text-emerald-300' : 'text-amber-300'}">${range.known ? (caddy.gpsBall.isLive ? 'Live GPS' : 'From the tee or your ball marker') + (range.est ? ' · front and back are estimates' : '') : flCardOnly(course) && range.card ? 'Card yards from the tee' : range.card ? 'Card yards from the tee, not live. This green is not on the map yet.' : 'This green is not located yet. Tap Edit map, then tap the green.'}</div>
+              ${roundActive && !range.known && !flCardOnly(course) ? `<div id="fl-need-green" class="mt-3 rounded-xl bg-black/30 border border-gold-400/60 p-3 space-y-2">
                 <button type="button" id="fl-tap-green" class="touch-target w-full py-3 rounded-xl bg-white/15 border border-white/30 text-white text-sm font-bold">Mark this green on the map</button>
               </div>` : ''}
               <div class="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-bold">
@@ -9595,7 +9596,10 @@
       }
 
       // ================= GREEN GEOMETRY (FRONT / MIDDLE / BACK) =================
+      // Courses played off the scorecard instead of GPS
+      function flCardOnly(course) { return !!course && course.id === 'nc-oak-island-par3'; }
       function flGreen(course, hole) {
+        if (flCardOnly(course)) return null;
         const g = course && course.holesGps && course.holesGps[hole];
         return g && g.pin && isFinite(g.pin.lat) && isFinite(g.pin.lng) ? g : null;
       }
@@ -10652,7 +10656,7 @@
 
       const flGreenTried = {};
       function flAutoGreens(course, container) {
-        if (!course || flGreenTried[course.id]) return;
+        if (!course || flCardOnly(course) || flGreenTried[course.id]) return;
         const have = Object.keys(course.holesGps || {}).length;
         const age = Date.now() - (Date.parse(course.greensCheckedAt || '') || 0);
         if ((have >= (flIsNine(course) ? 9 : 18) || (age < 7 * 864e5 && !(flIsShort(course) && course.greensRule !== 2))) && course.haz) return;
@@ -13620,7 +13624,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.5';
+      var VERSION = '2026.12.29.6';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;

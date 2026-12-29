@@ -1157,7 +1157,10 @@
         return Math.round(meters * 1.0936133);
       }
 
+      // Courses played off the scorecard instead of GPS
+      function flCardOnly(course) { return !!course && course.id === 'nc-oak-island-par3'; }
       function flGreen(course, hole) {
+        if (flCardOnly(course)) return null;
         const g = course && course.holesGps && course.holesGps[hole];
         return g && g.pin && isFinite(g.pin.lat) && isFinite(g.pin.lng) ? g : null;
       }
@@ -1889,7 +1892,7 @@
             needLink = false;
             const course = state.courses.find(c => c.id === ls.course_id);
             const needCourse = ls.started === true && ls.course_id && (!course || course.standIn);
-            const needGreens = !isRoundWaiting() && !flGreen(getCourse(), Number(state.activeRound.currentHole) || 1);
+            const needGreens = !isRoundWaiting() && !flCardOnly(getCourse()) && !flGreen(getCourse(), Number(state.activeRound.currentHole) || 1);
             if ((needCourse || needGreens) && Date.now() - lastCoursePull > (needCourse ? 6000 : 45000)) {
               lastCoursePull = Date.now();
               await pullGroup();
@@ -2165,7 +2168,7 @@
             gpsEl.textContent = gpsError === 'No signal' ? gpsError : gpsError + (/Android/i.test(navigator.userAgent) ? ' · Allow location' : ' · Tap shortcut');
             gpsEl.className = 'gps-line warn';
           } else if (gpsPos) {
-            gpsEl.textContent = green ? 'Old reading · Card' : 'Green not set · Card';
+            gpsEl.textContent = green ? 'Old reading · Card' : flCardOnly(course) ? 'From the tee' : 'Green not set · Card';
             gpsEl.className = 'gps-line warn';
           } else {
             gpsEl.textContent = 'Finding GPS…';
@@ -2578,7 +2581,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.5';
+      var VERSION = '2026.12.29.6';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
