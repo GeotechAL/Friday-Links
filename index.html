@@ -3355,6 +3355,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.7', d: '2026-12-29', t: 'Easier score button, and penalties', n: ['The Log Score button is now big and right under the distance on Caddy.', 'You can now mark penalty strokes when you enter a hole. Count them in your score too.'] },
         { v: '2026.12.29.6', d: '2026-12-29', t: 'Card yards at Oak Island Par 3', n: ['Oak Island Par 3 now uses the scorecard yards on every hole. All other courses still use live GPS.'] },
         { v: '2026.12.29.5', d: '2026-12-29', t: 'Pocket Mode always shows a number', n: ['If a green is not on the map, Pocket Mode now shows the scorecard yards from the tee instead of blanks.'] },
         { v: '2026.12.29.4', d: '2026-12-29', t: 'Cleaner Caddy screen', n: ['The big I’m on the green button is gone. To add a missing green, tap Mark this green on the map.'] },
@@ -5620,6 +5621,16 @@
         if (board) {
           for (let e = tabs.nextElementSibling; e; e = e.nextElementSibling) e.style.display = 'none';
           const box = document.createElement('section'); box.id = 'fl-board'; box.setAttribute('aria-label', 'Leaderboard'); tabs.after(box);
+          // The main score button sits with the distances, which are hidden here
+          const main = root.querySelector('#hud-jump-tracker');
+          if (main) {
+            const log = document.createElement('button');
+            log.type = 'button'; log.id = 'fl-board-log';
+            log.className = 'touch-target w-full py-3.5 rounded-xl bg-gold-400 text-fairway-900 text-lg font-extrabold shadow-sm';
+            log.textContent = main.textContent.trim();
+            log.addEventListener('click', () => main.click());
+            tabs.after(log);
+          }
         } else {
           const hud = root.querySelector('.hud-fcb');
           if (hud) { const slot = document.createElement('div'); slot.id = 'fl-tick-slot'; hud.after(slot); }
@@ -7729,7 +7740,7 @@
 
         const qNum = Math.max(1, Math.min(18, (state.activeRound && state.activeRound.currentHole) || hole.num || 1));
         const qh = state.activeRound && state.activeRound.holes && state.activeRound.holes[qNum];
-        const liveScoreBtnLabel = qh && qh.logged ? `H${qNum}: ${qh.score} ✓` : `Log H${qNum} Score`;
+        const liveScoreBtnLabel = qh && qh.logged ? `Hole ${qNum}: ${qh.score} ✓ Change` : `Log Hole ${qNum} Score`;
 
         const liveHudCardHtml = `
             <!-- #2 Distance to Green & Recommended Club (Bag + Weather + Altitude) -->
@@ -7767,6 +7778,7 @@
               </div>
 
               <div id="fl-yd-acc" class="mt-2 text-center text-[11px] font-semibold ${range.known ? 'text-emerald-300' : 'text-amber-300'}">${range.known ? (caddy.gpsBall.isLive ? 'Live GPS' : 'From the tee or your ball marker') + (range.est ? ' · front and back are estimates' : '') : flCardOnly(course) && range.card ? 'Card yards from the tee' : range.card ? 'Card yards from the tee, not live. This green is not on the map yet.' : 'This green is not located yet. Tap Edit map, then tap the green.'}</div>
+              ${roundActive ? `<button type="button" id="hud-jump-tracker" aria-expanded="${caddyQuickScoreOpen ? 'true' : 'false'}" aria-controls="quick-score-dropdown" class="touch-target mt-3 w-full py-3.5 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-lg font-extrabold shadow-sm"><span id="hud-tracker-btn-label">${liveScoreBtnLabel}</span></button>` : ''}
               ${roundActive && !range.known && !flCardOnly(course) ? `<div id="fl-need-green" class="mt-3 rounded-xl bg-black/30 border border-gold-400/60 p-3 space-y-2">
                 <button type="button" id="fl-tap-green" class="touch-target w-full py-3 rounded-xl bg-white/15 border border-white/30 text-white text-sm font-bold">Mark this green on the map</button>
               </div>` : ''}
@@ -7780,7 +7792,7 @@
               </div>
 
               <div class="mt-3 pt-2.5 border-t border-white/15 flex items-center gap-2">
-                <button type="button" id="caddy-track-shot-btn" class="flex-1 touch-target inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-extrabold shadow-sm transition">
+                <button type="button" id="caddy-track-shot-btn" class="flex-1 touch-target inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-extrabold shadow-sm transition">
                   <i data-lucide="radar" class="w-4 h-4"></i> Track Shot (<span data-fl="club">${escapeHtml(rec.primary.club)}</span>)
                 </button>
                 <button type="button" id="hud-quick-gps" class="touch-target inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold shrink-0 transition" title="Center on My GPS">
@@ -7806,11 +7818,6 @@
                     </div>
                     <button type="button" id="hud-next-hole" class="touch-target px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold shrink-0" aria-label="Next hole">›</button>
                   </div>
-
-                  <button type="button" id="hud-jump-tracker" aria-expanded="${caddyQuickScoreOpen ? 'true' : 'false'}" aria-controls="quick-score-dropdown" class="touch-target inline-flex items-center gap-1 px-3 py-1.5 rounded-xl ${caddyQuickScoreOpen ? 'bg-fairway-800 text-gold-200 ring-2 ring-gold-400' : 'bg-gold-400 hover:bg-gold-500 text-fairway-900'} text-xs font-extrabold shrink-0 shadow-sm transition whitespace-nowrap">
-                    <span id="hud-tracker-btn-label">${liveScoreBtnLabel}</span>
-                    <i data-lucide="${caddyQuickScoreOpen ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
-                  </button>
 
                   <button type="button" id="caddy-end-round-btn" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-gold-200 shrink-0 transition whitespace-nowrap">
                     End
@@ -8818,6 +8825,16 @@
                 </div>
               </div>
 
+              <!-- Penalty strokes -->
+              <div>
+                <div class="mb-1 text-[10px] font-bold uppercase tracking-wider text-stone-500">Penalty strokes</div>
+                <input type="hidden" name="penalties" id="qs-pen-val" value="${Number(hData.penalties) || 0}" />
+                <div class="grid grid-cols-4 gap-1.5">
+                  ${[0, 1, 2, 3].map(n => `<button type="button" data-qs-pen="${n}" aria-pressed="${Math.min(3, Number(hData.penalties) || 0) === n}" class="${flPenCls(Math.min(3, Number(hData.penalties) || 0) === n)}">${n === 0 ? 'None' : n === 3 ? '3+' : n}</button>`).join('')}
+                </div>
+                <p class="mt-1 text-xs text-stone-600">Count these in your score above too.</p>
+              </div>
+
               <!-- Fairway -->
               <div class="${isPar3 ? 'hidden' : ''}">
                 <div>
@@ -8847,6 +8864,7 @@
         `;
       }
 
+      function flPenCls(on) { return `py-2 rounded-xl border text-xs font-bold tabular-nums transition ${on ? 'bg-fairway-700 text-white border-fairway-800 shadow-sm' : 'bg-white text-stone-700 border-cream-300 hover:bg-cream-100'}`; }
       function bindQuickScoreDropdownEvents(container, course) {
         const dd = container.querySelector('#quick-score-dropdown');
         if (!dd || !caddyQuickScoreOpen) return;
@@ -8923,6 +8941,12 @@
           });
         });
 
+        const penInp = dd.querySelector('#qs-pen-val');
+        dd.querySelectorAll('[data-qs-pen]').forEach(btn => btn.addEventListener('click', () => {
+          penInp.value = btn.dataset.qsPen;
+          dd.querySelectorAll('[data-qs-pen]').forEach(b => { b.className = flPenCls(b === btn); b.setAttribute('aria-pressed', String(b === btn)); });
+        }));
+
         const firInp = dd.querySelector('#qs-fir-val');
         dd.querySelectorAll('[data-qs-fir]').forEach(btn => {
           btn.addEventListener('click', () => {
@@ -8942,6 +8966,7 @@
           hData.hole = curNum;
           hData.score = Math.max(1, Math.min(15, parseInt(scoreInp ? scoreInp.value : hData.score, 10) || hData.par));
           hData.putts = Math.max(0, Math.min(8, parseInt(puttsInp ? puttsInp.value : hData.putts, 10) || 0));
+          hData.penalties = Math.max(0, parseInt(penInp ? penInp.value : hData.penalties, 10) || 0);
           hData.fairway = String(firInp ? firInp.value : (hData.par === 3 ? 'na' : ''));
           if (['hit', 'left', 'right'].includes(hData.fairway)) hData.fwSet = true;
           hData.gir = flGir(hData);
@@ -13624,7 +13649,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.6';
+      var VERSION = '2026.12.29.7';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
