@@ -137,6 +137,7 @@
     .tab-fade {
       animation: tabFade 0.2s ease-out;
     }
+    .fl-still .poker-card { animation: none; }
     @keyframes tabFade {
       from { opacity: 0; transform: translateY(4px); }
       to { opacity: 1; transform: translateY(0); }
@@ -1249,7 +1250,11 @@
         return clean;
       }
 
+      let flSyncWait = null;
       function setSyncStatus(status, note) {
+        // Routine saves and checks take a moment. Turn the light amber only when one is slow, so it does not flicker.
+        if (flSyncWait) { clearTimeout(flSyncWait); flSyncWait = null; }
+        if (status === 'syncing' && supaStatus === 'live') { flSyncWait = setTimeout(() => { flSyncWait = null; if (supaStatus === 'live') { supaStatus = 'busy'; setSyncStatus('syncing', note); } }, 2500); return; }
         supaStatus = status;
         if (note) supaStatusNote = note;
         const dot = document.getElementById('header-sync-dot');
@@ -1505,7 +1510,7 @@
           });
           remoteLiveScores = nextRemote;
           setSyncStatus('live', `Synced · ${cfg.groupSlug}`);
-          renderAll();
+          if (showMsg) renderAll(); else flQuietRender();
           if (showMsg) showToast('Pulled latest group state from Supabase!');
           return true;
         } catch (err) {
@@ -1676,7 +1681,7 @@
               if (row && row.state && shouldRefreshOnRemoteUpdate()) {
                 if (flReconcile(row.state)) scheduleCloudPush();
                 setSyncStatus('live', `Live update · ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`);
-                renderAll();
+                flQuietRender();
               }
             })
             .on('postgres_changes', {
@@ -1692,7 +1697,7 @@
                 flCheckAlerts();
                 if (appliedMine) flShowLiveRound();
                 else if (state.activeTab === 'leaderboard' || state.activeTab === 'outing') {
-                  if (shouldRefreshOnRemoteUpdate()) renderAll();
+                  flQuietRender();
                 }
               }
             })
@@ -1727,7 +1732,7 @@
                 const applied = mine ? applyRemoteLiveRoundToPhone(mine) : false;
                 if (changed) flCheckAlerts();
                 if (applied) flShowLiveRound();
-                else if (changed && ['leaderboard', 'poker', 'outing'].includes(state.activeTab) && shouldRefreshOnRemoteUpdate()) renderAll();
+                else if (['leaderboard', 'poker', 'outing'].includes(state.activeTab)) flQuietRender();
               }
               if (!gs.error && gs.data && gs.data.updated_at !== flLastGroupTs && shouldRefreshOnRemoteUpdate()) await pullCloudState(false);
             } catch (_) {}
@@ -3355,6 +3360,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.9', d: '2026-12-29', t: 'No more blinking', n: ['The screen no longer blinks while the app is open. It only redraws when something has really changed.'] },
         { v: '2026.12.29.8', d: '2026-12-29', t: 'Putting Poker deal fixed', n: ['If two people tap Deal at the same time, only one deal counts now. Before, the hands were added together and everyone got too many cards.'] },
         { v: '2026.12.29.7', d: '2026-12-29', t: 'Easier score button, and penalties', n: ['The Log Score button is now big and right under the distance on Caddy.', 'You can now mark penalty strokes when you enter a hole. Count them in your score too.'] },
         { v: '2026.12.29.6', d: '2026-12-29', t: 'Card yards at Oak Island Par 3', n: ['Oak Island Par 3 now uses the scorecard yards on every hole. All other courses still use live GPS.'] },
@@ -13261,13 +13267,37 @@
         });
       }
 
+      let flDrawnTab = null, flDrawnSig = '', flQuiet = false;
+      // What the current screen shows from the rest of the group. Leaves out things that change all the time, like GPS.
+      function flScreenSig() {
+        try {
+          const live = Object.keys(remoteLiveScores || {}).sort().map(id => {
+            const r = remoteLiveScores[id] || {}, h = r.holes || {}, x = h._r || {};
+            return [id, !!r.started, r.course_id, r.tee, r.round_date, x.startedAt, !!x.fin, Object.keys(h).filter(k => k !== '_r' && h[k] && h[k].logged).map(k => [k, h[k].score, h[k].putts])];
+          });
+          const s = Object.assign({}, state), tab = state.activeTab;
+          delete s.caddy;
+          if (tab !== 'caddy') return JSON.stringify([tab, flToday(), live, s]);
+          // Caddy repaints its own numbers and board, so only the course, the round and the player matter here
+          return JSON.stringify([tab, getCourse(state.caddy.courseId), s.activeRound, s.players, s.currentPlayerId]);
+        } catch (_) { return String(Math.random()); }
+      }
+      // For updates that arrive by themselves: redraw only if this screen would look different
+      function flQuietRender() {
+        if (!shouldRefreshOnRemoteUpdate() || flScreenSig() === flDrawnSig) return;
+        flQuiet = true;
+        try { renderAll(); } finally { flQuiet = false; }
+      }
       function renderAll() {
         if (state.activeTab === 'gamelab') { state.activeTab = 'scores'; window._flScoresView = 'practice'; } // Game Lab moved into Scores
         renderNav();
         const main = document.getElementById('app-main');
-        main.classList.remove('tab-fade');
-        void main.offsetWidth;
-        main.classList.add('tab-fade');
+        // Fade in only when moving to another screen. A refresh of the same screen must not blink.
+        const moved = flDrawnTab !== state.activeTab;
+        flDrawnTab = state.activeTab;
+        main.classList.toggle('fl-still', !moved && flQuiet);
+        if (moved) { main.classList.remove('tab-fade'); void main.offsetWidth; main.classList.add('tab-fade'); }
+        flDrawnSig = flScreenSig();
 
         if (state.activeTab !== 'caddy') { flPocketClose(); flStopRange(); flKeepAwake(false); }
         if (state.activeTab !== 'caddy' && caddyMapInstance) { caddyMapInstance.remove(); caddyMapInstance = null; caddyLayerGroup = null; }
@@ -13673,7 +13703,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.8';
+      var VERSION = '2026.12.29.9';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
