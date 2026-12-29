@@ -320,7 +320,7 @@
           </svg>
         </div>
         <div class="min-w-0">
-          <h2 id="page-title" class="font-serif text-lg sm:text-xl font-bold text-fairway-800 truncate">This Friday</h2>
+          <h2 id="page-title" class="font-serif text-lg sm:text-xl font-bold text-fairway-800 truncate">Tee-Times</h2>
           <p id="page-subtitle" class="text-xs text-stone-500 truncate hidden sm:block">Weekly outing, RSVPs &amp; clubhouse feed</p>
         </div>
       </div>
@@ -2800,7 +2800,7 @@
 
       // Navigation definitions
       const NAV_ITEMS = [
-        { id: 'outing', label: 'Outing', fullTitle: 'This Friday', subtitle: 'Weekly outing, RSVPs & clubhouse feed', icon: 'calendar-check' },
+        { id: 'outing', label: 'Outing', fullTitle: 'Tee-Times', subtitle: 'Weekly outing, RSVPs & clubhouse feed', icon: 'calendar-check' },
         { id: 'caddy', label: 'Caddy', fullTitle: 'On-Course Caddy', subtitle: 'Live satellite GPS, shot tracker & club engine', icon: 'compass' },
         { id: 'pairings', label: 'Groups', fullTitle: 'Foursomes & Pairings', subtitle: 'Smart tee-time grouping & easy swaps', icon: 'users' },
         { id: 'poker', label: 'Games', fullTitle: 'Games', subtitle: 'Today’s games, the season and how to play', icon: 'spade' },
@@ -2857,7 +2857,7 @@
         });
 
         const currentMeta = NAV_ITEMS.find(n => n.id === state.activeTab) || NAV_ITEMS[0];
-        document.getElementById('page-title').innerHTML = `<span class="sm:hidden">${escapeHtml(currentMeta.label === 'Outing' ? 'This Friday' : currentMeta.label)}</span><span class="hidden sm:inline">${escapeHtml(currentMeta.fullTitle)}</span>`;
+        document.getElementById('page-title').innerHTML = `<span class="sm:hidden">${escapeHtml(currentMeta.label === 'Outing' ? 'Tee-Times' : currentMeta.label)}</span><span class="hidden sm:inline">${escapeHtml(currentMeta.fullTitle)}</span>`;
         document.getElementById('page-subtitle').textContent = currentMeta.subtitle;
 
         const me = getCurrentPlayer();
@@ -3355,6 +3355,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.1', d: '2026-12-29', t: 'Tee-Times', n: ['The first screen is now called Tee-Times instead of This Friday.'] },
         { v: '2026.12.28.11', d: '2026-12-28', t: 'Par 3 courses scored on their own', n: ['Par 3 and short courses now have their own standings under Season.', 'Those rounds no longer change your handicap, your average or the low round.', 'Your best par 3 score is on the Scores screen.'] },
         { v: '2026.12.28.10', d: '2026-12-28', t: 'Tidier on a computer', n: ['The Player page now lines up properly on a big screen.', 'On a computer, the side menu says Season for the season standings. The live leaderboard is under On-Course Caddy.'] },
         { v: '2026.12.28.9', d: '2026-12-28', t: 'Big banner for good shots', n: ['Birdies and better now show in a large banner at the top of every phone, even in Pocket Mode.', 'The clap for a par plays only on your own phone.'] },
@@ -5124,8 +5125,8 @@
         if (!outing) {
           container.innerHTML = `<div class="card-club rounded-2xl p-8 text-center space-y-3">
             <h3 class="font-serif text-xl font-bold text-fairway-800">No Tee Times Scheduled Yet</h3>
-            <p class="text-sm text-stone-500 max-w-md mx-auto">Add a weekly tee time on the This Friday tab and invite players so you can build balanced or skill-flighted foursomes.</p>
-            <button id="pair-empty-goto-outing" class="px-4 py-2.5 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold">Go to This Friday</button>
+            <p class="text-sm text-stone-500 max-w-md mx-auto">Add a weekly tee time on the Tee-Times tab and invite players so you can build balanced or skill-flighted foursomes.</p>
+            <button id="pair-empty-goto-outing" class="px-4 py-2.5 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold">Go to Tee-Times</button>
           </div>`;
           container.querySelector('#pair-empty-goto-outing').addEventListener('click', () => { state.activeTab = 'outing'; saveState(); renderAll(); });
           return;
@@ -5201,7 +5202,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               ${outing.pairings.length === 0 ? `
                 <div class="col-span-full card-club rounded-2xl p-8 text-center text-stone-500 text-sm">
-                  No confirmed players yet — head to <strong>This Friday</strong> and mark players as In or Maybe.
+                  No confirmed players yet — head to <strong>Tee-Times</strong> and mark players as In or Maybe.
                 </div>
               ` : outing.pairings.map((group, gi) => {
                 const totalIdx = group.reduce((s, pid) => s + getPlayerIndex(pid), 0);
@@ -7458,7 +7459,7 @@
                     }).join('')}
                   </div>
                 ` : `
-                  <div class="text-xs text-stone-400 bg-cream-100 border border-cream-200 rounded-xl px-3 py-2">Solo round — invite friends from the This Friday tab to add partners here.</div>
+                  <div class="text-xs text-stone-400 bg-cream-100 border border-cream-200 rounded-xl px-3 py-2">Solo round — invite friends from the Tee-Times tab to add partners here.</div>
                 `}
               </div>
 
@@ -13564,7 +13565,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.28.11';
+      var VERSION = '2026.12.29.1';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
