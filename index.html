@@ -3355,6 +3355,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.2', d: '2026-12-29', t: 'Missing greens and easier games', n: ['If a green is not on the map, Caddy now has a big button to save it while you stand on it. After that, live distances work for everyone.', 'Start a Round now fills in the players from your foursome for today, so games are ready to pick.', 'If a game needs more players, tap their names right there. Nobody else has to be signed in.'] },
         { v: '2026.12.29.1', d: '2026-12-29', t: 'Tee-Times', n: ['The first screen is now called Tee-Times instead of This Friday.'] },
         { v: '2026.12.28.11', d: '2026-12-28', t: 'Par 3 courses scored on their own', n: ['Par 3 and short courses now have their own standings under Season.', 'Those rounds no longer change your handicap, your average or the low round.', 'Your best par 3 score is on the Scores screen.'] },
         { v: '2026.12.28.10', d: '2026-12-28', t: 'Tidier on a computer', n: ['The Player page now lines up properly on a big screen.', 'On a computer, the side menu says Season for the season standings. The live leaderboard is under On-Course Caddy.'] },
@@ -6950,6 +6951,23 @@
         return { dot: '#64748b', border: '#475569', tag: '' };
       }
 
+      // Who this player is out with today: their foursome, else a small group that is all in, else a game set up for them
+      function flTodayPartners(pid) {
+        const day = flToday(), known = new Set(state.players.map(p => p.id));
+        const others = l => [...new Set(l)].filter(id => id !== pid && known.has(id));
+        const outs = (state.outings || []).filter(o => o.date === day);
+        for (const o of outs) {
+          const g = (o.pairings || []).find(x => Array.isArray(x) && x.includes(pid));
+          if (g && others(g).length) return others(g);
+        }
+        for (const o of outs) {
+          const inn = Object.keys(o.rsvps || {}).filter(id => o.rsvps[id] === 'in');
+          if (inn.includes(pid) && inn.length >= 2 && inn.length <= 4) return others(inn);
+        }
+        const g = flGames().find(x => x.date === day && !x.closed && (x.players || []).includes(pid) && x.players.length <= 4);
+        return g ? others(g.players) : [];
+      }
+
       function openStartRoundModal() {
         const me = getCurrentPlayer();
         const wizard = {
@@ -6965,7 +6983,7 @@
           frontNine: '',
           backNine: '',
           startingHole: 1,
-          partners: [],
+          partners: flTodayPartners(me.id),
           trackScores: true,
           sideGames: { bestball: false, stableford: false, skins: false, wolf: false, sixes: false, poker: false, ctp: false },
           stakes: {}, skinsUnit: 'points', teams: {}, order: [], hcps: {}, hcpKey: '', basis: 'net', balls: 1, format: 'stroke', rulesOpen: ''
@@ -7392,7 +7410,7 @@
             const g = FL_ALL_GAMES[k], n = inGame.length;
             if (k === 'sixes' && wizard.roundType !== '18') return 'Sixes needs all 18 holes.';
             if (k === 'skins' && wizard.skinsUnit === 'money' && !(Number(wizard.stakes.skins) > 0)) return 'Enter the dollars per hole, or pick Points.';
-            if (n < g.min) return `Needs ${g.min === g.max ? '' : 'at least '}${g.min} players. Add ${g.min - n} more above.`;
+            if (n < g.min) return `Needs ${g.min === g.max ? '' : 'at least '}${g.min} players. Tap who is playing. They do not need to be signed in.`;
             if (n > g.max) return `Needs exactly ${g.max} players. You have ${n}.`;
             if (k === 'bestball') {
               const size = {};
@@ -7431,7 +7449,8 @@
                 ${k === 'skins' ? gameExtra(k) : ''}
                 <label class="${k === 'skins' && wizard.skinsUnit !== 'money' ? 'hidden' : 'flex'} items-center justify-between gap-2 text-xs font-semibold text-stone-700">${g.stake.replace('$', 'Dollars')}<input data-sr-stake="${k}" type="number" inputmode="decimal" min="0" step="0.25" value="${escapeHtml(String(wizard.stakes[k] ?? ''))}" placeholder="0 for fun" class="w-28 ${selCls} text-right"></label>
                 ${k === 'skins' ? '' : gameExtra(k)}
-                ${bad ? `<p role="alert" class="text-xs font-bold text-red-700">${bad}</p>` : ''}
+                ${bad ? `<p role="alert" class="text-sm font-bold text-red-700">${bad}</p>` : ''}
+                ${bad && inGame.length < g.min ? `<div data-sr-need class="flex flex-wrap gap-1.5">${otherPlayers.filter(p => !wizard.partners.includes(p.id)).map(p => `<button type="button" data-sr-partner="${escapeHtml(p.id)}" class="touch-target px-3 rounded-full border border-fairway-700 bg-white text-sm font-bold text-fairway-800">+ ${escapeHtml(p.nickname || p.name.split(' ')[0])}</button>`).join('')}</div>` : ''}
               </div>` : ''}
             </div>`;
           };
@@ -7462,6 +7481,8 @@
                   <div class="text-xs text-stone-400 bg-cream-100 border border-cream-200 rounded-xl px-3 py-2">Solo round — invite friends from the Tee-Times tab to add partners here.</div>
                 `}
               </div>
+
+              <p class="text-sm text-stone-600">Tap everyone in your group. They do not need to be signed in.</p>
 
               <!-- Games -->
               <div>
@@ -7741,7 +7762,12 @@
                 </div>
               </div>
 
-              <div id="fl-yd-acc" class="mt-2 text-center text-[11px] font-semibold ${range.known ? 'text-emerald-300' : 'text-amber-300'}">${range.known ? (caddy.gpsBall.isLive ? 'Live GPS' : 'From the tee or your ball marker') + (range.est ? ' · front and back are estimates' : '') : range.card ? 'Scorecard yards. This green is not located yet.' : 'This green is not located yet. Tap Edit map, then tap the green.'}</div>
+              <div id="fl-yd-acc" class="mt-2 text-center text-[11px] font-semibold ${range.known ? 'text-emerald-300' : 'text-amber-300'}">${range.known ? (caddy.gpsBall.isLive ? 'Live GPS' : 'From the tee or your ball marker') + (range.est ? ' · front and back are estimates' : '') : range.card ? 'Card yards from the tee, not live. This green is not on the map yet.' : 'This green is not located yet. Tap Edit map, then tap the green.'}</div>
+              ${roundActive && !range.known ? `<div id="fl-need-green" class="mt-3 rounded-xl bg-black/30 border border-gold-400/60 p-3 space-y-2">
+                <p class="text-sm font-semibold text-white">Save this green once and live distances work for the whole group.</p>
+                <button type="button" id="fl-stand-now" class="touch-target w-full py-3.5 rounded-xl bg-gold-400 text-fairway-900 text-base font-extrabold">I’m on the green. Save it.</button>
+                <button type="button" id="fl-tap-green" class="touch-target w-full py-3 rounded-xl bg-white/15 border border-white/30 text-white text-sm font-bold">Tap it on the map instead</button>
+              </div>` : ''}
               <div class="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-bold">
                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Wind <span data-fl="wind">${windAdj >= 0 ? `+${windAdj}` : windAdj}</span>y</span>
                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Slope <span data-fl="elev">${elevAdj >= 0 ? `+${elevAdj}` : elevAdj}</span>y</span>
@@ -8242,8 +8268,23 @@
           renderCaddyTab(container);
           showToast(`Hole ${hole.num} green saved for the group!`);
         });
+        container.querySelector('#fl-stand-now')?.addEventListener('click', () => container.querySelector('#fl-stand-green')?.click());
+        container.querySelector('#fl-tap-green')?.addEventListener('click', () => {
+          caddy.editMap = true; caddy.tapMode = 'pin';
+          saveState(); renderCaddyTab(container);
+          container.querySelector('#caddy-leaflet-map')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          showToast('Tap the green on the map, then Save green.');
+        });
         container.querySelector('#fl-stand-green')?.addEventListener('click', () => {
           if (!navigator.geolocation) { showToast('GPS is not available here.', 'error'); return; }
+          // The live position is already on hand during a round. A second request can stall on some phones.
+          const now = state.caddy.gpsBall;
+          if (now && now.isLive && now.acc > 0 && now.acc <= 15 && flPocketFix.at && !flPocketFix.far && Date.now() - flPocketFix.at < 10000) {
+            flSaveGreen(course, hole.num, { pin: { lat: now.lat, lng: now.lng } });
+            renderCaddyTab(container);
+            showToast(`Hole ${hole.num} green saved for the group!`);
+            return;
+          }
           showToast('Reading your position…');
           navigator.geolocation.getCurrentPosition(pos => {
             if (pos.coords.accuracy > 15) { showToast(`GPS is only accurate to ${Math.round(pos.coords.accuracy * 1.094)} yards right now. Wait a few seconds and try again.`, 'gold'); return; }
@@ -10498,7 +10539,7 @@
           form.unit?.addEventListener('change', () => { const m = form.unit.value === 'money'; body.querySelector('#flg-stake-row').classList.toggle('hidden', !m); if (m && !(Number(form.stake.value) > 0)) form.stake.value = '1'; });
           form.tee.addEventListener('change', setHcps);
           body.querySelectorAll('[data-gt]').forEach(s => s.addEventListener('change', () => { s.dataset.touched = '1'; }));
-          const pre = [state.currentPlayerId, ...(ar.started ? ar.partners || [] : [])];
+          const pre = [state.currentPlayerId, ...(ar.started && (ar.partners || []).length ? ar.partners : flTodayPartners(state.currentPlayerId))];
           body.querySelectorAll('[data-gp]').forEach(x => { x.checked = pre.includes(x.dataset.gp); x.addEventListener('change', renumber); });
           setTees(); renumber();
           body.querySelector('#flg-cancel').addEventListener('click', closeModal);
@@ -11512,7 +11553,7 @@
       function flPocketPaint(course, hole) {
         if (!flPocket) return;
         const live = state.caddy.gpsBall && state.caddy.gpsBall.isLive && flPocketFix.at;
-        const r = live ? flRange(course, hole, state.caddy) : {};
+        const at = live ? flRange(course, hole, state.caddy) : {}, r = at.known ? at : {};
         const q = id => flPocket.el.querySelector(id), show = x => x == null ? '--' : String(x);
         q('#fl-pk-hole').textContent = `Hole ${hole.num} · Par ${hole.par}`;
         const c = show(r.center);
@@ -11591,7 +11632,6 @@
         const moved = caddy.pinMoved;
         if (g && !moved) return Object.assign({ known: true }, flGreenYards(ball, g));
         if (moved) return Object.assign({ known: true }, flGreenYards(ball, { pin: caddy.gpsPin, front: caddy.gpsFront, back: caddy.gpsBack, poly: g && g.poly && flInPoly(caddy.gpsPin, g.poly) ? g.poly : null }));
-        if (ball && ball.isLive) return { known: false, center: null, front: null, back: null };
         return { known: false, card: true, center: Number(hole.yards) || null, front: null, back: null };
       }
       function flStartRange(course, hole, container) {
@@ -11632,7 +11672,7 @@
           if (flLiveClub && r.center != null) flLiveClub(r.center);
           const tgt = document.getElementById('fl-yd-target');
           if (tgt && state.caddy.gpsTarget) tgt.textContent = Math.round(flDistYds(here, state.caddy.gpsTarget));
-          set('fl-yd-acc', `Live GPS, within ${Math.round(here.acc * 1.094)} yds`);
+          if (r.known) set('fl-yd-acc', `Live GPS, within ${Math.round(here.acc * 1.094)} yds`);
           if (window._flBallMarker && caddyMapInstance) { try { window._flBallMarker.setLatLng([here.lat, here.lng]); } catch (_) {} }
         }, err => { if (err && err.code === 1) flPocketFix = { at: 0, denied: true }; }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
       }
@@ -11644,6 +11684,8 @@
         const old = c.holesGps[holeNum] || {};
         c.holesGps[holeNum] = Object.assign({ src: 'manual' }, old.tee ? { tee: old.tee } : {}, rec);
         state.caddy.pinMoved = false;
+        state.caddy.editMap = false;
+        state.caddy.tapMode = 'target';
         saveState();
       }
 
@@ -13565,7 +13607,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.1';
+      var VERSION = '2026.12.29.2';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
