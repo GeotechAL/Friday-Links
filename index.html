@@ -107,7 +107,7 @@
     .tb-tick span { background:#fff; color:#16211c; border-radius:2px; padding:0 7px; display:flex; align-items:center; gap:6px; font-size:18px; font-weight:700; white-space:nowrap; flex:1 1 auto; min-width:0; justify-content:center; }
     .tb-tick b { font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis; }
     .tb-tick .under { padding:0; background:none; flex:none; color:#c4122f; }
-    .tb-seg { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; border-radius:14px; background:#fff; border:1px solid #e4dfd0; }
+    .tb-seg { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; padding:4px; border-radius:14px; background:#fff; border:1px solid #e4dfd0; }
     .tb-seg button { min-height:46px; border-radius:10px; font-size:15px; font-weight:700; color:#57534e; }
     .tb-seg button[aria-selected=true] { background:#143d2b; color:#fff; }
     .tb button:focus-visible, .tb-seg button:focus-visible, .tb-tick:focus-visible { outline:3px solid #dba93a; outline-offset:2px; }
@@ -950,7 +950,7 @@
           outings: [],
           messages: [],
           pairingsMode: 'balanced',
-          includeMaybeInPairings: true,
+          includeMaybeInPairings: false,
           badges: [],
           groupInviteCode: 'Par 4',
           invites: [],
@@ -2692,45 +2692,41 @@
       }
 
       // Smart Pairing Algorithm (scoped to selected weekly tee time)
+      function flInIds(o) { return state.players.map(p => p.id).filter(id => o.rsvps && o.rsvps[id] === 'in'); }
+      function flSplitGroups(mode, ids) {
+        const l = ids.map(id => ({ id, idx: getPlayerIndex(id) })), n = Math.max(1, Math.ceil(l.length / 4)), out = Array.from({ length: n }, () => []);
+        if (mode === 'random') {
+          for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+          l.forEach((x, i) => out[i % n].push(x.id));
+        } else {
+          l.sort((a, b) => a.idx - b.idx || (a.id < b.id ? -1 : 1));
+          // Similar: fill in handicap order. Even: deal back and forth so each group gets a spread.
+          if (mode === 'similar') { const big = l.length % n || n; let at = 0; out.forEach((g, i) => { const size = Math.floor(l.length / n) + (i < big && l.length % n ? 1 : 0); g.push(...l.slice(at, at + size).map(x => x.id)); at += size; }); }
+          else l.forEach((x, i) => { const r = Math.floor(i / n), k = i % n; out[r % 2 ? n - 1 - k : k].push(x.id); });
+        }
+        return out;
+      }
+      // The groups for a tee time: only people who are in, one group per tee time, never more than four.
+      // Groups set by the captain stay put. When someone joins or drops out, only that person moves.
+      function flGroups(o) {
+        const inn = flInIds(o), slots = parseTeeTimeSlots(o.teeWindow).length;
+        const was = (Array.isArray(o.pairings) ? o.pairings : []).map(g => (Array.isArray(g) ? g : []));
+        const seen = new Set();
+        let out = was.map(g => g.filter(id => inn.includes(id) && !seen.has(id) && seen.add(id)));
+        const missing = inn.filter(id => !seen.has(id));
+        const same = !missing.length && was.flat().length === seen.size && out.every(g => g.length <= 4);
+        if (!o.groupsSet && !same) out = inn.length ? flSplitGroups('balanced', inn) : [];
+        else missing.forEach(id => {
+          const room = out.filter(g => g.length && g.length < 4).sort((a, b) => a.length - b.length)[0] || out.find(g => !g.length);
+          if (room) room.push(id); else out.push([id]);
+        });
+        while (out.length > slots && !out[out.length - 1].length) out.pop();
+        while (out.length < slots) out.push([]);
+        return out;
+      }
       function buildPairings(mode, outingObj) {
         const target = outingObj || getSelectedOuting();
-        if (!target) return;
-        const eligible = state.players.filter(p => {
-          const status = (target.rsvps && target.rsvps[p.id]) || 'pending';
-          return status === 'in' || (state.includeMaybeInPairings && status === 'maybe');
-        });
-        if (eligible.length === 0) {
-          target.pairings = [];
-          return;
-        }
-        const withIdx = eligible.map(p => ({ id: p.id, idx: getPlayerIndex(p.id) }));
-        const numGroups = Math.max(1, Math.ceil(withIdx.length / 4));
-        const groups = Array.from({ length: numGroups }, () => []);
-
-        if (mode === 'balanced') {
-          withIdx.sort((a, b) => a.idx - b.idx);
-          withIdx.forEach((item, i) => {
-            const round = Math.floor(i / numGroups);
-            const gIdx = round % 2 === 0 ? i % numGroups : (numGroups - 1 - (i % numGroups));
-            groups[gIdx].push(item.id);
-          });
-        } else if (mode === 'similar') {
-          withIdx.sort((a, b) => a.idx - b.idx);
-          withIdx.forEach((item, i) => {
-            const gIdx = Math.min(numGroups - 1, Math.floor(i / 4));
-            groups[gIdx].push(item.id);
-          });
-        } else {
-          // Random Mix (Fisher-Yates)
-          for (let i = withIdx.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [withIdx[i], withIdx[j]] = [withIdx[j], withIdx[i]];
-          }
-          withIdx.forEach((item, i) => groups[i % numGroups].push(item.id));
-        }
-
-        target.pairings = groups.filter(g => g.length > 0);
-        state.swapSelection = null;
+        if (target) target.pairings = flGroups(target);
       }
 
       state.outings.forEach(o => {
@@ -2818,7 +2814,6 @@
       const NAV_ITEMS = [
         { id: 'outing', label: 'Outing', fullTitle: 'Tee-Times', subtitle: 'Weekly outing, RSVPs & clubhouse feed', icon: 'calendar-check' },
         { id: 'caddy', label: 'Caddy', fullTitle: 'On-Course Caddy', subtitle: 'Live satellite GPS, shot tracker & club engine', icon: 'compass' },
-        { id: 'pairings', label: 'Groups', fullTitle: 'Foursomes & Pairings', subtitle: 'Smart tee-time grouping & easy swaps', icon: 'users' },
         { id: 'poker', label: 'Games', fullTitle: 'Games', subtitle: 'Today’s games, the season and how to play', icon: 'spade' },
         { id: 'leaderboard', label: 'Season', fullTitle: 'Season & Awards', subtitle: 'Season standings, most improved and weekly badges', icon: 'trophy' },
         { id: 'scores', label: 'Scores', fullTitle: 'Scores & Practice', subtitle: 'Your rounds, stats and practice videos', icon: 'clipboard-list' },
@@ -2844,13 +2839,12 @@
         const MOBILE_TABS = [
           { id: 'outing', label: 'Times', icon: 'calendar-check' },
           { id: 'caddy', label: 'Caddy', icon: 'crosshair' },
-          { id: 'pairings', label: 'Groups', icon: 'users' },
           { id: 'poker', label: 'Games', icon: 'trophy' },
           { id: 'scores', label: 'Scores', icon: 'clipboard-list' },
           { id: 'profile', label: 'Profile', icon: 'user-cog' }
         ];
         const mNav = document.getElementById('mobile-nav');
-        mNav.className = 'lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-cream-200 px-1.5 py-1.5 grid grid-cols-6 gap-0.5 shadow-[0_-4px_16px_rgba(20,61,43,0.06)]';
+        mNav.className = 'lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-cream-200 px-1.5 py-1.5 grid grid-cols-5 gap-0.5 shadow-[0_-4px_16px_rgba(20,61,43,0.06)]';
         mNav.innerHTML = MOBILE_TABS.map(item => {
           const active = state.activeTab === item.id || (item.id === 'poker' && state.activeTab === 'leaderboard');
           return `
@@ -2867,6 +2861,7 @@
           btn.addEventListener('click', () => {
             state.activeTab = btn.dataset.nav;
             window._flProfileView = 'home';
+            if (flCaddyView === 'groups') flCaddyView = 'play';
             saveState();
             renderAll();
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3413,6 +3408,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.13', d: '2026-12-29', t: 'Groups moved to Caddy', n: ['Groups is now at the top of the Caddy screen, next to Leaderboard. The captain can sort the groups there, and on the day you can start your round from it.', 'It shows each tee time with the names under it, and your own group is marked.', 'Groups only include people who are in, and they stay the way the captain set them.', 'Tap Text the groups to send the list.', 'On Scores, the three buttons are now at the very top and Log Round is under your handicap.'] },
         { v: '2026.12.29.12', d: '2026-12-29', t: 'New Profile screen', n: ['Profile is now a short list. Tap My details, My clubs or My watch to open each one.', 'Tap Change picture to use your own photo or pick an avatar.', 'Each tee time now shows the number of open spots in big type.', 'A saved scorecard opens just to look at. Tap Edit at the bottom to change it.'] },
         { v: '2026.12.29.11', d: '2026-12-29', t: 'Starting a round is simpler', n: ['You no longer pick who you are playing with. The app uses the groups from today’s tee time.', 'Just tap the games you want. Best ball asks who is on each team.', 'If another group already started a game, you can join it.'] },
         { v: '2026.12.29.10', d: '2026-12-29', t: 'Past rounds', n: ['When a tee time is over, it leaves the Tee-Times list by itself.', 'Tap Past rounds on that screen to see where you played and what everyone shot.', 'The roster now shows only who is in.'] },
@@ -4829,7 +4825,8 @@
 
         container.innerHTML = `
           <div class="space-y-5">
-            <!-- Player header & action bar -->
+            <div role="tablist" aria-label="Scores" class="tb-seg">${[['rounds', 'Rounds'], ['stats', 'Stats'], ['practice', 'Practice']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${view === k}" data-sc-view="${k}">${l}</button>`).join('')}</div>
+            <!-- Player header -->
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="flex items-center gap-3 min-w-0">
                 <span class="w-10 h-10 rounded-full text-sm font-bold text-white flex items-center justify-center shrink-0 shadow-sm" style="background:${player.color}">${flFace(player)}</span>
@@ -4844,10 +4841,6 @@
                   <p class="text-[11px] text-stone-500">${ds.rounds.length} logged round${ds.rounds.length === 1 ? '' : 's'} · ${seeAll ? 'You can see everyone as captain' : 'Only you and the captain can see this page'}</p>
                 </div>
               </div>
-              <button id="scores-log-btn" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold shadow-sm transition shrink-0">
-                <i data-lucide="plus-circle" class="w-4 h-4"></i>
-                <span>Log Round</span>
-              </button>
             </div>
 
             ${(() => {
@@ -4866,11 +4859,11 @@
                 </div>
               `;
             })()}
-            <div role="tablist" aria-label="Scores" class="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-cream-100 border border-cream-200">${[['rounds', 'Rounds'], ['stats', 'Stats'], ['practice', 'Practice']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${view === k}" data-sc-view="${k}" class="touch-target rounded-xl text-[13px] font-bold ${view === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600'}">${l}</button>`).join('')}</div>
             ${view === 'rounds' ? `
             <!-- Handicap Estimate Hero + Low / High / Avg -->
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
-              <div class="lg:col-span-5 rounded-2xl p-5 bg-gradient-to-br from-fairway-900 via-fairway-800 to-fairway-700 text-cream-50 shadow-md border border-fairway-900 flex flex-col justify-between gap-3">
+              <div class="lg:col-span-5 flex flex-col gap-3.5">
+              <div class="flex-1 rounded-2xl p-5 bg-gradient-to-br from-fairway-900 via-fairway-800 to-fairway-700 text-cream-50 shadow-md border border-fairway-900 flex flex-col justify-between gap-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <div class="text-[10px] font-bold uppercase tracking-widest text-gold-300">Handicap</div>
@@ -4889,6 +4882,11 @@
                   </span>
                   <span class="text-[11px] text-cream-200/75 tabular-nums">Start: ${ds.startIndex.toFixed(1)}</span>
                 </div>
+              </div>
+              <button id="scores-log-btn" class="touch-target w-full inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl bg-gold-400 text-fairway-900 text-base font-extrabold shadow-sm">
+                <i data-lucide="plus-circle" class="w-5 h-5"></i>
+                <span>Log Round</span>
+              </button>
               </div>
 
               <div class="lg:col-span-7 grid grid-cols-3 gap-2.5 sm:gap-3.5">
@@ -5175,274 +5173,119 @@
       }
 
       // ================= TAB 3: FOURSOMES / PAIRINGS =================
-      function generatePairingsText() {
-        const outing = getSelectedOuting();
-        if (!outing) return 'No tee times scheduled yet.';
-        const course = getCourse(outing.courseId);
-        const lines = [
-          `⛳ FRIDAY LINKS — ${formatDateShort(outing.date)}`,
-          `📍 ${course.name} (${outing.tee} Tees)`,
-          `⏰ ${outing.teeWindow}`,
-          `Mode: ${state.pairingsMode === 'balanced' ? 'Balanced Teams' : state.pairingsMode === 'similar' ? 'Similar Skill Flights' : 'Random Mix'}`,
-          ''
-        ];
-        (outing.pairings || []).forEach((group, gi) => {
-          const avg = (group.reduce((s, pid) => s + getPlayerIndex(pid), 0) / group.length).toFixed(1);
-          lines.push(`Group ${gi + 1} (Avg Index: ${avg})`);
-          group.forEach(pid => {
-            const p = getPlayer(pid);
-            lines.push(`  • ${p.name} (${getPlayerIndex(pid).toFixed(1)})`);
-          });
-          lines.push('');
+      function flGroupTime(o, i) { const s = parseTeeTimeSlots(o.teeWindow); return s[i] || (s.length ? 'Time not set' : 'Group ' + (i + 1)); }
+      function generatePairingsText(o) {
+        const outing = o || getSelectedOuting();
+        if (!outing) return 'No tee times yet.';
+        const groups = flGroups(outing).map((g, i) => ({ g, i })).filter(x => x.g.length);
+        return [`⛳ ${formatDateShort(outing.date).replace(/, \d{4}$/, '')} at ${getCourse(outing.courseId).name}`]
+          .concat(groups.map(x => `${flGroupTime(outing, x.i)}\n${flJoin(x.g.map(flNick))}`)).join('\n\n');
+      }
+
+      function flMovePlayer(outing, pid, to, tradeWith) {
+        const o = state.outings.find(x => x.id === outing.id) || outing, g = flGroups(o);
+        const from = g.findIndex(x => x.includes(pid));
+        if (from < 0) return;
+        if (tradeWith) {
+          const b = g.findIndex(x => x.includes(tradeWith));
+          if (b < 0) return;
+          g[from][g[from].indexOf(pid)] = tradeWith;
+          g[b][g[b].indexOf(tradeWith)] = pid;
+        } else {
+          while (g.length <= to) g.push([]);
+          if (g[to].length >= 4) { showToast('That group is full. Trade places with someone instead.', 'gold'); return; }
+          g[from] = g[from].filter(x => x !== pid);
+          g[to].push(pid);
+        }
+        o.pairings = g; o.groupsSet = true; o.groupsHow = 'hand'; flGrpUndo = null;
+        saveState(); closeModal(); renderAll();
+        showToast(tradeWith ? `${flNick(pid)} and ${flNick(tradeWith)} traded places` : `${flNick(pid)} moved`);
+      }
+      function flOpenMove(outing, pid) {
+        const g = flGroups(outing), from = g.findIndex(x => x.includes(pid));
+        const spots = g.map((x, i) => ({ x, i })).filter(s => s.i !== from && s.x.length < 4);
+        if (g.length === parseTeeTimeSlots(outing.teeWindow).length || !g.some(x => !x.length)) if (g[from].length > 1 && !spots.some(s => !s.x.length)) spots.push({ x: [], i: g.length });
+        const others = g.map((x, i) => ({ x, i })).filter(s => s.i !== from && s.x.length);
+        const btn = (attr, big, small) => `<button type="button" ${attr} class="touch-target w-full rounded-xl border border-cream-300 bg-white px-4 py-3 text-left"><span class="block text-base font-bold text-fairway-900">${big}</span>${small ? `<span class="block text-sm text-stone-600">${small}</span>` : ''}</button>`;
+        openModal(`Move ${flNick(pid)}`, `<div class="space-y-5">
+          <div class="space-y-2"><h3 class="text-base font-bold text-fairway-900">Move to</h3>${spots.map(s => btn(`data-mv-to="${s.i}"`, escapeHtml(s.i < g.length ? flGroupTime(outing, s.i) : 'A new group'), s.x.length ? 'With ' + flJoin(s.x.map(id => escapeHtml(flNick(id)))) : 'Nobody there yet')).join('') || '<p class="text-sm text-stone-600">The other groups are full.</p>'}</div>
+          ${others.length ? `<div class="space-y-2"><h3 class="text-base font-bold text-fairway-900">Or trade places with</h3>${others.map(s => s.x.map(id => btn(`data-mv-with="${escapeHtml(id)}"`, escapeHtml(flNick(id)), escapeHtml(flGroupTime(outing, s.i)))).join('')).join('')}</div>` : ''}
+        </div>`, body => {
+          body.querySelectorAll('[data-mv-to]').forEach(b => b.addEventListener('click', () => flMovePlayer(outing, pid, Number(b.dataset.mvTo))));
+          body.querySelectorAll('[data-mv-with]').forEach(b => b.addEventListener('click', () => flMovePlayer(outing, pid, 0, b.dataset.mvWith)));
         });
-        return lines.join('\n').trim();
+      }
+      const FL_MIXES = [['balanced', 'Even mix', 'High and low handicaps together'], ['similar', 'Similar', 'Like handicaps play together'], ['random', 'Draw names', 'Luck of the draw']];
+      let flGrpUndo = null;
+      function flSortGroups(id, mode) {
+        const o = state.outings.find(x => x.id === id);
+        if (!o) return;
+        flGrpUndo = { id, pairings: flGroups(o), set: !!o.groupsSet, how: o.groupsHow || '' };
+        o.pairings = flSplitGroups(mode, flInIds(o)); o.groupsSet = true; o.groupsHow = mode;
+        o.pairings = flGroups(o);
+        saveState(); renderAll();
+        showToast('New groups are set');
+      }
+      function flUndoGroups() {
+        const u = flGrpUndo, o = u && state.outings.find(x => x.id === u.id);
+        flGrpUndo = null;
+        if (o) { o.pairings = u.pairings; o.groupsSet = u.set; o.groupsHow = u.how; }
+        saveState(); renderAll();
+      }
+      function flShareGroups(outing) {
+        const text = generatePairingsText(outing);
+        if (navigator.share) navigator.share({ text }).catch(e => { if (e && e.name !== 'AbortError') copyText(text); });
+        else copyText(text);
       }
 
       function renderPairingsTab(container) {
         flSkipOver();
-        const outing = getSelectedOuting();
-        const sortedOutings = getSortedOutings().filter(o => o.id === (outing || {}).id || !flTeeOver(o));
+        const me = getCurrentPlayer(), next = splitOutingsByTime(state.outings).upcoming;
+        const outing = next.find(o => o.id === state.selectedOutingId) || next[0];
         if (!outing) {
           container.innerHTML = `<div class="card-club rounded-2xl p-8 text-center space-y-3">
-            <h3 class="font-serif text-xl font-bold text-fairway-800">No Tee Times Scheduled Yet</h3>
-            <p class="text-sm text-stone-500 max-w-md mx-auto">Add a weekly tee time on the Tee-Times tab and invite players so you can build balanced or skill-flighted foursomes.</p>
-            <button id="pair-empty-goto-outing" class="px-4 py-2.5 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold">Go to Tee-Times</button>
+            <h3 class="font-serif text-xl font-bold text-fairway-900">No tee times booked</h3>
+            <p class="text-base text-stone-600">Groups show up here once a tee time is booked and people say they are in.</p>
+            <button type="button" id="pair-empty-goto-outing" class="touch-target px-5 py-3 rounded-xl bg-fairway-700 text-white text-base font-bold">Go to Tee-Times</button>
           </div>`;
           container.querySelector('#pair-empty-goto-outing').addEventListener('click', () => { state.activeTab = 'outing'; saveState(); renderAll(); });
           return;
         }
-        const outingCourse = getCourse(outing.courseId);
-        if (!Array.isArray(outing.pairings) || outing.pairings.length === 0) {
-          buildPairings(state.pairingsMode, outing);
-        }
-        const modes = [
-          { id: 'balanced', label: 'Balanced Teams', desc: 'A/B/C/D snake pairing' },
-          { id: 'similar', label: 'Similar Skill', desc: 'Competitive flights' },
-          { id: 'random', label: 'Random Mix', desc: 'Shuffle the deck' }
-        ];
-
+        const course = getCourse(outing.courseId), groups = flGroups(outing), total = groups.flat().length;
+        const boss = hasPerm(me, 'managePairings'), mine = groups.findIndex(g => g.includes(me.id)), guests = Math.max(0, Number(outing.guestSpots) || 0);
+        const canMove = boss && total > 1;
+        const how = outing.groupsHow || (outing.groupsSet ? '' : 'balanced');
+        const canStart = mine >= 0 && outing.date === flToday() && !isRoundActive();
+        const mates = mine < 0 ? [] : groups[mine].filter(id => id !== me.id);
         container.innerHTML = `
-          <div class="space-y-6">
-            <section class="card-club rounded-2xl p-5 space-y-4">
-              <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-cream-200">
-                <div class="flex flex-wrap items-center gap-2.5">
-                  <span class="text-xs font-semibold uppercase tracking-wider text-stone-500">Grouping Week:</span>
-                  <select id="pair-outing-select" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white text-sm font-semibold text-fairway-900">
-                    ${sortedOutings.map(o => {
-                      const c = getCourse(o.courseId);
-                      const oc = getOutingCounts(o);
-                      return `<option value="${o.id}" ${o.id === outing.id ? 'selected' : ''}>${escapeHtml(formatDateTiny(o.date))} · ${escapeHtml(c.name)} (${oc.in} In)</option>`;
-                    }).join('')}
-                  </select>
-                </div>
-                <span class="text-xs text-stone-500">${escapeHtml(outingCourse.name)} · ${escapeHtml(outing.teeWindow)}</span>
-              </div>
-              <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                  <h3 class="font-serif text-lg font-bold text-fairway-800">Smart Foursome Generator</h3>
-                  <p class="text-xs text-stone-500">Drag players between cards on desktop, or tap any two players to swap them on mobile.</p>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <label class="inline-flex items-center gap-2 text-xs text-stone-600 bg-cream-100 px-3 py-2 rounded-lg cursor-pointer">
-                    <input type="checkbox" id="pair-include-maybe" ${state.includeMaybeInPairings ? 'checked' : ''} class="rounded border-cream-300 text-fairway-700" />
-                    <span>Include "Maybe"</span>
-                  </label>
-                  <button id="pair-regen-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold transition">
-                    <i data-lucide="shuffle" class="w-3.5 h-3.5"></i> Regenerate
-                  </button>
-                  <button id="pair-copy-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold transition">
-                    <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Text
-                  </button>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                ${modes.map(m => {
-                  const active = state.pairingsMode === m.id;
-                  return `
-                    <button data-pair-mode="${m.id}" class="p-3 rounded-xl border text-left transition ${
-                      active ? 'bg-fairway-700 text-cream-50 border-fairway-800 shadow-sm' : 'bg-cream-50 hover:bg-white border-cream-200 text-fairway-900'
-                    }">
-                      <div class="text-sm font-bold">${m.label}</div>
-                      <div class="text-[11px] ${active ? 'text-gold-200' : 'text-stone-500'}">${m.desc}</div>
-                    </button>
-                  `;
-                }).join('')}
-              </div>
-
-              ${state.swapSelection ? `
-                <div class="flex items-center justify-between px-3.5 py-2 rounded-xl bg-gold-100 border border-gold-300 text-xs text-fairway-900">
-                  <span>Selected <strong>${escapeHtml(getPlayer(state.swapSelection.playerId).name)}</strong> — tap another player to swap spots.</span>
-                  <button id="cancel-swap-btn" class="font-bold text-gold-600 underline">Cancel</button>
-                </div>
-              ` : ''}
+          <div class="max-w-2xl mx-auto space-y-4">
+            ${next.length > 1 ? `<div class="flex gap-2 overflow-x-auto scroll-clean pb-1" role="group" aria-label="Pick a day">${next.map(o => `<button type="button" data-grp-day="${escapeHtml(o.id)}" aria-pressed="${o.id === outing.id}" class="touch-target shrink-0 rounded-xl border-2 px-4 py-2 text-sm font-bold ${o.id === outing.id ? 'bg-fairway-800 text-white border-gold-400' : 'bg-white text-fairway-900 border-cream-300'}">${escapeHtml(formatDateShort(o.date).replace(/, \d{4}$/, ''))}</button>`).join('')}</div>` : ''}
+            <section class="card-club rounded-2xl p-5 space-y-1">
+              <p class="text-base font-semibold text-stone-600">${escapeHtml(formatDateShort(outing.date).replace(/, \d{4}$/, ''))}</p>
+              <h2 class="font-serif text-2xl font-bold text-fairway-900 leading-tight">${escapeHtml(course.name)}</h2>
+              <p id="fl-my-group" class="pt-2 text-lg font-bold text-fairway-700">${mine < 0 ? 'You are not in for this one.' : `You play${parseTeeTimeSlots(outing.teeWindow)[mine] ? ' at ' + escapeHtml(flGroupTime(outing, mine)) : ''}${mates.length ? ' with ' + flJoin(mates.map(id => escapeHtml(flNick(id)))) : parseTeeTimeSlots(outing.teeWindow)[mine] ? '' : ' in ' + (mine ? 'the last group' : 'the first group')}.${parseTeeTimeSlots(outing.teeWindow)[mine] ? '' : ' Your time is not set yet.'}`}</p>
             </section>
-
-            <!-- Groups Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              ${outing.pairings.length === 0 ? `
-                <div class="col-span-full card-club rounded-2xl p-8 text-center text-stone-500 text-sm">
-                  No confirmed players yet — head to <strong>Tee-Times</strong> and mark players as In or Maybe.
-                </div>
-              ` : outing.pairings.map((group, gi) => {
-                const totalIdx = group.reduce((s, pid) => s + getPlayerIndex(pid), 0);
-                const avgIdx = group.length ? (totalIdx / group.length).toFixed(1) : '0.0';
-                return `
-                  <section data-group-drop="${gi}" class="card-club rounded-2xl overflow-hidden transition">
-                    <div class="px-5 py-3.5 bg-fairway-800 text-cream-50 flex items-center justify-between">
-                      <div>
-                        <h4 class="font-serif text-base font-bold">Group ${gi + 1}</h4>
-                        <p class="text-[11px] text-gold-200">${group.length} players</p>
-                      </div>
-                      <div class="text-right">
-                        <div class="text-sm font-bold text-gold-300 tabular-nums">${avgIdx}</div>
-                        <div class="text-[10px] text-fairway-200 uppercase">Avg handicap</div>
-                      </div>
-                    </div>
-                    <div class="p-3 space-y-2 bg-cream-50/40 min-h-[160px]">
-                      ${group.map((pid, pi) => {
-                        const p = getPlayer(pid);
-                        const idx = getPlayerIndex(pid).toFixed(1);
-                        const isSelected = state.swapSelection && state.swapSelection.playerId === pid;
-                        const status = (outing.rsvps && outing.rsvps[pid]) || 'pending';
-                        return `
-                          <div draggable="true" data-drag-player="${pid}" data-drag-group="${gi}" data-drag-pos="${pi}"
-                            class="flex items-center justify-between gap-3 p-3 rounded-xl border bg-white cursor-pointer transition ${
-                              isSelected ? 'ring-2 ring-gold-400 border-gold-400 bg-gold-100/30' : 'border-cream-200 hover:border-fairway-400'
-                            }">
-                            <div class="flex items-center gap-3 min-w-0">
-                              <i data-lucide="grip-vertical" class="w-4 h-4 text-stone-300 shrink-0 hidden sm:block"></i>
-                              <span class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0" style="background:${p.color}">${flFace(p)}</span>
-                              <div class="min-w-0">
-                                <div class="text-sm font-semibold text-fairway-900 truncate">${escapeHtml(p.name)}</div>
-                                <div class="text-[11px] text-stone-500 flex items-center gap-1.5">
-                                  <span>"${escapeHtml(p.nickname)}"</span>
-                                  ${status === 'maybe' ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold uppercase">Maybe</span>' : status === 'pending' ? '<span class="px-1.5 py-0.5 rounded bg-cream-100 border border-dashed border-cream-300 text-stone-600 text-[9px] font-bold uppercase">Pending</span>' : ''}
-                                </div>
-                              </div>
-                            </div>
-                            <div class="text-right shrink-0">
-                              <div class="text-sm font-bold text-fairway-800 tabular-nums">${idx}</div>
-                              <div class="text-[10px] text-stone-400">${isSelected ? 'Tap target' : 'Index'}</div>
-                            </div>
-                          </div>
-                        `;
-                      }).join('')}
-                    </div>
-                  </section>
-                `;
-              }).join('')}
-            </div>
-
-            <!-- Share Preview -->
-            <section class="card-club rounded-2xl p-5">
-              <div class="flex items-center justify-between mb-2">
-                <h4 class="text-xs font-bold uppercase tracking-wider text-stone-500">Ready-to-Share Text Preview</h4>
-              </div>
-              <pre class="bg-cream-100 border border-cream-200 rounded-xl p-4 text-xs text-fairway-900 font-sans whitespace-pre-wrap leading-relaxed">${escapeHtml(generatePairingsText())}</pre>
-            </section>
-          </div>
-        `;
-
-        container.querySelectorAll('[data-pair-mode]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            state.pairingsMode = btn.dataset.pairMode;
-            buildPairings(state.pairingsMode, outing);
-            saveState();
-            renderAll();
-          });
-        });
-        container.querySelector('#pair-outing-select').addEventListener('change', (e) => {
-          state.selectedOutingId = e.target.value;
-          state.swapSelection = null;
-          saveState();
-          renderAll();
-        });
-        container.querySelector('#pair-include-maybe').addEventListener('change', (e) => {
-          state.includeMaybeInPairings = e.target.checked;
-          buildPairings(state.pairingsMode, outing);
-          saveState();
-          renderAll();
-        });
-        container.querySelector('#pair-regen-btn').addEventListener('click', () => {
-          buildPairings(state.pairingsMode, outing);
-          saveState();
-          renderAll();
-          showToast('Groups regenerated!');
-        });
-        container.querySelector('#pair-copy-btn').addEventListener('click', () => {
-          copyText(generatePairingsText());
-        });
-        const cancelSwap = container.querySelector('#cancel-swap-btn');
-        if (cancelSwap) cancelSwap.addEventListener('click', () => {
-          state.swapSelection = null;
-          renderPairingsTab(container);
-        });
-
-        function swapPlayers(g1, p1, g2, p2) {
-          const temp = outing.pairings[g1][p1];
-          outing.pairings[g1][p1] = outing.pairings[g2][p2];
-          outing.pairings[g2][p2] = temp;
-          state.swapSelection = null;
-          saveState();
-          renderAll();
-          showToast('Swapped players!');
-        }
-
-        // Tap-to-swap + Drag-and-Drop
-        let dragData = null;
-        container.querySelectorAll('[data-drag-player]').forEach(card => {
-          const pid = card.dataset.dragPlayer;
-          const gIdx = parseInt(card.dataset.dragGroup, 10);
-          const pos = parseInt(card.dataset.dragPos, 10);
-
-          card.addEventListener('click', () => {
-            if (!state.swapSelection) {
-              state.swapSelection = { playerId: pid, gIdx, pos };
-              renderPairingsTab(container);
-            } else if (state.swapSelection.playerId === pid) {
-              state.swapSelection = null;
-              renderPairingsTab(container);
-            } else {
-              swapPlayers(state.swapSelection.gIdx, state.swapSelection.pos, gIdx, pos);
-            }
-          });
-
-          card.addEventListener('dragstart', (e) => {
-            dragData = { pid, gIdx, pos };
-            e.dataTransfer.effectAllowed = 'move';
-            card.classList.add('opacity-50');
-          });
-          card.addEventListener('dragend', () => card.classList.remove('opacity-50'));
-          card.addEventListener('dragover', (e) => { e.preventDefault(); });
-          card.addEventListener('drop', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (dragData && dragData.pid !== pid) {
-              swapPlayers(dragData.gIdx, dragData.pos, gIdx, pos);
-            }
-            dragData = null;
-          });
-        });
-
-        container.querySelectorAll('[data-group-drop]').forEach(zone => {
-          const targetGroup = parseInt(zone.dataset.groupDrop, 10);
-          zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drag-over'); });
-          zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
-          zone.addEventListener('drop', (e) => {
-            e.preventDefault();
-            zone.classList.remove('drag-over');
-            if (dragData && dragData.gIdx !== targetGroup) {
-              const [moved] = outing.pairings[dragData.gIdx].splice(dragData.pos, 1);
-              outing.pairings[targetGroup].push(moved);
-              outing.pairings = outing.pairings.filter(g => g.length > 0);
-              saveState();
-              renderAll();
-              showToast(`Moved ${getPlayer(moved).nickname} to Group ${targetGroup + 1}`);
-            }
-            dragData = null;
-          });
-        });
+            ${!total ? '<div class="card-club rounded-2xl p-6 text-center text-base text-stone-600">Nobody is in yet. Groups fill in as people say they are in.</div>' : `
+            ${boss && total > 4 ? `<section class="card-club rounded-2xl p-4 space-y-3"><h3 class="text-lg font-bold text-fairway-900">Sort the groups</h3>
+              <div class="grid grid-cols-3 gap-2">${FL_MIXES.map(([m, l, d]) => { const sel = how === m; return `<button type="button" data-mix="${m}" aria-pressed="${sel}" class="touch-target rounded-xl border-2 px-1.5 py-3 text-center ${sel ? 'bg-fairway-800 text-white border-gold-400' : 'bg-white text-fairway-900 border-cream-300'}"><span class="block text-base font-extrabold leading-tight">${l}</span><span class="mt-1 block text-xs leading-snug ${sel ? 'text-gold-200' : 'text-stone-600'}">${d}</span></button>`; }).join('')}</div>
+              ${flGrpUndo && flGrpUndo.id === outing.id ? '<button type="button" id="grp-undo" class="touch-target text-base font-bold text-fairway-700 underline">Undo, put the groups back</button>' : ''}</section>` : ''}
+            ${canMove ? '<p class="px-1 text-base text-stone-600">Tap a name to move someone.</p>' : ''}
+            ${groups.map((g, gi) => `<section data-grp="${gi}" class="card-club rounded-2xl overflow-hidden ${gi === mine ? 'ring-2 ring-gold-400' : ''}">
+              <div class="flex items-center justify-between gap-3 bg-fairway-800 px-5 py-3 text-white"><h3 class="text-2xl font-extrabold tabular-nums">${escapeHtml(flGroupTime(outing, gi))}</h3>${gi === mine ? '<span class="rounded-full bg-gold-400 px-3 py-1 text-sm font-extrabold text-fairway-900">Your group</span>' : ''}</div>
+              ${g.length ? `<div class="divide-y divide-cream-200">${g.map(id => { const p = getPlayer(id), inner = `<span class="w-11 h-11 shrink-0 rounded-full flex items-center justify-center overflow-hidden text-sm font-bold text-white" style="background:${p.color}">${flFace(p)}</span><span class="flex-1 min-w-0"><span class="block truncate text-lg font-bold text-fairway-900">${escapeHtml(flNick(id))}</span>${flNick(id) !== p.name ? `<span class="block truncate text-sm text-stone-600">${escapeHtml(p.name)}</span>` : ''}</span>`; return canMove ? `<button type="button" data-grp-move="${escapeHtml(id)}" class="w-full flex items-center gap-3 bg-white px-5 py-3 text-left">${inner}<span class="shrink-0 text-sm font-bold text-fairway-700">Move</span></button>` : `<div class="flex items-center gap-3 px-5 py-3">${inner}</div>`; }).join('')}</div>` : '<p class="px-5 py-4 text-base text-stone-600">Nobody at this time yet.</p>'}
+            </section>`).join('')}
+            ${guests ? `<p class="px-1 text-base text-stone-600">Plus ${guests} guest${guests === 1 ? '' : 's'}, not placed in a group.</p>` : ''}
+            <div class="space-y-2">
+              ${canStart ? '<button type="button" id="grp-start" class="touch-target w-full px-4 py-4 rounded-xl bg-gold-400 text-lg font-extrabold text-fairway-900">Start my round</button>' : ''}
+              <button type="button" id="grp-send" class="touch-target w-full px-4 py-3.5 rounded-xl ${canStart ? 'border border-fairway-300 bg-white text-fairway-800' : 'bg-gold-400 text-fairway-900'} text-base font-extrabold">Text the groups</button>
+            </div>`}
+          </div>`;
+        container.querySelectorAll('[data-grp-day]').forEach(b => b.addEventListener('click', () => { state.selectedOutingId = b.dataset.grpDay; saveState(); renderAll(); }));
+        container.querySelectorAll('[data-grp-move]').forEach(b => b.addEventListener('click', () => flOpenMove(outing, b.dataset.grpMove)));
+        container.querySelectorAll('[data-mix]').forEach(b => b.addEventListener('click', () => flSortGroups(outing.id, b.dataset.mix)));
+        container.querySelector('#grp-undo')?.addEventListener('click', flUndoGroups);
+        container.querySelector('#grp-start')?.addEventListener('click', openStartRoundModal);
+        container.querySelector('#grp-send')?.addEventListener('click', () => flShareGroups(outing));
       }
 
       // ================= TAB 4: LEADERBOARD & AWARDS =================
@@ -5648,7 +5491,16 @@
         if (mine && !show.includes(mine)) show = [rows[0], mine];
         return `<button type="button" id="fl-tick" class="tb tb-tick" aria-label="Open the leaderboard">${show.map(r => { const v = main[1](r); return `<span><b>${r.pos} ${escapeHtml(flNick(r.player.id))}</b> <span class="${flUnder(v).trim()}" style="padding:0;background:none;flex:none">${v}</span></span>`; }).join('')}</button>`;
       }
+      // On the day, open on today's tee time
+      function flShowGroups(keep) {
+        flCaddyView = 'groups';
+        if (keep) return; // came from one tee time, so stay on it
+        const o = splitOutingsByTime(state.outings).upcoming.find(x => x.date === flToday());
+        if (o && state.selectedOutingId !== o.id && !flTeeDay(state.selectedOutingId)) state.selectedOutingId = o.id;
+      }
+      function flTeeDay(id) { const o = state.outings.find(x => x.id === id); return !!o && o.date === flToday(); }
       function flSetCaddyView(v) {
+        if (v === 'groups') flShowGroups();
         flCaddyView = v;
         if (state.activeTab !== 'caddy') { state.activeTab = 'caddy'; saveState(); renderAll(); }
         else renderCaddyTab(document.getElementById('app-main'));
@@ -5689,10 +5541,14 @@
         const root = container.firstElementChild, bar = root.querySelector('#caddy-quick-bar-wrap'), board = flCaddyView === 'board';
         const tabs = document.createElement('div');
         tabs.className = 'tb-seg'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Caddy');
-        tabs.innerHTML = [['play', 'My hole'], ['board', 'Leaderboard']].map(([k, l]) => `<button type="button" role="tab" data-caddy-view="${k}" aria-selected="${flCaddyView === k}">${k === 'play' && !roundActive ? 'Play' : l}</button>`).join('');
+        tabs.innerHTML = [['play', 'My hole'], ['board', 'Leaderboard'], ['groups', 'Groups']].map(([k, l]) => `<button type="button" role="tab" data-caddy-view="${k}" aria-selected="${flCaddyView === k}">${k === 'play' && !roundActive ? 'Play' : l}</button>`).join('');
         if (bar) bar.after(tabs); else root.prepend(tabs);
         tabs.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { if (b.dataset.caddyView !== flCaddyView) flSetCaddyView(b.dataset.caddyView); }));
-        if (board) {
+        if (flCaddyView === 'groups') {
+          for (let e = tabs.nextElementSibling; e; e = e.nextElementSibling) e.style.display = 'none';
+          const box = document.createElement('section'); box.id = 'fl-groups'; box.setAttribute('aria-label', 'Groups'); tabs.after(box);
+          renderPairingsTab(box);
+        } else if (board) {
           for (let e = tabs.nextElementSibling; e; e = e.nextElementSibling) e.style.display = 'none';
           const box = document.createElement('section'); box.id = 'fl-board'; box.setAttribute('aria-label', 'Leaderboard'); tabs.after(box);
           // The main score button sits with the distances, which are hidden here
@@ -5714,7 +5570,7 @@
           book.textContent = '📖 Rule book: what do I do now?';
           if (hud) root.querySelector('#fl-tick-slot').after(book); else root.appendChild(book);
         }
-        flPaintBoard();
+        if (flCaddyView !== 'groups') flPaintBoard();
       }
       setInterval(() => {
         if (state.activeTab !== 'caddy' || document.hidden || !(document.getElementById('fl-board') || document.getElementById('fl-tick-slot'))) return;
@@ -7046,7 +6902,7 @@
         const others = l => [...new Set(l)].filter(id => id !== pid && known.has(id));
         const outs = (state.outings || []).filter(o => o.date === day);
         for (const o of outs) {
-          const g = (o.pairings || []).find(x => Array.isArray(x) && x.includes(pid));
+          const g = flGroups(o).find(x => x.includes(pid));
           if (g && others(g).length) return others(g);
         }
         for (const o of outs) {
@@ -10193,7 +10049,7 @@
         </div>`;
       }
       function flGamesTabsHtml(on) {
-        return `<div role="tablist" aria-label="Games" class="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-cream-100 border border-cream-200">${[['today', 'Today'], ['board', 'Season'], ['learn', 'How to play']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${on === k}" data-fl-view="${k}" class="touch-target rounded-xl text-[13px] font-bold ${on === k ? 'bg-fairway-800 text-white shadow-sm' : 'text-stone-600'}">${l}</button>`).join('')}</div>`;
+        return `<div role="tablist" aria-label="Games" class="tb-seg">${[['today', 'Today'], ['board', 'Season'], ['learn', 'How to play']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${on === k}" data-fl-view="${k}">${l}</button>`).join('')}</div>`;
       }
       function flOpenGamesView(k) {
         window._flGamesView = k === 'learn' ? 'learn' : 'today';
@@ -11803,6 +11659,7 @@
         const busy = caddyQuickScoreOpen || state.caddy.editMap || !modal.classList.contains('hidden') || document.querySelector('#fl-home, body > .fixed.inset-0:not(#modal-root):not(.hidden)') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
         if (busy) { flTouchedAt = Date.now(); return; }
         const shown = document.getElementById('fl-yd-center');
+        if (flCaddyView === 'groups') return;
         if (!ready || !shown || !/^\d+$/.test(shown.textContent.trim()) || Date.now() - flTouchedAt < (flCaddyView === 'board' ? 60000 : 20000)) return;
         const fix = flPocketFix;
         flPocketOpen();
@@ -13369,7 +13226,7 @@
           delete s.caddy;
           if (tab !== 'caddy') return JSON.stringify([tab, flToday(), (state.outings || []).map(flTeeOver), live, s]);
           // Caddy repaints its own numbers and board, so only the course, the round and the player matter here
-          return JSON.stringify([tab, getCourse(state.caddy.courseId), s.activeRound, s.players, s.currentPlayerId]);
+          return JSON.stringify([tab, getCourse(state.caddy.courseId), s.activeRound, s.players, s.currentPlayerId, flCaddyView === 'groups' ? [s.outings, s.selectedOutingId, flToday()] : 0]);
         } catch (_) { return String(Math.random()); }
       }
       // For updates that arrive by themselves: redraw only if this screen would look different
@@ -13380,6 +13237,7 @@
       }
       function renderAll() {
         if (state.activeTab === 'gamelab') { state.activeTab = 'scores'; window._flScoresView = 'practice'; } // Game Lab moved into Scores
+        if (state.activeTab === 'pairings') { state.activeTab = 'caddy'; flShowGroups(true); } // Groups moved to the top of Caddy
         renderNav();
         const main = document.getElementById('app-main');
         // Fade in only when moving to another screen. A refresh of the same screen must not blink.
@@ -13793,7 +13651,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.12';
+      var VERSION = '2026.12.29.13';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
