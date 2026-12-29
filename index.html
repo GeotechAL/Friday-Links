@@ -138,6 +138,9 @@
       animation: tabFade 0.2s ease-out;
     }
     .fl-still .poker-card { animation: none; }
+    .er2-view .er2-ed { display: none !important; }
+    .er2-view [data-fsc] { cursor: default; }
+    form:not(.er2-view) > .er2-look { display: none !important; }
     @keyframes tabFade {
       from { opacity: 0; transform: translateY(4px); }
       to { opacity: 1; transform: translateY(0); }
@@ -2863,6 +2866,7 @@
         document.querySelectorAll('[data-nav]').forEach(btn => {
           btn.addEventListener('click', () => {
             state.activeTab = btn.dataset.nav;
+            window._flProfileView = 'home';
             saveState();
             renderAll();
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3409,6 +3413,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.12', d: '2026-12-29', t: 'New Profile screen', n: ['Profile is now a short list. Tap My details, My clubs or My watch to open each one.', 'Tap Change picture to use your own photo or pick an avatar.', 'Each tee time now shows the number of open spots in big type.', 'A saved scorecard opens just to look at. Tap Edit at the bottom to change it.'] },
         { v: '2026.12.29.11', d: '2026-12-29', t: 'Starting a round is simpler', n: ['You no longer pick who you are playing with. The app uses the groups from today’s tee time.', 'Just tap the games you want. Best ball asks who is on each team.', 'If another group already started a game, you can join it.'] },
         { v: '2026.12.29.10', d: '2026-12-29', t: 'Past rounds', n: ['When a tee time is over, it leaves the Tee-Times list by itself.', 'Tap Past rounds on that screen to see where you played and what everyone shot.', 'The roster now shows only who is in.'] },
         { v: '2026.12.29.9', d: '2026-12-29', t: 'No more blinking', n: ['The screen no longer blinks while the app is open. It only redraws when something has really changed.'] },
@@ -3812,11 +3817,11 @@
                 </div>
 
                 <div class="flex flex-col gap-2.5 lg:min-w-[295px] shrink-0">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-[11px] uppercase tracking-wider text-gold-200 font-bold">Your RSVP: ${myRsvp === 'in' ? 'In' : myRsvp === 'maybe' ? 'Maybe' : myRsvp === 'out' ? 'Out' : 'Not yet responded'}</span>
-                    <span class="text-[11px] font-extrabold px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 tabular-nums ${spotInfo.isFull ? 'bg-red-600 text-white' : 'bg-emerald-500 text-white'}">${spotInfo.isFull ? 'FULL · 0 spots left' : `${spotsLeft} of ${spotInfo.maxSpots} spots open`}</span>
+                  <div id="fl-spots" class="rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-white ${spotInfo.isFull ? 'bg-red-700' : 'bg-emerald-700'}">
+                    ${spotInfo.isFull ? '<span class="text-3xl font-extrabold leading-none">Full</span>' : `<span class="flex items-center gap-3"><span class="text-5xl font-extrabold leading-none tabular-nums">${spotsLeft}</span><span class="text-lg font-bold leading-tight">${spotsLeft === 1 ? 'spot' : 'spots'}<br>open</span></span>`}
+                    <span class="text-right text-base font-semibold tabular-nums">${spotInfo.filled} of ${spotInfo.maxSpots} in${spotInfo.guests > 0 ? `<br><span class="text-sm">${spotInfo.guests} guest${spotInfo.guests === 1 ? '' : 's'}</span>` : ''}</span>
                   </div>
-                  <div class="text-[11px] text-cream-100/90 font-semibold tabular-nums">${spotInfo.filled} in${spotInfo.guests > 0 ? ` (${spotInfo.guests} guest${spotInfo.guests === 1 ? '' : 's'})` : ''}</div>
+                  ${myRsvp === 'pending' && !myWaitlisted ? '<p class="text-base font-bold text-gold-200">Are you in?</p>' : ''}
                   <div class="grid grid-cols-3 gap-2">
                     <button data-rsvp-me="in" class="min-h-[48px] px-2 sm:px-3 py-2.5 rounded-xl text-[13px] sm:text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'in' ? 'bg-gold-400 text-fairway-900 border-gold-200 shadow-md' : myWaitlisted ? 'bg-amber-400 text-fairway-900 border-amber-200 shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-gold-300'}">${myRsvp === 'in' ? '✓ I\'m In' : myWaitlisted ? 'Waitlist' : spotInfo.isFull ? 'Waitlist' : 'I\'m In'}</button>
                     <button data-rsvp-me="maybe" class="min-h-[48px] px-2 sm:px-3 py-2.5 rounded-xl text-[13px] sm:text-sm font-extrabold border-2 transition whitespace-nowrap ${myRsvp === 'maybe' ? 'bg-amber-300 text-fairway-900 border-amber-100 shadow-md' : 'bg-fairway-900/55 text-white border-fairway-500 hover:bg-fairway-700 hover:border-amber-300'}">${myRsvp === 'maybe' ? '✓ Maybe' : 'Maybe'}</button>
@@ -8519,13 +8524,16 @@
         });
         container.querySelector('#edit-bag-shortcut')?.addEventListener('click', () => {
           state.activeTab = 'profile';
+          window._flProfileView = 'bag';
           saveState();
           renderAll();
+          window.scrollTo(0, 0);
         });
         const editBagBtn = container.querySelector('#caddy-edit-bag-btn');
         if (editBagBtn) {
           editBagBtn.addEventListener('click', () => {
             state.activeTab = 'profile';
+            window._flProfileView = 'bag';
             saveState();
             renderAll();
             setTimeout(() => {
@@ -10883,16 +10891,51 @@
       }
       // Picture if the player picked one, otherwise their initials
       function flFace(p) {
+        if (p && flIsPhoto(p.photo)) return `<img src="${p.photo}" alt="" style="width:100%;height:100%;display:block;object-fit:cover;border-radius:9999px">`;
         const av = p && p.avatar && FL_AVATARS.find(x => x.id === p.avatar);
         return av ? flAvatarSvg(av) : escapeHtml((p && p.initials) || '');
       }
 
-      function flAvatarPickerHtml(me) {
-        const cell = (id, name, inner) => `<button type="button" data-fl-avatar="${id}" aria-pressed="${(me.avatar || '') === id}" class="touch-target rounded-xl border-2 p-1.5 text-center ${(me.avatar || '') === id ? 'border-gold-400 bg-gold-100' : 'border-transparent bg-white'}"><span class="block w-14 h-14 mx-auto rounded-full text-white text-lg font-bold" style="background:${me.color}">${inner}</span><span class="block mt-1 text-[10px] leading-tight text-stone-600">${name}</span></button>`;
-        return `<section class="lg:col-span-12 card-club rounded-2xl p-4 space-y-3">
-          <div><h3 class="font-serif text-lg font-bold text-fairway-900">Pick your avatar</h3><p class="text-xs text-stone-600">Everyone sees it on the leaderboard, in games and in foursomes.</p></div>
-          <div class="grid grid-cols-4 sm:grid-cols-7 gap-1.5">${cell('', 'My initials', `<span class="flex w-full h-full items-center justify-center">${escapeHtml(me.initials)}</span>`)}${FL_AVATARS.map(a => cell(a.id, escapeHtml(a.name), flAvatarSvg(a))).join('')}</div>
-        </section>`;
+      function flIsPhoto(s) { return typeof s === 'string' && s.length < 40000 && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(s); }
+      // Crops to a small square so it loads fast on everyone's phone
+      function flShrinkPhoto(file) {
+        return new Promise((done, fail) => {
+          const url = URL.createObjectURL(file), img = new Image();
+          img.onload = () => {
+            const n = 160, s = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas');
+            c.width = c.height = n;
+            c.getContext('2d').drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, n, n);
+            URL.revokeObjectURL(url);
+            const out = c.toDataURL('image/jpeg', 0.75);
+            flIsPhoto(out) ? done(out) : fail(new Error('photo'));
+          };
+          img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('photo')); };
+          img.src = url;
+        });
+      }
+      function flOpenPicture() {
+        const me = getCurrentPlayer(), photo = flIsPhoto(me.photo), now = photo ? null : (me.avatar || '');
+        const cell = (id, name, inner) => `<button type="button" data-fl-avatar="${id}" aria-pressed="${now === id}" class="touch-target rounded-xl border-2 p-1.5 text-center ${now === id ? 'border-gold-400 bg-gold-100' : 'border-transparent'}"><span class="mx-auto w-16 h-16 rounded-full flex items-center justify-center overflow-hidden text-lg font-bold text-white" style="background:${me.color}">${inner}</span><span class="mt-1 block text-xs text-stone-700 leading-tight">${name}</span></button>`;
+        const put = (avatar, pic) => {
+          const p = getCurrentPlayer();
+          p.avatar = avatar;
+          if (pic) p.photo = pic; else p.photo = '';
+          saveState(); closeModal(); renderAll();
+          showToast('Picture changed');
+        };
+        openModal('Change picture', `<div class="space-y-4">
+          <label class="touch-target flex items-center justify-center w-full px-4 py-3 rounded-xl bg-fairway-700 text-white text-base font-bold cursor-pointer">Use a photo<input type="file" id="fl-photo" accept="image/*" class="sr-only"></label>
+          <p id="fl-photo-err" role="alert" class="text-sm font-semibold text-red-700 empty:hidden"></p>
+          <p class="text-base font-bold text-fairway-900">Or pick one of these</p>
+          <div class="grid grid-cols-3 sm:grid-cols-4 gap-2">${FL_AVATARS.map(a => cell(a.id, escapeHtml(a.name), flAvatarSvg(a))).join('')}${cell('', 'My initials', escapeHtml(me.initials))}</div>
+        </div>`, body => {
+          body.querySelectorAll('[data-fl-avatar]').forEach(b => b.addEventListener('click', () => put(b.dataset.flAvatar || '', '')));
+          body.querySelector('#fl-photo').addEventListener('change', ev => {
+            const file = ev.target.files && ev.target.files[0];
+            if (!file) return;
+            flShrinkPhoto(file).then(p => put('', p)).catch(() => { body.querySelector('#fl-photo-err').textContent = 'That photo could not be opened. Try another one.'; });
+          });
+        });
       }
 
       // ================= WATCH SETUP =================
@@ -11161,12 +11204,12 @@
         const field = (k, l, v, lo, hi) => `<label class="block text-xs font-semibold text-stone-600">${l}<input name="${k}" type="number" inputmode="numeric" min="${lo}" max="${hi}" value="${v ?? ''}" class="${cls} mt-1"></label>`;
         const inGame = flGames().some(g => g.closed && g.date === r.date && g.players.includes(r.playerId));
         openModal(`Scorecard · ${flNick(r.playerId)}`, `
-          <form id="er2-form" class="space-y-3">
+          <form id="er2-form" class="${hasCard ? 'er2-view ' : ''}space-y-3">
             ${hasCard ? `
               <div class="flex items-baseline justify-between gap-2 px-1"><div id="er2-where" class="min-w-0 truncate text-xs font-semibold text-stone-600"></div><div id="er2-total" class="shrink-0 text-sm font-extrabold tabular-nums text-fairway-900"></div></div>
               <div id="er2-card"></div>
               ${Array.from({ length: 18 }, (_, i) => { const h = byHole[i + 1]; const on = h && h.logged !== false && Number(h.score) > 0; return `<input type="hidden" name="s${i + 1}" value="${on ? h.score : ''}"><input type="hidden" name="p${i + 1}" value="${on ? h.putts ?? '' : ''}">`; }).join('')}
-              <div class="er2-edit rounded-xl border border-gold-400 bg-cream-100 px-2 py-2">
+              <div class="er2-ed er2-edit rounded-xl border border-gold-400 bg-cream-100 px-2 py-2">
                 <div id="er2-hole" class="pl-1 text-base font-extrabold text-fairway-900"></div>
                 <div class="move flex gap-1"><button type="button" id="er2-clear" class="touch-target px-3 rounded-xl text-xs font-semibold text-stone-600">Clear</button><button type="button" id="er2-next" class="touch-target px-4 rounded-xl bg-fairway-700 text-white text-xs font-bold">Next hole</button></div>
                 <div class="steps"><div class="flex items-center justify-center gap-1"><span class="text-xs font-semibold text-stone-600 w-8">Score</span><button type="button" data-er-step="s|-1" aria-label="Lower score" class="touch-target rounded-xl border border-cream-300 bg-white text-xl font-bold text-fairway-900">−</button><output id="er2-s" class="w-7 text-center text-2xl font-extrabold tabular-nums text-fairway-900"></output><button type="button" data-er-step="s|1" aria-label="Raise score" class="touch-target rounded-xl border border-cream-300 bg-white text-xl font-bold text-fairway-900">+</button></div>
@@ -11174,7 +11217,8 @@
               </div>
               <div class="er2-key"><span><i style="border-radius:9px;border:3px double #b91c1c"></i>Eagle</span><span><i style="border-radius:9px;border:2px solid #b91c1c"></i>Birdie</span><span><i style="border:2px solid #334155"></i>Bogey</span><span><i style="border:3px double #334155"></i>Double</span><span><i style="background:#334155"></i>Triple+</span></div>
               <p class="fsc-turn text-center text-[11px] text-stone-500">Turn your phone sideways for the full card with yards and handicaps.</p>
-              <details class="rounded-xl border border-cream-200 bg-white px-3 py-1"><summary class="touch-target flex items-center text-xs font-bold text-fairway-900">Date, course, tees and notes</summary><div class="space-y-3 pb-3">
+              ${r.notes ? `<p class="er2-look px-1 text-sm text-stone-700">${escapeHtml(r.notes)}</p>` : ''}
+              <details class="er2-ed rounded-xl border border-cream-200 bg-white px-3 py-1"><summary class="touch-target flex items-center text-xs font-bold text-fairway-900">Date, course, tees and notes</summary><div class="space-y-3 pb-3">
             <div class="grid grid-cols-2 gap-2">
               <label class="block text-xs font-semibold text-stone-600">Date<input name="date" type="date" value="${escapeHtml(r.date)}" class="${cls} mt-1"></label>
               <label class="block text-xs font-semibold text-stone-600">Tees<select name="tee" class="${cls} mt-1"></select></label>
@@ -11190,9 +11234,10 @@
               <div class="grid grid-cols-3 gap-2">${field('gross', 'Gross', r.gross, 18, 200)}${field('putts', 'Putts', r.putts, 0, 80)}${field('fir', 'Fairways', r.fir, 0, 14)}${field('gir', 'Greens', r.gir, 0, 18)}${field('eagles', 'Eagles', r.eagles, 0, 9)}${field('birdies', 'Birdies', r.birdies, 0, 18)}${field('pars', 'Pars', r.pars, 0, 18)}${field('penalties', 'Penalties', r.penalties, 0, 30)}</div>
             <label class="block text-xs font-semibold text-stone-600">Notes<input name="notes" value="${escapeHtml(r.notes || '')}" class="${cls} mt-1"></label>
 `}
-            ${inGame ? '<p class="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">A finished game used this round. To update its result, reopen the game and finish it again.</p>' : ''}
+            ${inGame ? '<p class="er2-ed rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">A finished game used this round. To update its result, reopen the game and finish it again.</p>' : ''}
             <p id="er2-err" role="alert" class="text-xs font-semibold text-red-700"></p>
-            <div class="er2-actions flex items-center justify-between gap-2">
+            ${hasCard ? `<div class="er2-look er2-actions grid grid-cols-2 gap-2"><button type="button" id="er2-close" class="touch-target px-4 py-3 rounded-xl border border-cream-300 bg-white text-base font-bold text-fairway-900">Close</button><button type="button" id="er2-start" class="touch-target px-4 py-3 rounded-xl bg-gold-400 text-fairway-900 text-base font-extrabold">Edit</button></div>` : ''}
+            <div class="er2-ed er2-actions flex items-center justify-between gap-2">
               <button type="button" id="er2-del" class="touch-target px-3 py-2 text-xs font-bold text-red-700">Delete round</button>
               <div class="flex gap-2"><button type="button" id="er2-cancel" class="touch-target px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold">Cancel</button><button type="submit" class="touch-target px-5 py-2 rounded-xl bg-gold-400 text-fairway-900 text-xs font-extrabold">Save changes</button></div>
             </div>
@@ -11214,9 +11259,10 @@
             const box = body.querySelector('#er2-card'), left = box.firstElementChild ? box.firstElementChild.scrollLeft : 0;
             box.innerHTML = flScorecardHtml(c, f.tee.value, holes, sel);
             box.firstElementChild.scrollLeft = left;
-            box.querySelectorAll('[data-fsc]').forEach(b => b.addEventListener('click', () => { sel = Number(b.dataset.fsc); draw(); }));
+            box.querySelectorAll('[data-fsc]').forEach(b => b.addEventListener('click', () => { if (f.classList.contains('er2-view')) return; sel = Number(b.dataset.fsc); draw(); }));
             body.querySelector('#er2-where').textContent = `${c.name} · ${formatDateShort(f.date.value || r.date)}`;
             body.querySelector('#er2-total').textContent = n ? `${gross} (${over === 0 ? 'E' : over > 0 ? '+' + over : over})${n < 18 ? ` · ${n} holes` : ''}` : '';
+            if (!sel) return; // just looking
             body.querySelector('#er2-hole').textContent = `Hole ${sel} · Par ${flPar(c, sel)}`;
             body.querySelector('#er2-s').textContent = sv(sel) || '–';
             body.querySelector('#er2-p').textContent = sv(sel) ? Number(f['p' + sel].value) || 0 : '–';
@@ -11224,7 +11270,14 @@
           if (hasCard) {
             document.getElementById('modal-panel').classList.add('fl-card');
             const blank = Array.from({ length: 18 }, (_, i) => i + 1).filter(h => !sv(h) && Array.from({ length: 9 }, (_, i) => (h > 9 ? 10 : 1) + i).some(sv));
-            sel = blank[0] || 1;
+            sel = 0; // nothing is picked until Edit is tapped
+            body.querySelector('#er2-close').addEventListener('click', closeModal);
+            body.querySelector('#er2-start').addEventListener('click', () => {
+              f.classList.remove('er2-view');
+              sel = blank[0] || 1;
+              draw();
+              body.querySelector('.er2-edit').scrollIntoView({ block: 'nearest' });
+            });
             body.querySelectorAll('[data-er-step]').forEach(b => b.addEventListener('click', () => {
               const [k, d] = b.dataset.erStep.split('|');
               const par = flPar(getCourse(f.courseId.value), sel);
@@ -11902,82 +11955,52 @@
         const myIdx = getPlayerIndex(me.id).toFixed(1);
         const bag = normalizeBag(me.bag);
         me.bag = bag;
+        const canLock = isProtectedCaptain(me) && getClaimedPlayerId() === me.id;
+        let view = window._flProfileView || 'home';
+        if (!['home', 'details', 'bag', 'watch', 'roles'].includes(view) && !(view === 'lock' && canLock)) view = 'home';
+        const on = k => (view === k ? '' : 'hidden');
+        const row = (attrs, icon, title, sub) => `<button type="button" ${attrs} class="touch-target w-full flex items-center gap-4 px-4 py-3.5 text-left bg-white"><span class="w-10 h-10 shrink-0 rounded-full bg-fairway-50 text-fairway-700 flex items-center justify-center"><i data-lucide="${icon}" class="w-5 h-5"></i></span><span class="flex-1 min-w-0"><span class="block text-base font-bold text-fairway-900">${title}</span><span class="block text-sm text-stone-600">${sub}</span></span><span aria-hidden="true" class="text-2xl leading-none text-stone-400">›</span></button>`;
 
         container.innerHTML = `
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <!-- Profile Editor -->
-            <section class="lg:order-first lg:col-span-5 card-club rounded-2xl p-5 space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-2.5">
-                <div class="flex items-center gap-3.5 min-w-0">
-                  <span class="w-14 h-14 rounded-full flex items-center justify-center text-lg font-bold text-white shadow ring-4 ring-gold-100 shrink-0" style="background:${me.color}">${flFace(me)}</span>
-                  <div class="min-w-0">
-                    <h3 class="font-serif text-xl font-bold text-fairway-800 truncate">${escapeHtml(me.name)}</h3>
-                    <p class="text-xs text-stone-500 truncate">Handicap ${flHcp(myIdx)} · ${escapeHtml(me.homeClub)}</p>
-                  </div>
-                </div>
-                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                  <button type="button" id="profile-change-pin-btn" class="px-3 py-2 rounded-xl border ${me.pinHash ? 'border-cream-300 bg-white hover:bg-cream-100 text-stone-700' : 'border-gold-400 bg-gold-100 hover:bg-gold-200 text-fairway-900'} text-xs font-bold whitespace-nowrap shrink-0 transition">${me.pinHash ? '🔒 Change PIN' : '🔓 Set My PIN'}</button>
-                  <button type="button" id="profile-switch-welcome-btn" class="px-3 py-2 rounded-xl border border-fairway-300 bg-fairway-50 hover:bg-fairway-100 text-fairway-800 text-xs font-bold whitespace-nowrap shrink-0 transition">Not you? Switch / Create</button>
-                </div>
-              </div>
+          <div class="max-w-2xl mx-auto space-y-4">
+            ${view === 'home' ? '' : `<button type="button" data-prof="home" class="touch-target inline-flex items-center gap-1 px-1 text-base font-bold text-fairway-700"><span aria-hidden="true" class="text-2xl leading-none">‹</span> Profile</button>`}
 
-              <form id="profile-edit-form" class="space-y-3 pt-2 border-t border-cream-200">
-                <div class="col-span-full">
-                    <label class="block text-xs font-semibold text-stone-600 mb-1">Handicap</label>
-                    <input name="startIndex" type="number" step="0.1" min="0" max="54" value="${me.startIndex}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm tabular-nums" />
-                    ${flHcpHelp()}
-                  </div>
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="block text-xs font-semibold text-stone-600 mb-1">Full Name</label>
-                    <input name="name" required value="${escapeHtml(me.name)}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-semibold text-stone-600 mb-1">Nickname</label>
-                    <input name="nickname" value="${escapeHtml(me.nickname)}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
-                  </div>
-                </div>
-                <div class="grid grid-cols-3 gap-3">
-                  <div>
-                    <label class="block text-xs font-semibold text-stone-600 mb-1">Initials</label>
-                    <input name="initials" maxlength="3" value="${escapeHtml(me.initials)}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm uppercase" />
-                  </div>
-                  
-                  <div>
-                    <label class="block text-xs font-semibold text-stone-600 mb-1">Home Club</label>
-                    <input name="homeClub" value="${escapeHtml(me.homeClub)}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
-                  </div>
-                </div>
+            <div id="fl-prof-home" class="${on('home')} space-y-4">
+              <section class="card-club rounded-2xl p-6 text-center">
+                <button type="button" data-prof-pic aria-label="Change picture" class="mx-auto w-28 h-28 rounded-full overflow-hidden flex items-center justify-center text-3xl font-bold text-white ring-4 ring-gold-100" style="background:${me.color}">${flFace(me)}</button>
+                <h3 class="mt-3 font-serif text-2xl font-bold text-fairway-900">${escapeHtml(me.name)}</h3>
+                <p class="text-base text-stone-600">${me.nickname && me.nickname !== me.name.split(' ')[0] ? '“' + escapeHtml(me.nickname) + '” · ' : ''}Handicap ${flHcp(myIdx)}</p>
+                <button type="button" data-prof-pic id="fl-pic-btn" class="touch-target mt-3 px-5 py-2.5 rounded-xl border border-fairway-300 bg-white text-sm font-bold text-fairway-800">Change picture</button>
+              </section>
+              <section class="card-club rounded-2xl overflow-hidden divide-y divide-cream-200">
+                ${row('data-prof="details"', 'user-round', 'My details', 'Name, nickname and handicap')}
+                ${row('data-prof="bag"', 'briefcase', 'My clubs', bag.length + ' clubs and how far you hit them')}
+                ${row('data-prof="watch"', 'watch', 'My watch', 'Distances and scores on your wrist')}
+                ${row('id="profile-change-pin-btn"', 'lock', me.pinHash ? 'Change my PIN' : 'Set a PIN', me.pinHash ? 'Your PIN is on' : 'Keeps others out of your profile')}
+                ${flOnHomeScreen() || !flPhoneKind() ? '' : row('id="fl-home-btn"', 'smartphone', 'Put the app on your phone', 'Open it with one tap')}
+              </section>
+              <section class="card-club rounded-2xl overflow-hidden divide-y divide-cream-200">
+                ${canLock ? row('data-prof="lock"', 'shield-check', 'Who is ready for the lock', 'Only you see this') : ''}
+                ${row('data-prof="roles"', 'users', 'Group roles', 'You are ' + escapeHtml(getRoleMeta(me).label))}
+                ${row('id="profile-switch-btn"', 'repeat', 'Switch player', 'Not ' + escapeHtml(flNick(me.id)) + '?')}
+              </section>
+            </div>
+
+            <section class="${on('details')} card-club rounded-2xl p-5">
+              <h3 class="font-serif text-xl font-bold text-fairway-900 mb-4">My details</h3>
+              <form id="profile-edit-form" class="space-y-4">
+                <label class="block"><span class="block text-sm font-bold text-stone-700 mb-1">Name</span><input name="name" required autocomplete="off" value="${escapeHtml(me.name)}" class="w-full px-3 py-3 rounded-xl border border-cream-300 bg-white text-base" /></label>
+                <label class="block"><span class="block text-sm font-bold text-stone-700 mb-1">Nickname</span><input name="nickname" autocomplete="off" value="${escapeHtml(me.nickname)}" class="w-full px-3 py-3 rounded-xl border border-cream-300 bg-white text-base" /></label>
                 <div>
-                  <label class="block text-xs font-semibold text-stone-600 mb-1.5">Avatar Color</label>
-                  <div class="flex flex-wrap gap-2">
-                    ${AVATAR_COLORS.map(c => `
-                      <label class="cursor-pointer">
-                        <input type="radio" name="color" value="${c}" ${c === me.color ? 'checked' : ''} class="sr-only peer" />
-                        <span class="block w-7 h-7 rounded-full peer-checked:ring-2 peer-checked:ring-offset-2 peer-checked:ring-gold-400 transition" style="background:${c}"></span>
-                      </label>
-                    `).join('')}
-                  </div>
-                </div>
-                <div class="rounded-xl border border-cream-200 bg-cream-50/70 p-3 flex items-center justify-between gap-2">
-                  <div>
-                    <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500">Your Role Tier</div>
-                    <div class="text-xs font-semibold text-fairway-900 mt-0.5">${escapeHtml(getRoleMeta(me).label)} — ${escapeHtml(getRoleMeta(me).subtitle)}</div>
-                  </div>
-                  ${roleBadgeHtml(me, true)}
-                </div>
-                <div class="flex items-center gap-2 pt-2">
-                  <button type="submit" class="flex-1 py-2.5 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold transition">Save Profile</button>
-                  <button type="button" id="profile-switch-btn" class="px-4 py-2.5 rounded-xl border border-cream-300 hover:bg-cream-100 text-xs font-semibold text-stone-700 transition">Switch Player</button>
-                </div>
+                <label class="block"><span class="block text-sm font-bold text-stone-700 mb-1">Handicap</span><input name="startIndex" type="number" inputmode="decimal" step="0.1" min="0" max="54" value="${me.startIndex}" class="w-full px-3 py-3 rounded-xl border border-cream-300 bg-white text-base" /></label>${flHcpHelp()}</div>
+                <label class="block"><span class="block text-sm font-bold text-stone-700 mb-1">Home club</span><input name="homeClub" autocomplete="off" value="${escapeHtml(me.homeClub)}" class="w-full px-3 py-3 rounded-xl border border-cream-300 bg-white text-base" /></label>
+                <label class="block"><span class="block text-sm font-bold text-stone-700 mb-1">Initials</span><input name="initials" maxlength="3" autocomplete="off" value="${escapeHtml(me.initials)}" class="w-full px-3 py-3 rounded-xl border border-cream-300 bg-white text-base" /></label>
+                <button type="submit" class="touch-target w-full py-3.5 rounded-xl bg-gold-400 text-fairway-900 text-base font-extrabold">Save</button>
               </form>
             </section>
 
-            <!-- Full Custom What's in My Bag Editor -->
-            ${flAvatarPickerHtml(me)}
-            ${isProtectedCaptain(me) && getClaimedPlayerId() === me.id ? `<section class="lg:col-span-12 card-club rounded-2xl p-5 space-y-3"><div><h3 class="font-serif text-lg font-bold text-fairway-900">Who is ready for the lock</h3><p class="text-sm text-stone-600">Only you see this. A phone or watch is ready once it has opened Friday Links.</p></div><div id="fl-ready" class="space-y-2"><p class="text-sm text-stone-500">Loading…</p></div></section>` : ''}
-            ${flOnHomeScreen() || !flPhoneKind() ? '' : `<section class="lg:col-span-12 card-club rounded-2xl p-5 space-y-3"><h3 class="font-serif text-lg font-bold text-fairway-900">Put the app on your phone</h3><p class="text-sm text-stone-600">Open Friday Links with one tap, like your other apps.</p><button type="button" id="fl-home-btn" class="touch-target w-full rounded-xl bg-gold-400 text-fairway-900 text-sm font-bold">Show me how</button></section>`}
-            <section class="lg:col-span-12 card-club rounded-2xl p-4 space-y-3">
+            ${canLock ? `<section class="${on('lock')} card-club rounded-2xl p-5 space-y-3"><div><h3 class="font-serif text-lg font-bold text-fairway-900">Who is ready for the lock</h3><p class="text-sm text-stone-600">Only you see this. A phone or watch is ready once it has opened Friday Links.</p></div><div id="fl-ready" class="space-y-2"><p class="text-sm text-stone-500">Loading…</p></div></section>` : ''}
+            <section class="${on('watch')} card-club rounded-2xl p-4 space-y-3">
               <div><h3 class="font-serif text-lg font-bold text-fairway-900">${escapeHtml(flNick(me.id))}'s watch</h3>
               <p class="text-xs text-stone-600">Get distances and enter scores on your wrist. Your link opens the watch as ${escapeHtml(me.name)}.</p></div>
               <div class="grid grid-cols-2 gap-2">
@@ -11985,8 +12008,8 @@
                 <button type="button" data-fl-watch="android" class="touch-target px-3 py-3 rounded-xl bg-fairway-700 text-white text-sm font-bold">Android watch</button>
               </div>
             </section>
-            ${flLearnedBagHtml(me)}
-            <section id="bag-editor-section" class="lg:order-first lg:col-span-7 card-club rounded-2xl p-5 space-y-4">
+            <div class="${on('bag')}">${flLearnedBagHtml(me)}</div>
+            <section id="bag-editor-section" class="${on('bag')} card-club rounded-2xl p-5 space-y-4">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
                   <div class="flex flex-wrap items-center gap-2">
@@ -12069,14 +12092,10 @@
                 </div>
               </form>
 
-              <div class="pt-3 border-t border-cream-200 flex items-center justify-between text-xs text-stone-500">
-                <span>All profiles, bags, RSVPs, rounds &amp; shot logs save automatically to localStorage.</span>
-                ${hasPerm(me, 'resetData') ? '<button id="profile-reset-btn" class="text-red-600 font-semibold hover:underline shrink-0">Reset Group Data</button>' : '<span class="text-[10px] text-stone-400 italic">Reset: Captain only</span>'}
-              </div>
             </section>
 
             <!-- 4-Tier Permissions Matrix & Roster Role Manager -->
-            <section class="lg:col-span-12 card-club rounded-2xl p-5 space-y-4">
+            <section class="${on('roles')} card-club rounded-2xl p-5 space-y-4">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-cream-200">
                 <div>
                   <h3 class="font-serif text-lg font-bold text-fairway-800">Clubhouse Roles &amp; Permissions Matrix</h3>
@@ -12087,6 +12106,7 @@
                 </div>
               </div>
               ${permissionsMatrixHtml()}
+              ${hasPerm(me, 'resetData') ? '<button type="button" id="profile-reset-btn" class="touch-target text-sm font-semibold text-red-700">Reset group data</button>' : ''}
             </section>
           </div>
         `;
@@ -12098,13 +12118,11 @@
         const _profSwitchBtn = container.querySelector('#profile-switch-welcome-btn');
         if (_profSwitchBtn) _profSwitchBtn.addEventListener('click', () => openFirstTimeWelcomeOverlay(true));
         container.querySelectorAll('[data-fl-watch]').forEach(b => b.addEventListener('click', () => openWatchSetupModal(b.dataset.flWatch)));
-        container.querySelectorAll('[data-fl-avatar]').forEach(b => b.addEventListener('click', () => {
-          const p = getCurrentPlayer();
-          p.avatar = b.dataset.flAvatar || '';
-          saveState();
-          const y = window.scrollY;
+        container.querySelectorAll('[data-prof-pic]').forEach(b => b.addEventListener('click', flOpenPicture));
+        container.querySelectorAll('[data-prof]').forEach(b => b.addEventListener('click', () => {
+          window._flProfileView = b.dataset.prof;
           renderAll();
-          window.scrollTo(0, y);
+          window.scrollTo(0, 0);
         }));
         container.querySelector('#profile-edit-form').addEventListener('submit', (e) => {
           e.preventDefault();
@@ -12114,10 +12132,11 @@
           me.initials = (String(fd.get('initials')).trim() || me.initials).toUpperCase().slice(0, 3);
           { const h = parseFloat(fd.get('startIndex')); me.startIndex = isNaN(h) ? me.startIndex : Math.max(0, Math.min(54, h)); }
           me.homeClub = String(fd.get('homeClub')).trim() || me.homeClub;
-          me.color = String(fd.get('color') || me.color);
           saveState();
+          window._flProfileView = 'home';
           renderAll();
-          showToast('Profile saved!');
+          window.scrollTo(0, 0);
+          showToast('Saved');
         });
 
         container.querySelector('#profile-switch-btn').addEventListener('click', openPlayerSwitcher);
@@ -13774,7 +13793,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.11';
+      var VERSION = '2026.12.29.12';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
