@@ -3409,6 +3409,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.11', d: '2026-12-29', t: 'Starting a round is simpler', n: ['You no longer pick who you are playing with. The app uses the groups from today’s tee time.', 'Just tap the games you want. Best ball asks who is on each team.', 'If another group already started a game, you can join it.'] },
         { v: '2026.12.29.10', d: '2026-12-29', t: 'Past rounds', n: ['When a tee time is over, it leaves the Tee-Times list by itself.', 'Tap Past rounds on that screen to see where you played and what everyone shot.', 'The roster now shows only who is in.'] },
         { v: '2026.12.29.9', d: '2026-12-29', t: 'No more blinking', n: ['The screen no longer blinks while the app is open. It only redraws when something has really changed.'] },
         { v: '2026.12.29.8', d: '2026-12-29', t: 'Putting Poker deal fixed', n: ['If two people tap Deal at the same time, only one deal counts now. Before, the hands were added together and everyone got too many cards.'] },
@@ -7067,6 +7068,7 @@
           backNine: '',
           startingHole: 1,
           partners: flTodayPartners(me.id),
+          fromStart: true,
           trackScores: true,
           sideGames: { bestball: false, stableford: false, skins: false, wolf: false, sixes: false, poker: false, ctp: false },
           stakes: {}, skinsUnit: 'points', teams: {}, order: [], hcps: {}, hcpKey: '', basis: 'net', balls: 1, format: 'stroke', rulesOpen: ''
@@ -7172,7 +7174,7 @@
           const stepPill = (n, label) => {
             const active = wizard.step === n;
             const done = wizard.step > n;
-            return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${active ? 'bg-fairway-800 text-gold-200' : done ? 'bg-emerald-100 text-emerald-800' : 'bg-cream-200/80 text-stone-500'}">${done ? '✓' : n}. ${label}</span>`;
+            return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${active ? 'bg-fairway-800 text-gold-200' : done ? 'bg-emerald-100 text-emerald-800' : 'bg-cream-200/80 text-stone-500'}">${done ? '✓' : n + '.'} ${label}</span>`;
           };
 
           if (wizard.step === 1) {
@@ -7489,12 +7491,16 @@
           const already = Object.fromEntries(Object.keys(FL_ALL_GAMES).map(k => [k, !!flGameToday(k, me.id)]));
           const picked = Object.keys(FL_ALL_GAMES).filter(k => wizard.sideGames[k] && !already[k]);
           const anyGameOn = picked.length > 0;
+          const joins = Object.fromEntries(Object.keys(FL_ALL_GAMES).map(k => [k, already[k] ? null : flOpenGame(k, gCourse, wizard.roundType, me.id)]));
+          const fresh = picked.filter(k => !joins[k]);
+          const names = ids => flJoin(ids.map(id => id === me.id ? 'you' : escapeHtml(flNick(id))));
           const problem = k => {
             const g = FL_ALL_GAMES[k], n = inGame.length;
+            if (joins[k]) return '';
             if (k === 'sixes' && wizard.roundType !== '18') return 'Sixes needs all 18 holes.';
             if (k === 'skins' && wizard.skinsUnit === 'money' && !(Number(wizard.stakes.skins) > 0)) return 'Enter the dollars per hole, or pick Points.';
-            if (n < g.min) return `Needs ${g.min === g.max ? '' : 'at least '}${g.min} players. Tap who is playing. They do not need to be signed in.`;
-            if (n > g.max) return `Needs exactly ${g.max} players. You have ${n}.`;
+            if (k === 'bestball' && n < g.min) return 'Put at least 3 players on teams.';
+            if (g.max === 4 && n !== 4) return `Tap the other 3 players. You have ${n - 1}.`;
             if (k === 'bestball') {
               const size = {};
               inGame.forEach(id => { size[wizard.teams[id]] = (size[wizard.teams[id]] || 0) + 1; });
@@ -7507,11 +7513,13 @@
           };
           const nm = id => escapeHtml(flNick(id));
           const selCls = 'px-2 py-2 rounded-lg border border-cream-300 bg-white text-sm';
+          const chips = `<div class="flex flex-wrap gap-1.5">${otherPlayers.map(p => { const sel = wizard.partners.includes(p.id); return `<button type="button" data-sr-partner="${escapeHtml(p.id)}" aria-pressed="${sel}" class="touch-target px-3 rounded-full border text-sm font-bold ${sel ? 'bg-fairway-700 text-white border-fairway-800' : 'bg-white text-stone-700 border-cream-300'}">${sel ? '✓ ' : ''}${nm(p.id)}</button>`; }).join('')}</div>`;
           const gameExtra = k => {
             const o = wizard.order;
             if (k === 'bestball') return `<div class="grid grid-cols-2 gap-2"><select data-sr-opt="format" aria-label="Format" class="${selCls}"><option value="stroke" ${wizard.format === 'stroke' ? 'selected' : ''}>Stroke play</option><option value="match" ${wizard.format === 'match' ? 'selected' : ''}>Match play</option></select><select data-sr-opt="balls" aria-label="Balls that count" class="${selCls}"><option value="1" ${Number(wizard.balls) === 1 ? 'selected' : ''}>Best 1 ball</option><option value="2" ${Number(wizard.balls) === 2 ? 'selected' : ''}>Best 2 balls</option></select></div>
-              <div class="flex flex-wrap gap-1.5">${inGame.map(id => `<label class="inline-flex items-center gap-1 text-xs font-semibold text-stone-700">${nm(id)}<select data-sr-team="${escapeHtml(id)}" aria-label="Team for ${nm(id)}" class="${selCls}">${['A', 'B', 'C', 'D'].map(x => `<option ${wizard.teams[id] === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>`;
+              <div><p class="text-sm font-bold text-fairway-900">Who is on each team?</p><div class="mt-1 divide-y divide-cream-200">${[me.id, ...otherPlayers.map(p => p.id).sort((x, y) => inGame.includes(y) - inGame.includes(x))].map(id => `<div class="flex items-center justify-between gap-2 py-1.5"><span class="min-w-0 truncate text-sm ${inGame.includes(id) ? 'font-bold text-fairway-900' : 'text-stone-500'}">${id === me.id ? 'You' : nm(id)}</span><span class="flex gap-1.5 shrink-0">${(inGame.length > 4 ? ['A', 'B', 'C', 'D'] : ['A', 'B']).map(x => { const on = inGame.includes(id) && wizard.teams[id] === x; return `<button type="button" data-sr-team="${escapeHtml(id)}" data-team="${x}" aria-pressed="${on}" aria-label="${id === me.id ? 'You' : nm(id)}, team ${x}" class="touch-target w-11 rounded-lg border text-sm font-extrabold ${on ? 'bg-fairway-700 text-white border-fairway-800' : 'bg-white text-stone-600 border-cream-300'}">${x}</button>`; }).join('')}</span></div>`).join('')}</div><p class="mt-1 text-xs text-stone-600">Tap a team again to take someone out.</p></div>`;
             if (k === 'skins') return `<div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-cream-100 border border-cream-200" role="group" aria-label="Play for">${[['points', 'Points'], ['money', '$ per hole']].map(([k, l]) => `<button type="button" data-sk-unit="${k}" aria-pressed="${wizard.skinsUnit === k}" class="touch-target rounded-lg text-[13px] font-bold ${wizard.skinsUnit === k ? 'bg-fairway-800 text-white' : 'text-stone-600'}">${l}</button>`).join('')}</div>`;
+            if (FL_ALL_GAMES[k].max === 4 && inGame.length !== 4) return chips;
             if (k === 'wolf' && inGame.length === 4) return `<div class="flex items-center justify-between gap-2 text-xs text-stone-700"><span><strong>Tee order:</strong> ${o.map(nm).join(', ')}</span><button type="button" data-sr-shuffle class="touch-target shrink-0 px-3 rounded-lg border border-cream-300 bg-white font-bold text-fairway-800">Shuffle</button></div>`;
             if (k === 'sixes' && inGame.length === 4) return `<div class="flex items-center justify-between gap-2 text-xs text-stone-700"><span><strong>First 6:</strong> ${nm(o[0])} + ${nm(o[1])} vs ${nm(o[2])} + ${nm(o[3])}</span><button type="button" data-sr-shuffle class="touch-target shrink-0 px-3 rounded-lg border border-cream-300 bg-white font-bold text-fairway-800">Shuffle</button></div>`;
             if (k === 'ctp') { const b = getRoundHoleBounds({ roundType: wizard.roundType }), p3 = []; for (let h = b.start; h <= b.end; h++) if (flPar(gCourse, h) === 3) p3.push(h); return `<div class="text-xs text-stone-700">${p3.length ? `<strong>Holes:</strong> ${p3.join(', ')}` : 'This course has no par 3s set. Add holes on the Games screen.'}</div>`; }
@@ -7523,62 +7531,41 @@
               <div class="flex items-center">
                 <button type="button" data-sr-side="${k}" ${already[k] ? 'disabled' : ''} aria-pressed="${on}" class="touch-target flex-1 min-w-0 flex items-center gap-3 text-left px-3 py-2.5">
                   <span class="w-6 h-6 shrink-0 rounded-md border-2 flex items-center justify-center text-sm font-black ${on ? 'bg-fairway-700 border-fairway-700 text-white' : 'border-stone-300 bg-white'}">${on ? '✓' : ''}</span>
-                  <span class="min-w-0"><span class="block text-sm font-bold text-fairway-900">${g.icon} ${g.name}</span><span class="block text-xs text-stone-500">${already[k] ? 'Already set up for today. You are in.' : g.short}</span></span>
+                  <span class="min-w-0"><span class="block text-sm font-bold text-fairway-900">${g.icon} ${g.name}</span><span class="block text-xs text-stone-500">${already[k] ? 'Already set up for today. You are in.' : joins[k] ? `On for today with ${names((joins[k].players || []).filter(id => state.players.some(p => p.id === id)))}. Tap to join.` : g.short}</span></span>
                 </button>
                 <button type="button" data-sr-rules="${k}" aria-expanded="${open}" class="touch-target px-3 text-xs font-bold text-fairway-700">${open ? 'Hide' : 'Rules'}</button>
               </div>
               ${open ? `<div class="px-3 pb-3">${flRulesHtml(k)}</div>` : ''}
-              ${on && !already[k] ? `<div class="px-3 pb-3 space-y-2.5">
+              ${on && joins[k] ? `<p class="px-3 pb-3 text-sm text-stone-700">Adds ${names(inGame.filter(id => !(joins[k].players || []).includes(id)))}. ${(s => s > 0 ? `<strong>$${s}${k === 'skins' ? ' per hole' : k === 'poker' ? ' each per nine' : ' each'}.</strong>` : 'Just for fun, no money.')(Number(k === 'poker' ? joins[k].buyInFront : k === 'ctp' ? joins[k].buyIn : joins[k].stake) || 0)}</p>` : ''}
+              ${on && !already[k] && !joins[k] ? `<div class="px-3 pb-3 space-y-2.5">
                 ${k === 'skins' ? gameExtra(k) : ''}
                 <label class="${k === 'skins' && wizard.skinsUnit !== 'money' ? 'hidden' : 'flex'} items-center justify-between gap-2 text-xs font-semibold text-stone-700">${g.stake.replace('$', 'Dollars')}<input data-sr-stake="${k}" type="number" inputmode="decimal" min="0" step="0.25" value="${escapeHtml(String(wizard.stakes[k] ?? ''))}" placeholder="0 for fun" class="w-28 ${selCls} text-right"></label>
                 ${k === 'skins' ? '' : gameExtra(k)}
                 ${bad ? `<p role="alert" class="text-sm font-bold text-red-700">${bad}</p>` : ''}
-                ${bad && inGame.length < g.min ? `<div data-sr-need class="flex flex-wrap gap-1.5">${otherPlayers.filter(p => !wizard.partners.includes(p.id)).map(p => `<button type="button" data-sr-partner="${escapeHtml(p.id)}" class="touch-target px-3 rounded-full border border-fairway-700 bg-white text-sm font-bold text-fairway-800">+ ${escapeHtml(p.nickname || p.name.split(' ')[0])}</button>`).join('')}</div>` : ''}
               </div>` : ''}
             </div>`;
           };
-          const netOn = picked.some(k => FL_ALL_GAMES[k].strokes);
+          const netOn = fresh.some(k => FL_ALL_GAMES[k].strokes);
           const scrollWas = (document.getElementById('modal-body') || {}).scrollTop || 0;
 
           body.innerHTML = `
             <div class="space-y-4">
               ${stepPillsHtml}
 
-              <!-- Playing Partners (Optional) -->
-              <div>
-                <div class="flex items-center justify-between gap-2 mb-1.5">
-                  <label class="block text-xs font-bold uppercase tracking-wider text-stone-500">Who are you playing with?</label>
-                  <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-fairway-800 cursor-pointer">
-                    <input type="checkbox" id="sr-track-scores" ${wizard.trackScores ? 'checked' : ''} class="rounded border-cream-300 text-fairway-700" />
-                    <span>Track Scores</span>
-                  </label>
-                </div>
-                ${otherPlayers.length ? `
-                  <div class="flex flex-wrap gap-1.5">
-                    ${otherPlayers.map(p => {
-                      const sel = wizard.partners.includes(p.id);
-                      return `<button type="button" data-sr-partner="${p.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-semibold transition ${sel ? 'bg-fairway-700 text-white border-fairway-800' : 'bg-white text-stone-700 border-cream-300 hover:border-fairway-400'}">${sel ? '✓ ' : ''}${escapeHtml(p.nickname || p.name.split(' ')[0])}</button>`;
-                    }).join('')}
-                  </div>
-                ` : `
-                  <div class="text-xs text-stone-400 bg-cream-100 border border-cream-200 rounded-xl px-3 py-2">Solo round — invite friends from the Tee-Times tab to add partners here.</div>
-                `}
-              </div>
-
-              <p class="text-sm text-stone-600">Tap everyone in your group. They do not need to be signed in.</p>
-
               <!-- Games -->
               <div>
-                <div class="text-xs font-bold uppercase tracking-wider text-stone-500 mb-1.5">Games (optional)</div>
-                <p class="text-xs text-stone-500 mb-2">New to a game? Tap Rules.</p>
+                <h3 class="font-serif text-lg font-bold text-fairway-900">Playing any games?</h3>
+                <p class="text-sm text-stone-600 mb-3">Tap the ones you want, or just start your round.</p>
                 <div class="space-y-3">${FL_GAME_TYPES.map(c => `<div><div class="text-[13px] font-bold text-fairway-900 mb-1.5">${c.name}</div><div class="space-y-2">${c.games.map(gameCard).join('')}</div></div>`).join('')}</div>
               </div>
-              ${netOn ? `
-                <div class="rounded-xl border border-cream-300 bg-white p-3 space-y-2.5">
+              ${fresh.length ? `
+                <details id="sr-more" ${wizard.moreOpen ? 'open' : ''} class="rounded-xl border border-cream-300 bg-white"><summary class="touch-target flex items-center justify-between gap-3 cursor-pointer list-none px-3 py-2.5"><span class="min-w-0"><span class="block text-sm font-bold text-fairway-900">${inGame.length > 1 ? 'Playing: ' + names(inGame) : 'Just you so far'}</span><span class="block text-xs text-stone-600">${inGame.length > 1 ? '' : 'Others can join when they start their round. '}${netOn ? (wizard.basis === 'net' ? 'With strokes, off the low man.' : 'No strokes.') : ''}</span></span><span class="shrink-0 text-xs font-bold text-fairway-700">Change</span></summary>
+                <div class="px-3 pb-3 space-y-3">${fresh.includes('bestball') ? '' : chips}
+                  ${netOn ? `
                   <div class="flex items-center justify-between gap-2"><span class="text-sm font-bold text-fairway-900">Strokes</span><select data-sr-opt="basis" aria-label="Net or gross" class="${selCls}"><option value="net" ${wizard.basis === 'net' ? 'selected' : ''}>Net, off low man</option><option value="gross" ${wizard.basis === 'gross' ? 'selected' : ''}>Gross, no strokes</option></select></div>
                   ${wizard.basis === 'net' ? `<p class="text-xs text-stone-500">Course handicaps from these tees. Change any that look wrong.</p>
                   <div class="grid grid-cols-2 gap-2">${inGame.map(id => `<label class="flex items-center justify-between gap-2 text-xs font-semibold text-stone-700"><span class="truncate">${nm(id)}</span><input data-sr-hcp="${escapeHtml(id)}" type="number" inputmode="numeric" value="${escapeHtml(String(wizard.hcps[id]))}" class="w-16 ${selCls} text-center"></label>`).join('')}</div>` : ''}
-                </div>` : ''}
+                  ` : ''}</div></details>` : ''}
 
               <!-- Final Round Summary -->
               <div class="rounded-xl bg-fairway-50 border border-fairway-200 px-3.5 py-2.5 text-[11px] text-fairway-900 flex flex-wrap items-center justify-between gap-2">
@@ -7608,7 +7595,13 @@
           body.querySelectorAll('[data-sk-unit]').forEach(b => b.addEventListener('click', () => { wizard.skinsUnit = b.dataset.skUnit; if (b.dataset.skUnit === 'money' && !(Number(wizard.stakes.skins) > 0)) wizard.stakes.skins = '1'; renderStep(body); }));
           body.querySelectorAll('[data-sr-stake]').forEach(x => x.addEventListener('input', () => { wizard.stakes[x.dataset.srStake] = x.value; }));
           body.querySelectorAll('[data-sr-hcp]').forEach(x => x.addEventListener('input', () => { wizard.hcps[x.dataset.srHcp] = x.value; }));
-          body.querySelectorAll('[data-sr-team]').forEach(x => x.addEventListener('change', () => { wizard.teams[x.dataset.srTeam] = x.value; renderStep(body); }));
+          body.querySelectorAll('[data-sr-team]').forEach(x => x.addEventListener('click', () => {
+            const id = x.dataset.srTeam, same = inGame.includes(id) && wizard.teams[id] === x.dataset.team;
+            if (id !== me.id) wizard.partners = same ? wizard.partners.filter(p => p !== id) : [...new Set(wizard.partners.concat(id))];
+            wizard.teams[id] = x.dataset.team;
+            renderStep(body);
+          }));
+          body.querySelector('#sr-more')?.addEventListener('toggle', ev => { wizard.moreOpen = ev.target.open; });
           body.querySelectorAll('[data-sr-opt]').forEach(x => x.addEventListener('change', () => { wizard[x.dataset.srOpt] = x.value; renderStep(body); }));
           body.querySelectorAll('[data-sr-shuffle]').forEach(b => b.addEventListener('click', () => {
             const o = wizard.order;
@@ -7622,9 +7615,6 @@
               else wizard.partners.push(pid);
               renderStep(body);
             });
-          });
-          body.querySelector('#sr-track-scores').addEventListener('change', (e) => {
-            wizard.trackScores = !!e.target.checked;
           });
           body.querySelector('#sr-launch-btn').addEventListener('click', () => {
             const c = getCourse(wizard.courseId);
@@ -10103,6 +10093,11 @@
           local.forEach(x => { if (!R.has(String(x.id))) put(String(x.id)); });
           return out;
         }
+        const names = a => Array.isArray(a) && a.every(x => typeof x === 'string') && new Set(a).size === a.length;
+        if (names(local) && names(remote)) {
+          const b0 = names(base) ? base : [];
+          return remote.filter(x => local.includes(x) || !b0.includes(x)).concat(local.filter(x => !remote.includes(x) && !b0.includes(x)));
+        }
         if (isObj(local) && isObj(remote) && !('pin' in local) && !('pin' in remote)) {
           const b = isObj(base) ? base : {};
           const out = {};
@@ -10345,7 +10340,16 @@
       }
       function flMyGamesToday() { return Object.keys(FL_ALL_GAMES).filter(k => flGameToday(k, state.currentPlayerId)); }
 
+      // A game another group already started today that this player can still join
+      function flOpenGame(k, course, roundType, pid) {
+        if (flGameToday(k, pid)) return null;
+        const day = flToday();
+        if (k === 'stableford' || k === 'skins') return flGames().find(g => g.type === k && g.date === day && !g.closed && g.courseId === course.id && g.holes === (roundType || '18')) || null;
+        if (k === 'poker' || k === 'ctp') return state[k] && state[k].gameDate === day && (state[k].players || []).length ? state[k] : null;
+        return null;
+      }
       // Creates everything picked in Start Round
+
       function flSetUpGames(w, course, players) {
         const day = flToday(), me = state.currentPlayerId;
         const stake = k => Math.max(0, Number(w.stakes[k]) || 0);
@@ -10353,7 +10357,10 @@
         const made = [];
         Object.keys(FL_ALL_GAMES).filter(k => w.sideGames[k] && !flGameToday(k, me)).forEach(k => {
           made.push(k);
-          if (FL_GAME_META[k]) {
+          const open = w.fromStart && FL_GAME_META[k] ? flOpenGame(k, course, w.roundType, me) : null;
+          if (open) {
+            players.filter(id => !open.players.includes(id)).forEach(id => { open.players.push(id); open.hcps = open.hcps || {}; open.hcps[id] = parseInt(w.hcps[id], 10) || 0; });
+          } else if (FL_GAME_META[k]) {
             const list = k === 'wolf' ? order.slice(0, 4) : players;
             flGames().push({
               id: 'g' + Date.now() + Math.random().toString(36).slice(2, 6), type: k, date: day, createdAt: new Date().toISOString(), createdBy: me,
@@ -10668,7 +10675,10 @@
           form.unit?.addEventListener('change', () => { const m = form.unit.value === 'money'; body.querySelector('#flg-stake-row').classList.toggle('hidden', !m); if (m && !(Number(form.stake.value) > 0)) form.stake.value = '1'; });
           form.tee.addEventListener('change', setHcps);
           body.querySelectorAll('[data-gt]').forEach(s => s.addEventListener('change', () => { s.dataset.touched = '1'; }));
-          const pre = [state.currentPlayerId, ...(ar.started && (ar.partners || []).length ? ar.partners : flTodayPartners(state.currentPlayerId))];
+          const known = ar.started && (ar.partners || []).length ? ar.partners : flTodayPartners(state.currentPlayerId);
+          // No tee time to go by: whoever is playing the same course today
+          const here = ar.started ? state.players.map(p => p.id).filter(id => { const r = remoteLiveScores[id]; return r && r.started && r.course_id === ar.courseId && flRowDay(r) === flToday(); }) : [];
+          const pre = [state.currentPlayerId, ...(known.length ? known : here)];
           body.querySelectorAll('[data-gp]').forEach(x => { x.checked = pre.includes(x.dataset.gp); x.addEventListener('change', renumber); });
           setTees(); renumber();
           body.querySelector('#flg-cancel').addEventListener('click', closeModal);
@@ -13764,7 +13774,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.10';
+      var VERSION = '2026.12.29.11';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
