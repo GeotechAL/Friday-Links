@@ -3355,6 +3355,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.8', d: '2026-12-29', t: 'Putting Poker deal fixed', n: ['If two people tap Deal at the same time, only one deal counts now. Before, the hands were added together and everyone got too many cards.'] },
         { v: '2026.12.29.7', d: '2026-12-29', t: 'Easier score button, and penalties', n: ['The Log Score button is now big and right under the distance on Caddy.', 'You can now mark penalty strokes when you enter a hole. Count them in your score too.'] },
         { v: '2026.12.29.6', d: '2026-12-29', t: 'Card yards at Oak Island Par 3', n: ['Oak Island Par 3 now uses the scorecard yards on every hole. All other courses still use live GPS.'] },
         { v: '2026.12.29.5', d: '2026-12-29', t: 'Pocket Mode always shows a number', n: ['If a green is not on the map, Pocket Mode now shows the scorecard yards from the tee instead of blanks.'] },
@@ -9994,6 +9995,27 @@
         const ka = Object.keys(a).filter(k => a[k] !== undefined), kb = Object.keys(b).filter(k => b[k] !== undefined);
         return ka.length === kb.length && ka.every(k => flSame(a[k], b[k]));
       }
+      // A poker deal is one thing. If several phones deal the same nine at once, keep one whole deal and never mix the
+      // cards. The deal that reached the group first wins, unless this phone dealt again on purpose.
+      function flMergeDeal(b, l, r, out, K) {
+        const id = o => o['dealId' + K] || null, hands = o => o['dealt' + K] || {}, none = o => !Object.keys(hands(o)).length;
+        const other = id(l) !== id(r) || (!id(l) && none(b) && !none(l) && !none(r) && !flSame(hands(l), hands(r)));
+        if (other) {
+          const mine = none(r) && none(b) ? true : id(r) === id(b) && flSame(hands(r), hands(b)) || (id(r) === id(b) && !!id(b));
+          const from = mine ? l : r;
+          ['dealt', 'spare', 'traded', 'revealed', 'dealId'].forEach(f => { if (from[f + K] === undefined) delete out[f + K]; else out[f + K] = from[f + K]; });
+          return;
+        }
+        // Same deal: each hand comes whole from the phone that changed it
+        const h = {};
+        new Set([...Object.keys(hands(r)), ...Object.keys(hands(l))]).forEach(p => {
+          const x = hands(l)[p], y = hands(r)[p], z = hands(b)[p];
+          h[p] = y === undefined ? x : x === undefined ? y : flSame(y, z) ? x : y;
+        });
+        out['dealt' + K] = h;
+        const s = r['spare' + K] || l['spare' + K];
+        if (s) out['spare' + K] = s;
+      }
       function flMerge3(base, local, remote) {
         if (flSame(local, remote)) return local;
         if (flSame(base, local)) return remote;
@@ -10021,6 +10043,7 @@
             const v = flMerge3(b[k], local[k], remote[k]);
             if (v !== undefined) out[k] = v;
           });
+          if ('dealtFront' in local && 'dealtFront' in remote) ['Front', 'Back'].forEach(K => flMergeDeal(b, local, remote, out, K));
           return out;
         }
         return local;
@@ -10278,7 +10301,7 @@
           } else {
             const pot = state[k];
             const sameDay = pot.gameDate === day; // another foursome already started it: join their pot
-            if (!sameDay && k === 'poker') Object.assign(pot, { manualOverrides: {}, dealtFront: {}, dealtBack: {}, tradedFront: {}, tradedBack: {}, spareFront: {}, spareBack: {}, revealedFront: false, revealedBack: false, revealed: false, locked: false, buyInFront: stake(k), buyInBack: stake(k) });
+            if (!sameDay && k === 'poker') Object.assign(pot, { manualOverrides: {}, dealtFront: {}, dealtBack: {}, tradedFront: {}, tradedBack: {}, spareFront: {}, spareBack: {}, dealIdFront: null, dealIdBack: null, revealedFront: false, revealedBack: false, revealed: false, locked: false, buyInFront: stake(k), buyInBack: stake(k) });
             if (!sameDay && k === 'ctp') {
               pot.buyIn = stake(k);
               const b = getRoundHoleBounds({ roundType: w.roundType });
@@ -12989,6 +13012,7 @@
           state.players.filter(p => pokerIds.includes(p.id)).forEach(p => { need[p.id] = getPlayerPokerCounts(p.id, poker)[nine]; });
           const { dealtNow, spare } = flPokerDeal(need, poker['dealt' + (nine === 'front' ? 'Back' : 'Front')] || {});
           poker['dealt' + K] = dealtNow; poker['spare' + K] = spare; poker['traded' + K] = {}; poker['revealed' + K] = false;
+          poker['dealId' + K] = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
           if (poker['revealed' + (nine === 'front' ? 'Back' : 'Front')] === undefined) poker['revealed' + (nine === 'front' ? 'Back' : 'Front')] = !!poker.revealed;
           poker.revealed = false;
           window._flPokerPeek = null;
@@ -13649,7 +13673,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.7';
+      var VERSION = '2026.12.29.8';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
