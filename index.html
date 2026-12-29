@@ -3355,8 +3355,9 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.4', d: '2026-12-29', t: 'Cleaner Caddy screen', n: ['The big I’m on the green button is gone. To add a missing green, tap Mark this green on the map.'] },
         { v: '2026.12.29.3', d: '2026-12-29', t: 'Oak Island Par 3 yardages', n: ['Oak Island Par 3 now has scorecard yardages for the Blue and White tees.', 'The app looks again for greens at par 3 courses, so more live distances should fill in by themselves.'] },
-        { v: '2026.12.29.2', d: '2026-12-29', t: 'Missing greens and easier games', n: ['If a green is not on the map, Caddy now has a big button to save it while you stand on it. After that, live distances work for everyone.', 'Start a Round now fills in the players from your foursome for today, so games are ready to pick.', 'If a game needs more players, tap their names right there. Nobody else has to be signed in.'] },
+        { v: '2026.12.29.2', d: '2026-12-29', t: 'Missing greens and easier games', n: ['If a green is not on the map, you can mark it from Caddy. After that, live distances work for everyone.', 'Start a Round now fills in the players from your foursome for today, so games are ready to pick.', 'If a game needs more players, tap their names right there. Nobody else has to be signed in.'] },
         { v: '2026.12.29.1', d: '2026-12-29', t: 'Tee-Times', n: ['The first screen is now called Tee-Times instead of This Friday.'] },
         { v: '2026.12.28.11', d: '2026-12-28', t: 'Par 3 courses scored on their own', n: ['Par 3 and short courses now have their own standings under Season.', 'Those rounds no longer change your handicap, your average or the low round.', 'Your best par 3 score is on the Scores screen.'] },
         { v: '2026.12.28.10', d: '2026-12-28', t: 'Tidier on a computer', n: ['The Player page now lines up properly on a big screen.', 'On a computer, the side menu says Season for the season standings. The live leaderboard is under On-Course Caddy.'] },
@@ -7765,9 +7766,7 @@
 
               <div id="fl-yd-acc" class="mt-2 text-center text-[11px] font-semibold ${range.known ? 'text-emerald-300' : 'text-amber-300'}">${range.known ? (caddy.gpsBall.isLive ? 'Live GPS' : 'From the tee or your ball marker') + (range.est ? ' · front and back are estimates' : '') : range.card ? 'Card yards from the tee, not live. This green is not on the map yet.' : 'This green is not located yet. Tap Edit map, then tap the green.'}</div>
               ${roundActive && !range.known ? `<div id="fl-need-green" class="mt-3 rounded-xl bg-black/30 border border-gold-400/60 p-3 space-y-2">
-                <p class="text-sm font-semibold text-white">Save this green once and live distances work for the whole group.</p>
-                <button type="button" id="fl-stand-now" class="touch-target w-full py-3.5 rounded-xl bg-gold-400 text-fairway-900 text-base font-extrabold">I’m on the green. Save it.</button>
-                <button type="button" id="fl-tap-green" class="touch-target w-full py-3 rounded-xl bg-white/15 border border-white/30 text-white text-sm font-bold">Tap it on the map instead</button>
+                <button type="button" id="fl-tap-green" class="touch-target w-full py-3 rounded-xl bg-white/15 border border-white/30 text-white text-sm font-bold">Mark this green on the map</button>
               </div>` : ''}
               <div class="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-bold">
                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-fairway-100">Wind <span data-fl="wind">${windAdj >= 0 ? `+${windAdj}` : windAdj}</span>y</span>
@@ -8269,7 +8268,6 @@
           renderCaddyTab(container);
           showToast(`Hole ${hole.num} green saved for the group!`);
         });
-        container.querySelector('#fl-stand-now')?.addEventListener('click', () => container.querySelector('#fl-stand-green')?.click());
         container.querySelector('#fl-tap-green')?.addEventListener('click', () => {
           caddy.editMap = true; caddy.tapMode = 'pin';
           saveState(); renderCaddyTab(container);
@@ -13618,7 +13616,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.3';
+      var VERSION = '2026.12.29.4';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
