@@ -3355,6 +3355,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.5', d: '2026-12-29', t: 'Pocket Mode always shows a number', n: ['If a green is not on the map, Pocket Mode now shows the scorecard yards from the tee instead of blanks.'] },
         { v: '2026.12.29.4', d: '2026-12-29', t: 'Cleaner Caddy screen', n: ['The big I’m on the green button is gone. To add a missing green, tap Mark this green on the map.'] },
         { v: '2026.12.29.3', d: '2026-12-29', t: 'Oak Island Par 3 yardages', n: ['Oak Island Par 3 now has scorecard yardages for the Blue and White tees.', 'The app looks again for greens at par 3 courses, so more live distances should fill in by themselves.'] },
         { v: '2026.12.29.2', d: '2026-12-29', t: 'Missing greens and easier games', n: ['If a green is not on the map, you can mark it from Caddy. After that, live distances work for everyone.', 'Start a Round now fills in the players from your foursome for today, so games are ready to pick.', 'If a game needs more players, tap their names right there. Nobody else has to be signed in.'] },
@@ -11533,9 +11534,9 @@
         d.innerHTML = `
           <div id="fl-pk-hole" style="font-size:24px;font-weight:800;color:#fbbf24"></div>
           <div id="fl-pk-body" style="width:100%">
-            <div style="font-size:15px;font-weight:700;letter-spacing:.12em;color:#d4d4d8">MIDDLE</div>
+            <div id="fl-pk-cap" style="font-size:15px;font-weight:700;letter-spacing:.12em;color:#d4d4d8">MIDDLE</div>
             <div id="fl-pk-c" style="font-weight:900;line-height:1;letter-spacing:-.03em"></div>
-            <div style="display:flex;justify-content:center;gap:14vw;margin-top:min(24px,3vh)">
+            <div id="fl-pk-fb" style="display:flex;justify-content:center;gap:14vw;margin-top:min(24px,3vh)">
               <div><div style="font-size:15px;font-weight:700;letter-spacing:.12em;color:#6ee7b7">FRONT</div><div id="fl-pk-f" style="font-size:min(15vw,11vh);font-weight:800;line-height:1.1;color:#34d399"></div></div>
               <div><div style="font-size:15px;font-weight:700;letter-spacing:.12em;color:#fde68a">BACK</div><div id="fl-pk-b" style="font-size:min(15vw,11vh);font-weight:800;line-height:1.1;color:#fbbf24"></div></div>
             </div>
@@ -11562,7 +11563,7 @@
       function flPocketPaint(course, hole) {
         if (!flPocket) return;
         const live = state.caddy.gpsBall && state.caddy.gpsBall.isLive && flPocketFix.at;
-        const at = live ? flRange(course, hole, state.caddy) : {}, r = at.known ? at : {};
+        const at = flRange(course, hole, state.caddy), r = at.known ? (live ? at : {}) : { center: Number(hole.yards) || null };
         const q = id => flPocket.el.querySelector(id), show = x => x == null ? '--' : String(x);
         q('#fl-pk-hole').textContent = `Hole ${hole.num} · Par ${hole.par}`;
         const c = show(r.center);
@@ -11570,7 +11571,10 @@
         q('#fl-pk-c').style.fontSize = c.length > 3 ? 'min(36vw,30vh)' : 'min(45vw,30vh)';
         q('#fl-pk-f').textContent = show(r.front);
         q('#fl-pk-b').textContent = show(r.back);
-        flPocket.noGreen = !!live && r.center == null;
+        // Without a mapped green there is nothing to measure to, so show the scorecard distance and say so
+        flPocket.noGreen = !at.known;
+        q('#fl-pk-cap').textContent = at.known ? 'MIDDLE' : 'CARD YARDS';
+        q('#fl-pk-fb').style.visibility = at.known ? '' : 'hidden';
         flPocketStatus();
       }
       function flPocketStatus() {
@@ -11582,16 +11586,16 @@
         if (!awake && !document.hidden) flKeepAwake(true);
         const note = flPocket.el.querySelector('#fl-pk-note');
         let msg = '', col = '#34d399';
-        if (fix.denied) { msg = 'Location is off. Allow it for Friday Links.'; col = '#fbbf24'; }
+        if (flPocket.noGreen) { msg = 'From the tee. Not live, so it does not change as you walk.'; col = '#fbbf24'; }
+        else if (fix.denied) { msg = 'Location is off. Allow it for Friday Links.'; col = '#fbbf24'; }
         else if (fix.far && !old) { msg = 'Too far from the course'; col = '#fbbf24'; }
         else if (old) { msg = 'Looking for GPS…'; col = '#fbbf24'; }
-        else if (flPocket.noGreen) { msg = 'This green is not set yet'; col = '#fbbf24'; }
         else if (!awake && now - flPocket.opened > 3000) { msg = flPhoneKind() === 'android' ? 'Your screen may turn off. Turn off Battery Saver, or set Screen Timeout to a longer time.' : 'Your screen may lock. Turn off Low Power Mode, or set Auto-Lock to Never.'; col = '#fbbf24'; }
         else msg = `Live GPS, within ${Math.round(fix.acc * 1.094)} yds`;
         if (note.textContent !== msg) note.textContent = msg;
         note.style.color = col;
         const body = flPocket.el.querySelector('#fl-pk-c').parentNode;
-        body.querySelectorAll('#fl-pk-c,#fl-pk-f,#fl-pk-b').forEach(e => { e.style.opacity = old || fix.far ? '.35' : '1'; });
+        body.querySelectorAll('#fl-pk-c,#fl-pk-f,#fl-pk-b').forEach(e => { e.style.opacity = !flPocket.noGreen && (old || fix.far) ? '.35' : '1'; });
         // Drift a little each minute so nothing burns into the screen
         const k = Math.floor((now - flPocket.opened) / 60000) % 4;
         body.style.transform = `translateY(${[0, 6, 0, -6][k]}px)`;
@@ -13616,7 +13620,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.4';
+      var VERSION = '2026.12.29.5';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
