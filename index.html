@@ -3803,6 +3803,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.30.7', d: '2026-12-30', t: 'Easier to join', n: ['New players only need the group key. The second code is gone.'] },
         { v: '2026.12.30.6', d: '2026-12-30', t: 'Full tracker is back', n: ['Full tracker works again. Tap it when you enter a score to add bunker shots, chips, your drive, an up and down, and the clubs you hit.', 'It keeps the score and putts you already picked.'] },
         { v: '2026.12.30.5', d: '2026-12-30', t: 'Trip costs in one place', n: ['Golf trips now lead with the fun stuff: who’s going, the house, the golf and the plan.', 'All the prices are in one list at the bottom, with your total.'] },
         { v: '2026.12.30.4', d: '2026-12-30', t: 'Shorter trip list', n: ['Who’s going on a golf trip now shows only the people who have answered.'] },
@@ -11695,7 +11696,7 @@
 
       // ================= GROUP KEY (KEEPS STRANGERS OUT) =================
       const FL_GROUP_KEY = 'friday_links_group_key_v1';
-      let flLocked = false;
+      let flLocked = false, flWelcomeUnlock = null;
       function flCleanKey(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
       function flGroupKey() { return flCleanKey(storageGet(FL_GROUP_KEY)); }
       function flTakeKeyFromLink() {
@@ -11793,6 +11794,7 @@
           d.remove();
           flLocked = false;
           initSupabaseSync();
+          if (flWelcomeUnlock) flWelcomeUnlock();
         });
         document.body.appendChild(d);
       }
@@ -13573,7 +13575,7 @@
         if (existing) existing.remove();
 
         const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        let codeUnlocked = !!skipCodeGate || !!preselectPlayerId;
+        let codeUnlocked = !!skipCodeGate || !!preselectPlayerId || !!flGroupKey(); // the group key is enough
         let showCreateForm = false;
         let selectedPlayerId = preselectPlayerId || null;
 
@@ -13581,6 +13583,8 @@
         overlay.id = 'welcome-setup-overlay';
         overlay.className = 'fixed inset-0 z-[100] bg-fairway-900/95 backdrop-blur-sm overflow-y-auto flex items-start sm:items-center justify-center p-4';
         document.body.appendChild(overlay);
+
+        flWelcomeUnlock = () => { if (overlay.isConnected && !codeUnlocked) { codeUnlocked = true; renderOverlay(); } };
 
         function closeOverlay() {
           welcomeRosterRefresher = null;
@@ -13618,7 +13622,8 @@
               e.preventDefault();
               const entered = normCode(inp ? inp.value : '');
               const valid = entered === 'PAR4' || (state.groupInviteCode && entered === normCode(state.groupInviteCode));
-              if (valid) {
+              if (!valid && entered.length === 12) { storageSet(FL_GROUP_KEY, entered); initSupabaseSync(); } // typed the group key here
+              if (valid || entered.length === 12) {
                 codeUnlocked = true;
                 renderOverlay();
               } else {
@@ -13927,7 +13932,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.30.6';
+      var VERSION = '2026.12.30.7';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
