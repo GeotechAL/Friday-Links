@@ -268,6 +268,11 @@
   <style>
     .fl-feed-min > :not(:first-child) { display: none !important; }
     .fl-feed-min > :first-child { border-bottom: 0; }
+    .fl-vid { position:relative; display:block; width:100%; margin-top:10px; border-radius:14px; overflow:hidden; background:#143d2b; color:#fff; aspect-ratio:16/9; }
+    .fl-vid.tall { width:min(100%,280px); aspect-ratio:9/16; margin-left:auto; margin-right:auto; }
+    .fl-vid img, .fl-vid iframe { position:absolute; inset:0; width:100%; height:100%; border:0; object-fit:cover; }
+    .fl-vid-go { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; font-size:16px; font-weight:800; text-shadow:0 1px 4px rgba(0,0,0,.7); }
+    .fl-vid-go i { display:flex; align-items:center; justify-content:center; width:64px; height:64px; border-radius:50%; background:#dba93a; color:#143d2b; font-style:normal; font-size:26px; padding-left:5px; text-shadow:none; }
     #fl-updates:not(.fl-feed-min) .fl-new-tag { display: none; }
     details[open] > summary .fl-when-shut, details:not([open]) > summary .fl-when-open { display: none; }
   </style>
@@ -3408,6 +3413,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.29.14', d: '2026-12-29', t: 'Videos, replies and emojis in the feed', n: ['Paste a Facebook or YouTube link into a post and its picture shows in the Clubhouse Feed. Tap it to watch right there.', 'Facebook videos only play here if they were shared as Public.', 'Tap Reply to answer a post, or React to add an emoji.', 'The box for a new post is now at the top of the feed.', 'With five or more players in, the captain can sort groups on Caddy by Even groups, Similar skill or Random.'] },
         { v: '2026.12.29.13', d: '2026-12-29', t: 'Groups moved to Caddy', n: ['Groups is now at the top of the Caddy screen, next to Leaderboard. The captain can sort the groups there, and on the day you can start your round from it.', 'It shows each tee time with the names under it, and your own group is marked.', 'Groups only include people who are in, and they stay the way the captain set them.', 'Tap Text the groups to send the list.', 'On Scores, the three buttons are now at the very top and Log Round is under your handicap.'] },
         { v: '2026.12.29.12', d: '2026-12-29', t: 'New Profile screen', n: ['Profile is now a short list. Tap My details, My clubs or My watch to open each one.', 'Tap Change picture to use your own photo or pick an avatar.', 'Each tee time now shows the number of open spots in big type.', 'A saved scorecard opens just to look at. Tap Edit at the bottom to change it.'] },
         { v: '2026.12.29.11', d: '2026-12-29', t: 'Starting a round is simpler', n: ['You no longer pick who you are playing with. The app uses the groups from today’s tee time.', 'Just tap the games you want. Best ball asks who is on each team.', 'If another group already started a game, you can join it.'] },
@@ -3541,6 +3547,187 @@
         </div>`;
       }
       function flFeedMin() { return storageGet(FL_FEED_KEY) === '1'; }
+      // ================= CLUBHOUSE FEED: POSTS, REPLIES, EMOJIS, VIDEOS =================
+      const FL_EMOJIS = ['👍', '❤️', '😂', '🔥', '👏', '⛳'];
+      let flFeedAll = false, flFeedDraft = '', flReplyTo = null, flReplyDraft = '', flReactTo = null, flDelAsk = null, flFeedSig = '';
+      function flPostAt(m) { const x = /(\d{13})/.exec(String(m.id)); return x ? Number(x[1]) : 0; }
+      function flPostTs(m) {
+        if (m.ts && m.ts !== 'Just now') return m.ts;
+        const at = flPostAt(m);
+        return at ? flStamp(new Date(at)) : (m.ts || '');
+      }
+      function flStamp(d) { return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' · ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
+      // Only known Facebook and YouTube addresses become a player. Everything else stays a plain link.
+      function flVideoOf(text) {
+        for (const raw of String(text || '').match(/https?:\/\/[^\s<>"']+/gi) || []) {
+          let u; try { u = new URL(raw.replace(/[).,!?]+$/, '')); } catch (_) { continue; }
+          const h = u.hostname.toLowerCase().replace(/^(www|m|web|l|music)\./, ''), p = u.pathname;
+          if (h === 'youtu.be' || h === 'youtube.com') {
+            const id = h === 'youtu.be' ? p.slice(1).split('/')[0] : p === '/watch' ? u.searchParams.get('v') : (/^\/(?:shorts|live|embed)\/([^/]+)/.exec(p) || [])[1];
+            if (/^[\w-]{11}$/.test(id || '')) return { site: 'YouTube', raw, link: 'https://www.youtube.com/watch?v=' + id, tall: p.startsWith('/shorts/'), img: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0` };
+          }
+          if (h === 'fb.watch' || (h === 'facebook.com' && (/^\/(reel|share\/[vr])\/[\w-]+/.test(p) || /\/videos\/.*\d/.test(p) || (/^\/watch\/?$/.test(p) && u.searchParams.get('v')) || (/^\/watch\/live\/?$/.test(p) && u.searchParams.get('v')) || (p === '/video.php' && u.searchParams.get('v'))))) {
+            const v = u.searchParams.get('v'), link = h === 'fb.watch' ? 'https://fb.watch' + p : 'https://www.facebook.com' + p + (v ? '?v=' + encodeURIComponent(v) : '');
+            return { site: 'Facebook', raw, link, tall: /^\/(reel|share\/r)\//.test(p), img: '', src: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(link)}&show_text=false&autoplay=false` };
+          }
+        }
+        return null;
+      }
+      function flPostText(text, hide) {
+        return String(text || '').split(/(https?:\/\/[^\s<>"']+)/i).map(s => {
+          if (!/^https?:\/\//i.test(s)) return escapeHtml(s);
+          return s === hide ? '' : `<a href="${escapeHtml(s)}" target="_blank" rel="noopener noreferrer" class="font-semibold text-fairway-700 underline break-all">${escapeHtml(s)}</a>`;
+        }).join('').trim();
+      }
+      function flFeedItem(id, rid) {
+        const m = state.messages.find(x => x.id === id);
+        return rid ? ((m && m.replies) || []).find(r => r.id === rid) : m;
+      }
+      function flReactHtml(item, id, rid) {
+        const key = id + '|' + (rid || ''), likes = item.likes || {}, me = state.currentPlayerId, open = flReactTo === key;
+        const seen = [...FL_EMOJIS, ...Object.values(likes)].filter((e, i, a) => typeof e === 'string' && a.indexOf(e) === i);
+        const by = e => Object.keys(likes).filter(p => likes[p] === e && state.players.some(x => x.id === p));
+        const chips = seen.filter(e => by(e).length).map(e => `<button type="button" data-like="${escapeHtml(e)}" data-key="${escapeHtml(key)}" aria-pressed="${likes[me] === e}" aria-label="${escapeHtml(e + ' ' + flJoin(by(e).map(flNick)))}" class="touch-target inline-flex items-center gap-1.5 px-3 rounded-full border text-base font-bold ${likes[me] === e ? 'bg-fairway-100 border-fairway-500 text-fairway-900' : 'bg-white border-cream-300 text-stone-700'}">${escapeHtml(e)} <span class="tabular-nums text-sm">${by(e).length}</span></button>`).join('');
+        return { chips, open, btn: `<button type="button" data-react="${escapeHtml(key)}" aria-expanded="${open}" class="touch-target px-3 text-sm font-bold text-fairway-700">React</button>`,
+          pick: open ? `<div class="mt-1 p-2 rounded-xl border border-cream-300 bg-white"><div class="grid grid-cols-6 gap-1">${FL_EMOJIS.map(e => `<button type="button" data-like="${e}" data-key="${escapeHtml(key)}" aria-label="${e}" class="touch-target rounded-lg text-2xl ${likes[me] === e ? 'bg-fairway-100' : ''}">${e}</button>`).join('')}</div>${chips ? `<p class="px-1 pt-2 text-sm text-stone-600">${seen.filter(e => by(e).length).map(e => `${escapeHtml(e)} ${escapeHtml(flJoin(by(e).map(flNick)))}`).join('<br>')}</p>` : ''}</div>` : '' };
+      }
+      function flDelBtn(item, id, rid) {
+        if (item.authorId !== state.currentPlayerId && !hasPerm(getCurrentPlayer(), 'deleteAnyPost')) return '';
+        const key = id + '|' + (rid || '');
+        return `<button type="button" data-del-msg="${escapeHtml(key)}" aria-label="Delete" class="touch-target px-2 rounded-lg text-sm font-bold ${flDelAsk === key ? 'bg-red-50 text-red-700' : 'text-stone-400'}">${flDelAsk === key ? 'Delete?' : '✕'}</button>`;
+      }
+      function flFootHtml(m) {
+        const r = flReactHtml(m, m.id), reps = [...(m.replies || [])].sort((a, b) => flPostAt(a) - flPostAt(b));
+        return `<div class="mt-2 flex flex-wrap items-center gap-1.5">${r.chips}${r.btn}<button type="button" data-reply="${escapeHtml(m.id)}" aria-expanded="${flReplyTo === m.id}" class="touch-target px-3 text-sm font-bold text-fairway-700">Reply${reps.length ? ` (${reps.length})` : ''}</button></div>${r.pick}
+          ${reps.length ? `<div class="mt-2 pl-3 border-l-2 border-cream-300 space-y-3">${reps.map(x => { const a = getPlayer(x.authorId), rr = flReactHtml(x, m.id, x.id); return `<div data-reply-row="${escapeHtml(x.id)}"><div class="flex items-start justify-between gap-2"><p class="min-w-0 pt-1 text-sm"><strong class="text-fairway-900">${escapeHtml(a.name)}</strong> <span class="text-xs text-stone-500">${escapeHtml(flPostTs(x))}</span></p>${flDelBtn(x, m.id, x.id)}</div><p class="text-base text-stone-800 leading-snug break-words">${flPostText(x.text)}</p><div class="flex flex-wrap items-center gap-1.5">${rr.chips}${rr.btn}</div>${rr.pick}</div>`; }).join('')}</div>` : ''}
+          ${flReplyTo === m.id ? `<form data-reply-form="${escapeHtml(m.id)}" class="mt-2 flex items-center gap-2"><input type="text" aria-label="Your reply" placeholder="Write a reply" value="${escapeHtml(flReplyDraft)}" class="flex-1 min-w-0 px-3.5 py-3 rounded-xl border border-cream-300 bg-white text-base" /><button type="submit" class="touch-target px-4 rounded-xl bg-fairway-700 text-white text-base font-bold">Send</button></form>` : ''}`;
+      }
+      function flPostHtml(m) {
+        const a = getPlayer(m.authorId), v = flVideoOf(m.text), txt = flPostText(m.text, v && v.raw);
+        return `<article data-post="${escapeHtml(m.id)}" class="p-3.5 rounded-xl border ${m.pinned ? 'bg-gold-100/45 border-gold-300' : 'bg-white border-cream-200'}">
+          <div class="flex items-start justify-between gap-2"><div class="flex items-center gap-2.5 min-w-0"><span class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0" style="background:${a.color}">${flFace(a)}</span><div class="min-w-0"><span class="block text-sm font-bold text-fairway-900">${escapeHtml(a.name)}</span><span class="block text-xs text-stone-500">${m.pinned ? 'Pinned · ' : ''}${escapeHtml(flPostTs(m))}</span></div></div>
+          <div class="flex items-center shrink-0">${hasPerm(getCurrentPlayer(), 'pinAnnouncements') ? `<button type="button" data-pin-msg="${escapeHtml(m.id)}" class="touch-target px-2 text-sm font-bold text-stone-500">${m.pinned ? 'Unpin' : 'Pin'}</button>` : ''}<span data-post-del>${flDelBtn(m, m.id)}</span></div></div>
+          ${txt ? `<p class="text-base text-stone-800 mt-2 leading-relaxed break-words">${txt}</p>` : ''}
+          ${v ? `<div data-vid-box>${flPosterHtml(v)}</div><a href="${escapeHtml(v.link)}" target="_blank" rel="noopener noreferrer" class="touch-target inline-flex items-center text-sm font-bold text-fairway-700 underline">Open in ${v.site}</a>` : ''}
+          <div data-foot>${flFootHtml(m)}</div></article>`;
+      }
+      const flFrameHtml = v => `<div class="fl-vid ${v.tall ? 'tall' : ''}"><iframe src="${escapeHtml(v.src)}" title="${v.site} video" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+      // Facebook gives out no cover picture, so its own player sits there still and shows the cover until tapped
+      function flPosterHtml(v) { return v.site === 'Facebook' ? flFrameHtml(v) : `<button type="button" data-play class="fl-vid ${v.tall ? 'tall' : ''}" aria-label="Play ${v.site} video">${v.img ? `<img src="${v.img}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="fl-vid-go"><i aria-hidden="true">▶</i>${v.site} video</span></button>`; }
+      function flFeedList() {
+        const all = state.messages.map((m, i) => ({ m, i })).sort((a, b) => (b.m.pinned ? 1 : 0) - (a.m.pinned ? 1 : 0) || flPostAt(b.m) - flPostAt(a.m) || a.i - b.i).map(x => x.m);
+        return { all, show: flFeedAll ? all : all.slice(0, 5) };
+      }
+      function flFeedHint(text) {
+        const v = flVideoOf(text);
+        return !v ? 'To share a video, paste its Facebook or YouTube link.' : v.site === 'Facebook' ? 'Facebook video found. It plays here only if it was shared as Public.' : 'YouTube video found. It will play in the feed.';
+      }
+      function flFeedHtml() {
+        const { all, show } = flFeedList();
+        return `<form id="chat-form" class="p-3.5 bg-white border-b border-cream-200"><div class="flex items-center gap-2"><input id="chat-input" type="text" aria-label="New post" placeholder="Write a post" value="${escapeHtml(flFeedDraft)}" class="flex-1 min-w-0 px-3.5 py-3 rounded-xl border border-cream-300 bg-cream-50 text-base focus:outline-none focus:ring-2 focus:ring-fairway-500" /><button type="submit" class="touch-target px-5 rounded-xl bg-fairway-700 text-white text-base font-bold shrink-0">Post</button></div><p id="chat-hint" class="mt-1.5 px-1 text-sm text-stone-600">${flFeedHint(flFeedDraft)}</p></form>
+          ${flUpdatesHtml()}
+          <div class="p-4 bg-cream-50/40"><div id="fl-feed-list" class="space-y-3">${show.map(flPostHtml).join('') || '<p data-none class="text-base text-stone-500 text-center py-6">No posts yet. Write the first one above.</p>'}</div><div id="fl-posts-more">${flOlderPostsHtml(all, show)}</div></div>`;
+      }
+      function flOlderPostsHtml(all, show) { return all.length > show.length ? `<button type="button" data-feed-more class="touch-target mt-3 w-full rounded-xl border border-fairway-300 bg-white text-base font-bold text-fairway-800">Show older posts (${all.length - show.length})</button>` : ''; }
+      // Redraw the feed in place. A post whose video is playing is never moved or rebuilt, or the video would stop.
+      function flPaintFeed() {
+        const list = document.getElementById('fl-feed-list');
+        if (!list) return;
+        const { all, show } = flFeedList(), sig = JSON.stringify([show, all.length, flReplyTo, flReactTo, flDelAsk, state.players]);
+        if (sig === flFeedSig) return;
+        flFeedSig = sig;
+        const typing = list.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
+        const live = [...list.children].filter(e => e.querySelector('iframe') && show.some(m => m.id === e.dataset.post));
+        [...list.children].forEach(e => { if (!live.includes(e)) e.remove(); });
+        let at = 0;
+        show.forEach(m => {
+          const on = live.find(e => e.dataset.post === m.id);
+          if (on) { on.querySelector('[data-foot]').innerHTML = flFootHtml(m); on.querySelector('[data-post-del]').innerHTML = flDelBtn(m, m.id); at = live.indexOf(on) + 1; return; }
+          const box = document.createElement('div'); box.innerHTML = flPostHtml(m);
+          list.insertBefore(box.firstElementChild, live[at] || null);
+        });
+        if (!show.length) list.innerHTML = '<p data-none class="text-base text-stone-500 text-center py-6">No posts yet. Write the first one above.</p>';
+        document.getElementById('fl-posts-more').innerHTML = flOlderPostsHtml(all, show);
+        const n = document.getElementById('fl-feed-count'); if (n) n.textContent = flPostCount();
+        if (typing) flFocusReply();
+      }
+      function flPostCount() { const n = state.messages.length; return n + (n === 1 ? ' post' : ' posts'); }
+      function flFocusReply() { const i = document.querySelector('[data-reply-form] input'); if (i) { i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); } }
+      function flVideoOn() {
+        const f = state.activeTab === 'outing' && document.querySelector('#fl-feed-list iframe');
+        if (!f) return false;
+        const r = f.getBoundingClientRect();
+        return !!document.fullscreenElement || (r.height > 0 && r.bottom > 0 && r.top < innerHeight);
+      }
+      // Only one video at a time
+      function flStopVideos(keep) {
+        document.querySelectorAll('#fl-feed-list iframe').forEach(f => {
+          const box = f.closest('[data-vid-box]'), o = flFeedItem(f.closest('[data-post]').dataset.post), v = o && flVideoOf(o.text);
+          if (f !== keep && v && (v.site !== 'Facebook' || f.dataset.on)) box.innerHTML = flPosterHtml(v);
+        });
+      }
+      window.addEventListener('blur', () => setTimeout(() => {
+        const f = document.activeElement;
+        if (f && f.tagName === 'IFRAME' && f.closest('#fl-feed-list') && !f.dataset.on) { f.dataset.on = '1'; flStopVideos(f); }
+      }, 0));
+      function flFeedChange(fn) {
+        const clean = flScreenSig() === flDrawnSig;
+        fn(); saveState(); flPaintFeed();
+        if (clean) flDrawnSig = flScreenSig();
+      }
+      function flBindFeed(container) {
+        const box = container.querySelector('[data-fl-feed]');
+        if (!box) return;
+        flFeedSig = '';
+        const input = box.querySelector('#chat-input'), hint = box.querySelector('#chat-hint');
+        input.addEventListener('input', () => { flFeedDraft = input.value; hint.textContent = flFeedHint(flFeedDraft); });
+        box.addEventListener('input', e => { if (e.target.closest('[data-reply-form]')) flReplyDraft = e.target.value; });
+        box.addEventListener('submit', e => {
+          e.preventDefault();
+          const now = Date.now(), who = state.currentPlayerId, rf = e.target.closest('[data-reply-form]');
+          if (rf) {
+            const text = rf.querySelector('input').value.trim(), m = flFeedItem(rf.dataset.replyForm);
+            if (!text || !m) return;
+            flReplyTo = null; flReplyDraft = '';
+            flFeedChange(() => { m.replies = [...(m.replies || []), { id: 'r' + now + '-' + who, authorId: who, text, ts: flStamp(new Date(now)) }]; });
+          } else if (e.target.id === 'chat-form') {
+            const text = input.value.trim();
+            if (!text) return;
+            input.value = flFeedDraft = ''; hint.textContent = flFeedHint(''); input.blur();
+            flFeedChange(() => { state.messages.unshift({ id: 'm' + now, authorId: who, text, ts: flStamp(new Date(now)), pinned: false }); });
+          }
+        });
+        box.addEventListener('click', e => {
+          const b = e.target.closest('button');
+          if (!b) return;
+          const d = b.dataset, split = k => { const i = k.lastIndexOf('|'); return [k.slice(0, i), k.slice(i + 1)]; };
+          if (flDelAsk && d.delMsg !== flDelAsk) { flDelAsk = null; if (!('play' in d)) flPaintFeed(); }
+          if ('play' in d) {
+            const post = b.closest('[data-post]'), m = flFeedItem(post.dataset.post), v = m && flVideoOf(m.text);
+            if (!v) return;
+            flStopVideos(null);
+            post.querySelector('[data-vid-box]').innerHTML = `${flFrameHtml(v)}<button type="button" data-vid-close class="touch-target mt-1 mr-4 text-sm font-bold text-fairway-700 underline">Close video</button>`;
+          } else if ('vidClose' in d) {
+            const m = flFeedItem(b.closest('[data-post]').dataset.post), v = m && flVideoOf(m.text);
+            b.closest('[data-vid-box]').innerHTML = v ? flPosterHtml(v) : '';
+          } else if (d.react) { flReactTo = flReactTo === d.react ? null : d.react; flPaintFeed(); }
+          else if (d.like) {
+            const it = flFeedItem(...split(d.key)), me = state.currentPlayerId;
+            if (!it) return;
+            flReactTo = null;
+            flFeedChange(() => { const l = Object.assign({}, it.likes); if (l[me] === d.like) delete l[me]; else l[me] = d.like; it.likes = l; });
+          } else if (d.reply) { flReplyTo = flReplyTo === d.reply ? null : d.reply; flReplyDraft = ''; flPaintFeed(); flFocusReply(); }
+          else if ('feedMore' in d) { flFeedAll = true; flPaintFeed(); }
+          else if (d.pinMsg) { const m = flFeedItem(d.pinMsg); if (m) flFeedChange(() => { m.pinned = !m.pinned; }); }
+          else if (d.delMsg) {
+            if (flDelAsk !== d.delMsg) { flDelAsk = d.delMsg; flPaintFeed(); return; }
+            flDelAsk = null;
+            const [id, rid] = split(d.delMsg);
+            flFeedChange(() => { if (rid) { const m = flFeedItem(id); if (m) m.replies = (m.replies || []).filter(r => r.id !== rid); } else state.messages = state.messages.filter(m => m.id !== id); });
+          }
+        });
+      }
+
       function flBindUpdates(c) {
         c.querySelector('[data-fl-feed-btn]')?.addEventListener('click', e => {
           const min = !flFeedMin();
@@ -3575,7 +3762,6 @@
         flSkipOver();
         const outing = getSelectedOuting();
         const sortedOutings = getSortedOutings();
-        const sortedMsgs = [...state.messages].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
 
         if (!outing) {
           container.innerHTML = `
@@ -3640,17 +3826,7 @@
                     </div>
                     <button type="button" data-fl-feed-btn aria-expanded="${!flFeedMin()}" class="touch-target shrink-0 px-3 rounded-xl border border-cream-300 bg-white text-xs font-bold text-fairway-800">${flFeedMin() ? 'Show' : 'Minimize'}</button>
                   </div>
-                  ${flUpdatesHtml()}
-                  <div class="p-4 space-y-3 flex-1 bg-cream-50/40 min-h-[160px]">
-                    ${sortedMsgs.length === 0 ? `<p class="text-xs text-stone-400 text-center py-8">No posts yet. Welcome the crew or post your first announcement below!</p>` : sortedMsgs.map(msg => {
-                      const author = getPlayer(msg.authorId);
-                      return `<div class="p-3.5 rounded-xl border bg-white border-cream-200"><div class="text-xs font-bold text-fairway-900">${escapeHtml(author.name)} <span class="font-normal text-stone-400 ml-1">${escapeHtml(msg.ts)}</span></div><p class="text-sm text-stone-700 mt-1">${escapeHtml(msg.text)}</p></div>`;
-                    }).join('')}
-                  </div>
-                  <form id="empty-chat-form" class="p-3.5 bg-white border-t border-cream-200 flex items-center gap-2">
-                    <input id="empty-chat-input" type="text" placeholder="Post an announcement..." class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-cream-300 bg-cream-50 text-sm" />
-                    <button type="submit" class="px-4 py-2.5 rounded-xl bg-fairway-700 text-white text-xs font-semibold">Post</button>
-                  </form>
+                  ${flFeedHtml()}
                 </section>
               </div>
             </div>
@@ -3674,14 +3850,7 @@
               showToast(`${target.name} is now ${getRoleMeta(target).label}`);
             });
           });
-          container.querySelector('#empty-chat-form').addEventListener('submit', (e) => {
-            e.preventDefault();
-            const txt = container.querySelector('#empty-chat-input').value.trim();
-            if (!txt) return;
-            const now = new Date();
-            state.messages.unshift({ id: 'm' + Date.now(), authorId: me.id, text: txt, ts: now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), pinned: false });
-            saveState(); renderAll();
-          });
+          flBindFeed(container);
           return;
         }
 
@@ -3913,44 +4082,10 @@
                     <h3 class="font-serif text-lg font-bold text-fairway-800">Clubhouse Feed</h3>
                     <p class="text-xs text-stone-500">Announcements &amp; Friday banter</p>
                   </div>
-                  <span class="flex items-center gap-2.5 shrink-0"><span class="text-xs font-semibold text-stone-500 tabular-nums">${state.messages.length} posts</span><button type="button" data-fl-feed-btn aria-expanded="${!flFeedMin()}" class="touch-target shrink-0 px-3 rounded-xl border border-cream-300 bg-white text-xs font-bold text-fairway-800">${flFeedMin() ? 'Show' : 'Minimize'}</button></span>
+                  <span class="flex items-center gap-2.5 shrink-0"><span id="fl-feed-count" class="text-xs font-semibold text-stone-500 tabular-nums">${flPostCount()}</span><button type="button" data-fl-feed-btn aria-expanded="${!flFeedMin()}" class="touch-target shrink-0 px-3 rounded-xl border border-cream-300 bg-white text-xs font-bold text-fairway-800">${flFeedMin() ? 'Show' : 'Minimize'}</button></span>
                 </div>
 
-                ${flUpdatesHtml()}
-                <div class="p-4 sm:p-5 space-y-3 max-h-[340px] overflow-y-auto scroll-clean flex-1 bg-cream-50/40">
-                  ${sortedMsgs.map(msg => {
-                    const author = getPlayer(msg.authorId);
-                    const canPin = hasPerm(me, 'pinAnnouncements');
-                    const canDelete = msg.authorId === me.id || hasPerm(me, 'deleteAnyPost');
-                    return `
-                      <div class="p-3.5 rounded-xl border ${msg.pinned ? 'bg-gold-100/45 border-gold-300' : 'bg-white border-cream-200'}">
-                        <div class="flex items-start justify-between gap-2">
-                          <div class="flex items-center gap-2.5 min-w-0">
-                            <span class="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0" style="background:${author.color}">${flFace(author)}</span>
-                            <div class="min-w-0">
-                              <span class="text-xs font-bold text-fairway-900">${escapeHtml(author.name)}</span>
-                              <span class="text-[11px] text-stone-400 ml-1.5">${escapeHtml(msg.ts)}</span>
-                            </div>
-                            ${msg.pinned ? '<span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-gold-200 text-gold-600 inline-flex items-center gap-1"><i data-lucide="pin" class="w-2.5 h-2.5"></i>Pinned</span>' : ''}
-                          </div>
-                          <div class="flex items-center gap-1 shrink-0">
-                            ${canPin ? `<button data-pin-msg="${msg.id}" title="Toggle pin" class="p-1 rounded hover:bg-cream-200/70 text-stone-400 hover:text-gold-600"><i data-lucide="pin" class="w-3.5 h-3.5"></i></button>` : ''}
-                            ${canDelete ? `<button data-del-msg="${msg.id}" title="Delete" class="p-1 rounded hover:bg-red-50 text-stone-400 hover:text-red-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
-                          </div>
-                        </div>
-                        <p class="text-sm text-stone-700 mt-2 leading-relaxed">${escapeHtml(msg.text)}</p>
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
-
-                <form id="chat-form" class="p-3.5 bg-white border-t border-cream-200 flex items-center gap-2">
-                  <input id="chat-input" type="text" placeholder="Post an update, side-game callout, or trash talk..." class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-cream-300 bg-cream-50 text-sm focus:outline-none focus:ring-2 focus:ring-fairway-500" />
-                  <button type="submit" class="px-4 py-2.5 rounded-xl bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition">
-                    <i data-lucide="send" class="w-3.5 h-3.5"></i>
-                    <span class="hidden sm:inline">Post</span>
-                  </button>
-                </form>
+                ${flFeedHtml()}
               </section>
             </div>
 
@@ -4040,41 +4175,7 @@
           btn.addEventListener('click', () => openEditMemberModal(btn.dataset.editMember));
         });
 
-        container.querySelector('#chat-form').addEventListener('submit', (e) => {
-          e.preventDefault();
-          const input = container.querySelector('#chat-input');
-          const text = input.value.trim();
-          if (!text) return;
-          const now = new Date();
-          const ts = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' · ' +
-            now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-          state.messages.unshift({
-            id: 'm' + Date.now(),
-            authorId: me.id,
-            text,
-            ts,
-            pinned: false
-          });
-          saveState();
-          renderAll();
-        });
-
-        container.querySelectorAll('[data-pin-msg]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const msg = state.messages.find(m => m.id === btn.dataset.pinMsg);
-            if (msg) msg.pinned = !msg.pinned;
-            saveState();
-            renderAll();
-          });
-        });
-
-        container.querySelectorAll('[data-del-msg]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            state.messages = state.messages.filter(m => m.id !== btn.dataset.delMsg);
-            saveState();
-            renderAll();
-          });
-        });
+        flBindFeed(container);
       }
 
       function confirmDeleteOuting(outingId) {
@@ -5215,7 +5316,7 @@
           body.querySelectorAll('[data-mv-with]').forEach(b => b.addEventListener('click', () => flMovePlayer(outing, pid, 0, b.dataset.mvWith)));
         });
       }
-      const FL_MIXES = [['balanced', 'Even mix', 'High and low handicaps together'], ['similar', 'Similar', 'Like handicaps play together'], ['random', 'Draw names', 'Luck of the draw']];
+      const FL_MIXES = [['balanced', 'Even groups', 'High and low handicaps mixed'], ['similar', 'Similar skill', 'Like handicaps play together'], ['random', 'Random', 'Luck of the draw']];
       let flGrpUndo = null;
       function flSortGroups(id, mode) {
         const o = state.outings.find(x => x.id === id);
@@ -13232,6 +13333,7 @@
       // For updates that arrive by themselves: redraw only if this screen would look different
       function flQuietRender() {
         if (!shouldRefreshOnRemoteUpdate() || flScreenSig() === flDrawnSig) return;
+        if (flVideoOn()) { flPaintFeed(); return; } // redraw the rest once the video is closed or scrolled away
         flQuiet = true;
         try { renderAll(); } finally { flQuiet = false; }
       }
@@ -13651,7 +13753,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.13';
+      var VERSION = '2026.12.29.14';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
