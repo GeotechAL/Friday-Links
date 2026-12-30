@@ -269,6 +269,9 @@
   <style>
     .fl-feed-min > :not(:first-child) { display: none !important; }
     .fl-feed-min > :first-child { border-bottom: 0; }
+    details[data-past-round] > summary::-webkit-details-marker { display: none; }
+    details[data-past-round] .fl-chev { transition: transform .15s; }
+    details[data-past-round][open] .fl-chev { transform: rotate(90deg); }
     .fl-vid { position:relative; display:block; width:100%; margin-top:10px; border-radius:14px; overflow:hidden; background:#143d2b; color:#fff; aspect-ratio:16/9; }
     .fl-vid.tall { width:min(100%,280px); aspect-ratio:9/16; margin-left:auto; margin-right:auto; }
     .fl-vid img, .fl-vid iframe { position:absolute; inset:0; width:100%; height:100%; border:0; object-fit:cover; }
@@ -3385,17 +3388,24 @@
         });
         return list.concat(Object.values(more)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
       }
+      const flPastOpen = new Set(); // rounds this person has opened, so a refresh does not close them
       function flPastRoundsHtml(me) {
-        const l = flPastRounds();
-        return `<section id="fl-past-rounds" class="space-y-3">${l.map(e => {
+        const l = flPastRounds(), max = window._flPastMax || 12;
+        let month = '';
+        return `<section id="fl-past-rounds" class="space-y-2.5">${l.slice(0, max).map(e => {
           const course = getCourse(e.courseId), rs = e.rounds.slice().sort((a, b) => Number(a.gross) - Number(b.gross));
           const went = e.outing ? Object.keys(e.outing.rsvps || {}).filter(id => e.outing.rsvps[id] === 'in' && state.players.some(p => p.id === id) && !rs.some(r => r.playerId === id)) : [];
-          return `<div class="card-club rounded-2xl p-4" data-past-round="${escapeHtml(e.date)}">
-            <div class="flex items-start justify-between gap-3"><div class="min-w-0"><h3 class="font-serif text-lg font-bold text-fairway-900 leading-snug">${escapeHtml(course.name)}</h3><p class="text-[13px] text-stone-600">${escapeHtml(formatDateShort(e.date))}${e.outing && e.outing.teeWindow ? ' · ' + escapeHtml(e.outing.teeWindow) : ''}</p></div>
-            ${e.outing && hasPerm(me, 'manageTeeTimes') ? `<button type="button" data-past-del="${escapeHtml(e.outing.id)}" aria-label="Delete this tee time" class="touch-target shrink-0 px-3 rounded-xl text-xs font-bold text-stone-500">Delete</button>` : ''}</div>
-            ${rs.length ? `<div class="mt-2 divide-y divide-cream-200 border-t border-cream-200">${rs.map(r => { const p = getPlayer(r.playerId); return `<div class="py-2.5 flex items-center gap-3"><span class="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0 overflow-hidden" style="background:${p.color}">${flFace(p)}</span><span class="flex-1 min-w-0 truncate text-sm font-bold text-fairway-900">${escapeHtml(flNick(r.playerId))}</span><span class="text-xs text-stone-500 tabular-nums">${flToParTxt(flRoundToPar(r))}</span><span class="w-9 text-right text-lg font-extrabold tabular-nums text-fairway-900">${escapeHtml(r.gross)}</span></div>`; }).join('')}</div>` : ''}
-            ${went.length ? `<p class="mt-2 text-[13px] text-stone-600">No score saved: ${flJoin(went.map(id => escapeHtml(flNick(id))))}</p>` : ''}
-          </div>`; }).join('')}</section>`;
+          const key = e.date + '|' + e.courseId + '|' + (e.outing ? e.outing.id : ''), m = String(e.date).slice(0, 7), [yy, mm] = m.split('-').map(Number);
+          const head = m === month ? '' : `<h3 class="px-1 pt-2 text-base font-bold text-stone-600">${new Date(yy, mm - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h3>`;
+          month = m;
+          const n = new Set(rs.map(r => r.playerId)).size;
+          return `${head}<details class="card-club rounded-2xl" data-past-round="${escapeHtml(e.date)}" data-past-key="${escapeHtml(key)}" ${flPastOpen.has(key) ? 'open' : ''}>
+            <summary class="touch-target flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3"><span class="min-w-0"><span class="block text-base font-bold leading-snug text-fairway-900">${escapeHtml(course.name)}</span><span class="block text-sm text-stone-600">${escapeHtml(flTripDates(e.date))} · ${n ? n + (n === 1 ? ' score' : ' scores') : 'No scores'}</span></span><span aria-hidden="true" class="fl-chev shrink-0 text-3xl font-bold leading-none text-fairway-700">›</span></summary>
+            <div class="px-4 pb-3">
+            ${rs.length ? `<div class="divide-y divide-cream-200 border-t border-cream-200">${rs.map(r => { const p = getPlayer(r.playerId); return `<div class="py-2.5 flex items-center gap-3"><span class="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0 overflow-hidden" style="background:${p.color}">${flFace(p)}</span><span class="flex-1 min-w-0 truncate text-base font-bold text-fairway-900">${escapeHtml(flNick(r.playerId))}</span><span class="text-sm text-stone-600 tabular-nums">${flToParTxt(flRoundToPar(r))}</span><span class="w-10 text-right text-xl font-extrabold tabular-nums text-fairway-900">${escapeHtml(r.gross)}</span></div>`; }).join('')}</div>` : ''}
+            ${went.length ? `<p class="mt-2 text-sm text-stone-600">No score saved: ${flJoin(went.map(id => escapeHtml(flNick(id))))}</p>` : ''}
+            ${e.outing && (e.outing.teeWindow || hasPerm(me, 'manageTeeTimes')) ? `<div class="mt-1 flex items-center justify-between gap-3"><span class="text-sm text-stone-600">${e.outing.teeWindow ? 'Tee time: ' + escapeHtml(e.outing.teeWindow) : ''}</span>${hasPerm(me, 'manageTeeTimes') ? `<button type="button" data-past-del="${escapeHtml(e.outing.id)}" aria-label="Delete this tee time" class="touch-target shrink-0 px-2 text-sm font-bold text-stone-500 underline">Delete</button>` : ''}</div>` : ''}
+            </div></details>`; }).join('')}${l.length > max ? `<button type="button" id="fl-past-more" class="touch-target w-full rounded-xl border border-fairway-300 bg-white px-4 py-3 text-base font-bold text-fairway-800">Show older rounds (${l.length - max})</button>` : ''}</section>`;
       }
       function splitOutingsByTime(list) {
         const arr = Array.isArray(list) ? list : (state.outings || []);
@@ -3790,6 +3800,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.30.3', d: '2026-12-30', t: 'Tidier past rounds', n: ['Past rounds is now a short list with one line for each round. Tap a round to see what everyone shot.'] },
         { v: '2026.12.30.2', d: '2026-12-30', t: 'Easier trip dates', n: ['The button for trips now says Golf trips.', 'Picking trip dates is simpler. Choose the month, tap the first day, then tap the last day.', 'The house now shows its total cost, the price per person as people sign up, spots left, and check-in times.', 'Pasting into boxes should work better on phones, and the trip address has its own Paste button.'] },
         { v: '2026.12.30.1', d: '2026-12-30', t: 'Golf trips', n: ['Golf trips now have their own place. When the captain adds one, a Golf trips button shows at the top of Tee-Times.', 'See the dates, where you are staying and the plan for each day. Tap I’m in, Maybe or Can’t go.', 'Extra costs are your choice. Tap Count me in on the ones you want, and the app adds up your total.', 'The Golf part lists the courses for the trip, booked or not. Tap the ones you’ll play.'] },
         { v: '2026.12.29.14', d: '2026-12-29', t: 'Videos, replies and emojis in the feed', n: ['Paste a Facebook or YouTube link into a post and its picture shows in the Clubhouse Feed. Tap it to watch right there.', 'Facebook videos only play here if they were shared as Public.', 'Tap Reply to answer a post, or React to add an emoji.', 'The box for a new post is now at the top of the feed.', 'With five or more players in, the captain can sort groups on Caddy by Even groups, Similar skill or Random.'] },
@@ -4488,6 +4499,8 @@
           });
         });
         container.querySelector('#fl-roster-rest')?.addEventListener('toggle', ev => { window._flRosterRest = ev.target.open; });
+        container.querySelectorAll('details[data-past-key]').forEach(d => d.addEventListener('toggle', () => { flPastOpen[d.open ? 'add' : 'delete'](d.dataset.pastKey); }));
+        container.querySelector('#fl-past-more')?.addEventListener('click', () => { window._flPastMax = (window._flPastMax || 12) + 20; renderAll(); });
         container.querySelectorAll('[data-past-del]').forEach(b => b.addEventListener('click', () => confirmDeleteOuting(b.dataset.pastDel)));
         const emptyFilterBookBtn = container.querySelector('#empty-filter-book-btn');
         if (emptyFilterBookBtn) emptyFilterBookBtn.addEventListener('click', () => openOutingFormModal(null));
@@ -14132,7 +14145,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.30.2';
+      var VERSION = '2026.12.30.3';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
