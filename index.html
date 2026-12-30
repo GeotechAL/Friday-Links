@@ -3504,7 +3504,6 @@
         }
         flTripId = t.id;
         const mine = (t.going || {})[me.id], inn = flTripWho(t, 'in'), maybe = flTripWho(t, 'maybe'), out = flTripWho(t, 'out'), over = flTripOver(t);
-        const quiet = state.players.filter(p => !(t.going || {})[p.id]).map(p => p.id);
         const names = l => escapeHtml(flJoin(l.map(flNick)));
         const days = t.start ? Math.round((Date.parse(t.start + 'T12:00') - Date.parse(flToday() + 'T12:00')) / 864e5) : null;
         const head = (h, act) => `<div class="flex items-center justify-between gap-2"><h3 class="font-serif text-xl font-bold text-fairway-900">${h}</h3>${act && boss ? `<button type="button" ${act[0]} class="touch-target shrink-0 px-3 text-base font-bold text-fairway-700 underline">${act[1]}</button>` : ''}</div>`;
@@ -3554,8 +3553,7 @@
           <section class="${card}" id="trip-who">${head(`Who’s going <span class="ml-1 text-fairway-700">${inn.length}</span>`)}
             ${inn.length ? `<div class="grid grid-cols-2 gap-2">${inn.map(id => { const p = getPlayer(id); return `<div class="flex items-center gap-2.5 min-w-0"><span class="w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:${p.color}">${flFace(p)}</span><span class="truncate text-base font-bold text-fairway-900">${escapeHtml(flNick(id))}</span></div>`; }).join('')}</div>` : '<p class="text-base text-stone-700">Nobody yet. Be the first.</p>'}
             ${maybe.length ? `<p class="text-base text-stone-700"><strong>Maybe:</strong> ${names(maybe)}</p>` : ''}
-            ${boss && out.length ? `<p class="text-base text-stone-700"><strong>Can’t go:</strong> ${names(out)}</p>` : ''}
-            ${boss && !over && quiet.length ? `<p class="text-base text-stone-700"><strong>No answer yet:</strong> ${names(quiet)}</p>` : ''}</section>
+            ${boss && out.length ? `<p class="text-base text-stone-700"><strong>Can’t go:</strong> ${names(out)}</p>` : ''}</section>
           ${hasStay || boss ? `<section class="${card}" id="trip-stay">${head('Where we’re staying', ['data-trip-edit', hasStay ? 'Edit' : '+ Add'])}
             ${t.stay ? `<p class="text-lg font-bold text-fairway-900 break-words">${escapeHtml(t.stay)}</p>` : ''}${t.address && !/^https?:/i.test(t.address) ? `<p class="text-base text-stone-700 break-words">${escapeHtml(t.address)}</p>` : ''}
             ${t.address || link ? `<div class="grid ${t.address && link ? 'grid-cols-2' : 'grid-cols-1'} gap-2">${t.address ? `<a href="${escapeHtml((/^https?:\/\/\S+$/i.test(t.address) && flWebLink(t.address)) || 'https://maps.google.com/?q=' + encodeURIComponent(t.address))}" target="_blank" rel="noopener noreferrer" class="${line} text-center">Directions</a>` : ''}${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" class="${line} text-center">See the place</a>` : ''}</div>` : ''}
@@ -3800,6 +3798,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.30.4', d: '2026-12-30', t: 'Shorter trip list', n: ['Who’s going on a golf trip now shows only the people who have answered.'] },
         { v: '2026.12.30.3', d: '2026-12-30', t: 'Tidier past rounds', n: ['Past rounds is now a short list with one line for each round. Tap a round to see what everyone shot.'] },
         { v: '2026.12.30.2', d: '2026-12-30', t: 'Easier trip dates', n: ['The button for trips now says Golf trips.', 'Picking trip dates is simpler. Choose the month, tap the first day, then tap the last day.', 'The house now shows its total cost, the price per person as people sign up, spots left, and check-in times.', 'Pasting into boxes should work better on phones, and the trip address has its own Paste button.'] },
         { v: '2026.12.30.1', d: '2026-12-30', t: 'Golf trips', n: ['Golf trips now have their own place. When the captain adds one, a Golf trips button shows at the top of Tee-Times.', 'See the dates, where you are staying and the plan for each day. Tap I’m in, Maybe or Can’t go.', 'Extra costs are your choice. Tap Count me in on the ones you want, and the app adds up your total.', 'The Golf part lists the courses for the trip, booked or not. Tap the ones you’ll play.'] },
@@ -14145,7 +14144,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.30.3';
+      var VERSION = '2026.12.30.4';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
