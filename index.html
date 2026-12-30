@@ -1208,7 +1208,7 @@
         'players', 'courses', 'rounds', 'outings', 'messages',
         'pairingsMode', 'includeMaybeInPairings', 'badges',
         'groupInviteCode', 'invites',
-        'poker', 'pokerHistory', 'ctp', 'ctpHistory', 'sixes', 'groupGames', 'watchShortcut'
+        'poker', 'pokerHistory', 'ctp', 'ctpHistory', 'sixes', 'groupGames', 'watchShortcut', 'trips'
       ];
       let remoteLiveScores = {}; // { [playerId]: live_scores row }
       let supaClient = null;
@@ -1317,7 +1317,13 @@
         const n = s => (s && Array.isArray(s.players) ? s.players.length : 0);
         // A phone that lost its data must take the group's copy, never erase it
         if (base && n(local) <= 1 && n(remote) > 1) base = null;
-        const merged = base ? flMerge3(base, local, remote) : Object.assign({}, remote);
+        // A phone on an older version does not know about trips. Its silence is not a request to delete them.
+        let theirs = remote;
+        if (base && base.trips !== undefined) {
+          if (remote.trips === undefined) theirs = Object.assign({}, remote, { trips: flClone(base.trips) });
+          if (local.trips === undefined) { base = Object.assign({}, base); delete base.trips; }
+        }
+        const merged = base ? flMerge3(base, local, theirs) : Object.assign({}, remote);
         applySharedSnapshot(flClone(merged));
         flSetBase(remote);
         return !!base && !flSame(merged, remote);
@@ -2867,6 +2873,7 @@
             state.activeTab = btn.dataset.nav;
             window._flProfileView = 'home';
             if (flCaddyView === 'groups') flCaddyView = 'play';
+            flTimesView = 'tee';
             saveState();
             renderAll();
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3410,9 +3417,292 @@
         return tabs || book ? `<div class="flex flex-col sm:flex-row gap-2.5">${tabs}${book}</div>` : '';
       }
 
+      // ================= GOLF TRIPS =================
+      let flTimesView = 'tee', flTripId = null;
+      const flCanTrip = () => hasPerm(getCurrentPlayer(), 'manageTeeTimes');
+      const flTrips = () => (Array.isArray(state.trips) ? state.trips : []).filter(t => t && t.id);
+      const flTrip = id => flTrips().find(t => t.id === id);
+      const flTripOver = t => !!(t.end || t.start) && (t.end || t.start) < flToday();
+      const flCash = n => '$' + (Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: Math.round(n * 100) % 100 ? 2 : 0, maximumFractionDigits: 2 });
+      function flTripDates(a, b) {
+        if (!a) return '';
+        const f = (s, o) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', o); };
+        const day = { weekday: 'short', month: 'short', day: 'numeric' };
+        return !b || b === a ? f(a, day) : `${f(a, day)} to ${f(b, day)}`;
+      }
+      const flTripWho = (t, s) => state.players.filter(p => (t.going || {})[p.id] === s).map(p => p.id);
+      // Who pays for one cost. A split cost counts the person looking, so nobody sees a share that ignores them.
+      function flPayers(t, c, pid) {
+        const l = flTripWho(t, 'in').filter(id => !c.optional || ((t.opts || {})[c.id] || {})[id]);
+        return pid && !l.includes(pid) ? l.concat(pid) : l;
+      }
+      function flShareOf(t, c, pid) { return c.split ? c.amount / Math.max(1, flPayers(t, c, pid).length) : c.amount; }
+      // Once a round is on Tee times, who plays is whoever is in there
+      function flGolfWho(t, g) {
+        const o = g.outing && state.outings.find(x => x.id === g.outing);
+        return o ? flInIds(o) : flPayers(t, { id: g.id, optional: true });
+      }
+      function flTripOwes(t, pid) {
+        const picked = id => ((t.opts || {})[id] || {})[pid];
+        return (t.costs || []).filter(c => !c.optional || picked(c.id)).reduce((s, c) => s + flShareOf(t, c, pid), 0)
+          + (t.golf || []).filter(g => flGolfWho(t, g).includes(pid)).reduce((s, g) => s + (Number(g.fee) || 0), 0);
+      }
+      const flWebLink = s => { try { const u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u.href : ''; } catch (_) { return ''; } };
+      const flClock = v => { const m = /^(\d{1,2}):(\d{2})$/.exec(v || ''); if (!m) return ''; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`; };
+      function flTripText(t) {
+        const L = ['⛳ ' + t.name + (t.place ? ', ' + t.place : ''), flTripDates(t.start, t.end) || 'Dates to be decided'];
+        if (t.stay) L.push('Staying at ' + t.stay);
+        (t.costs || []).filter(c => !c.optional).forEach(c => L.push(`${c.name}: ${flCash(c.amount)}${c.split ? ' split by everyone' : ' each'}`));
+        if (t.replyBy) L.push('Let us know by ' + flTripDates(t.replyBy));
+        L.push('', 'Open Friday Links and tap Trip on the Tee-Times screen to say if you are in.');
+        return L.join('\n');
+      }
+
+      function renderOutingTab(container) {
+        const show = flTrips().length > 0 || flCanTrip();
+        if (!show) flTimesView = 'tee';
+        if (flTimesView === 'trip') flRenderTrip(container); else flRenderTeeTimes(container);
+        if (!show) return;
+        const tabs = document.createElement('div');
+        tabs.className = 'tb-seg'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Tee-Times');
+        tabs.innerHTML = [['tee', 'Tee times'], ['trip', 'Trip']].map(([k, l]) => `<button type="button" role="tab" data-times-view="${k}" aria-selected="${flTimesView === k}">${l}</button>`).join('');
+        container.firstElementChild.prepend(tabs);
+        tabs.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { flTimesView = b.dataset.timesView; renderAll(); window.scrollTo(0, 0); }));
+      }
+
+      function flRenderTrip(container) {
+        const me = getCurrentPlayer(), boss = flCanTrip();
+        const all = flTrips().slice().sort((a, b) => flTripOver(a) - flTripOver(b) || (flTripOver(a) ? -1 : 1) * (a.start || '9999').localeCompare(b.start || '9999'));
+        const t = flTrip(flTripId) || all[0];
+        const gold = 'touch-target w-full rounded-xl bg-gold-400 px-4 py-3.5 text-base font-extrabold text-fairway-900', line = 'touch-target w-full rounded-xl border border-fairway-300 bg-white px-4 py-3 text-base font-bold text-fairway-800';
+        if (!t) {
+          container.innerHTML = `<div class="space-y-4"><section class="card-club rounded-2xl p-6 text-center space-y-3"><h2 class="font-serif text-2xl font-bold text-fairway-900">Plan a golf trip</h2><p class="text-base text-stone-700">Put the dates, the place to stay, the plan and the costs in one spot. Everyone can say if they are in.</p>${boss ? `<button type="button" data-trip-new class="${gold}">Add a trip</button>` : ''}</section></div>`;
+          container.querySelector('[data-trip-new]')?.addEventListener('click', () => flTripForm(null));
+          return;
+        }
+        flTripId = t.id;
+        const mine = (t.going || {})[me.id], inn = flTripWho(t, 'in'), maybe = flTripWho(t, 'maybe'), out = flTripWho(t, 'out'), over = flTripOver(t);
+        const quiet = state.players.filter(p => !(t.going || {})[p.id]).map(p => p.id);
+        const names = l => escapeHtml(flJoin(l.map(flNick)));
+        const days = t.start ? Math.round((Date.parse(t.start + 'T12:00') - Date.parse(flToday() + 'T12:00')) / 864e5) : null;
+        const head = (h, act) => `<div class="flex items-center justify-between gap-2"><h3 class="font-serif text-xl font-bold text-fairway-900">${h}</h3>${act && boss ? `<button type="button" ${act[0]} class="touch-target shrink-0 px-3 text-base font-bold text-fairway-700 underline">${act[1]}</button>` : ''}</div>`;
+        const card = 'card-club rounded-2xl p-4 space-y-3';
+        const costs = t.costs || [], owes = flTripOwes(t, me.id), paid = Number((t.paid || {})[me.id]) || 0;
+        const link = flWebLink(t.stayLink || '');
+        const costRow = c => {
+          const on = !!((t.opts || {})[c.id] || {})[me.id], who = flPayers(t, c), each = flShareOf(t, c, me.id);
+          return `<div data-cost="${escapeHtml(c.id)}" class="py-3 border-t border-cream-200"><div class="flex items-start justify-between gap-3"><div class="min-w-0"><p class="text-base font-bold text-fairway-900 break-words">${escapeHtml(c.name)}</p>${c.split ? `<p class="text-sm text-stone-600">${flCash(c.amount)} split by ${flPayers(t, c, me.id).length}${mine === 'in' && (!c.optional || on) ? '' : ', counting you'}</p>` : ''}</div><p class="shrink-0 text-lg font-extrabold text-fairway-900 tabular-nums">${flCash(each)}</p></div>
+            ${c.optional ? `<div class="mt-2">${over ? '' : `<button type="button" data-opt="${escapeHtml(c.id)}" aria-pressed="${on}" class="touch-target w-full rounded-xl border-2 px-4 py-2.5 text-base font-bold ${on ? 'bg-fairway-800 border-gold-400 text-white' : 'bg-white border-fairway-300 text-fairway-800'}">${on ? '✓ You are in for this' : 'Count me in'}</button>`}<p class="mt-1.5 text-sm text-stone-600">${who.length ? 'In: ' + names(who) : 'Nobody yet'}</p></div>` : ''}
+            ${boss ? `<button type="button" data-cost-edit="${escapeHtml(c.id)}" class="touch-target text-sm font-bold text-fairway-700 underline">Edit</button>` : ''}</div>`;
+        };
+        const golf = (t.golf || []).slice().sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99'));
+        const onTee = onTeeTimes;
+        const golfRow = g => {
+          const on = !!((t.opts || {})[g.id] || {})[me.id], who = flGolfWho(t, g), when = [flTripDates(g.date), flClock(g.time)].filter(Boolean).join(', ');
+          return `<div data-golf="${escapeHtml(g.id)}" class="border-t border-cream-200 pt-3 space-y-2"><div class="flex items-start justify-between gap-3"><div class="min-w-0"><p class="text-lg font-bold text-fairway-900 break-words">${escapeHtml(g.course)}</p><p class="text-base text-stone-700">${when || 'Day and time to be decided'}</p>${g.fee ? `<p class="text-base text-stone-700">${flCash(g.fee)} each</p>` : ''}</div><span class="shrink-0 rounded-full px-3 py-1 text-sm font-bold ${g.booked ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">${g.booked ? 'Booked' : 'Not booked yet'}</span></div>
+            ${over ? '' : onTee(g) ? `<button type="button" data-plan-tee="${escapeHtml(g.outing)}" class="touch-target w-full rounded-xl border border-fairway-300 bg-white px-4 py-2.5 text-base font-bold text-fairway-800">${who.includes(me.id) ? '✓ You’re playing. ' : ''}Open the tee time</button>` : `<button type="button" data-opt="${escapeHtml(g.id)}" aria-pressed="${on}" class="touch-target w-full rounded-xl border-2 px-4 py-2.5 text-base font-bold ${on ? 'bg-fairway-800 border-gold-400 text-white' : 'bg-white border-fairway-300 text-fairway-800'}">${on ? '✓ You’re playing this one' : 'I’ll play this one'}</button>`}
+            <p class="text-sm text-stone-600">${who.length ? `Playing (${who.length}): ` + names(who) : 'Nobody yet'}</p>
+            ${boss ? `<div class="flex flex-wrap gap-x-5"><button type="button" data-golf-edit="${escapeHtml(g.id)}" class="touch-target text-base font-bold text-fairway-700 underline">Edit</button>${onTee(g) ? '<span class="touch-target inline-flex items-center text-sm text-stone-600">On Tee times ✓</span>' : g.booked && !over ? `<button type="button" data-golf-tee="${escapeHtml(g.id)}" class="touch-target text-base font-bold text-fairway-700 underline">Put on Tee times</button>` : ''}</div>` : ''}</div>`;
+        };
+        const plan = (t.plan || []).map(p => ({ ...p, at: p.time || '99' }));
+        golf.filter(g => g.date && !onTee(g)).forEach(g => plan.push({ golf: g.id, date: g.date, at: g.time || '99', time: g.time, what: '⛳ ' + g.course + (g.booked ? '' : ' (not booked yet)') }));
+        if (t.start) (state.outings || []).filter(o => o.date >= t.start && o.date <= (t.end || t.start)).forEach(o => {
+          const s = parseTeeTimeSlots(o.teeWindow)[0] || '', m = /^(\d+):(\d+)\s*([AP]M)/i.exec(s);
+          plan.push({ outing: o.id, date: o.date, at: m ? String(Number(m[1]) % 12 + (/p/i.test(m[3]) ? 12 : 0)).padStart(2, '0') + ':' + m[2] : '99', clock: s, what: '⛳ ' + getCourse(o.courseId).name });
+        });
+        plan.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.at.localeCompare(b.at));
+        const planDays = [...new Set(plan.map(p => p.date || ''))];
+        container.innerHTML = `<div class="space-y-4">
+          ${all.length > 1 ? `<div class="flex gap-2 overflow-x-auto scroll-clean pb-1">${all.map(x => `<button type="button" data-trip-pick="${escapeHtml(x.id)}" aria-pressed="${x === t}" class="touch-target shrink-0 rounded-xl border-2 px-4 text-base font-bold ${x === t ? 'bg-fairway-800 border-gold-400 text-white' : 'bg-white border-cream-300 text-fairway-900'}">${escapeHtml(x.name)}</button>`).join('')}</div>` : ''}
+          <section class="rounded-2xl p-5 bg-fairway-800 text-white">
+            <h2 class="font-serif text-3xl font-bold leading-tight break-words">${escapeHtml(t.name)}</h2>
+            ${t.place ? `<p class="mt-1 text-lg text-cream-100">${escapeHtml(t.place)}</p>` : ''}
+            <p class="mt-3 text-xl font-extrabold text-gold-300">${flTripDates(t.start, t.end) || 'Dates to be decided'}</p>
+            ${over ? '<p class="mt-1 text-base">This trip is over.</p>' : days === null ? '' : `<p class="mt-1 text-base">${days > 1 ? days + ' days to go' : days === 1 ? 'Tomorrow!' : days === 0 ? 'Today!' : 'Happening now'}</p>`}
+            ${t.notes ? `<p class="mt-3 text-base leading-relaxed whitespace-pre-line break-words">${flPostText(t.notes).replace(/text-fairway-700/g, 'text-gold-300')}</p>` : ''}
+            ${boss ? '<button type="button" data-trip-edit class="touch-target mt-3 px-4 rounded-xl border border-white/40 text-base font-bold">Edit trip</button>' : ''}
+          </section>
+          ${over ? '' : `<section class="${card}" id="trip-rsvp">${head('Are you going?')}
+            ${t.replyBy ? `<p class="text-base text-stone-700">Please answer by <strong>${flTripDates(t.replyBy)}</strong>.</p>` : ''}
+            <div class="grid grid-cols-3 gap-2">${[['in', 'I’m in'], ['maybe', 'Maybe'], ['out', 'Can’t go']].map(([k, l]) => `<button type="button" data-going="${k}" aria-pressed="${mine === k}" class="touch-target rounded-xl border-2 px-1 py-3.5 text-base font-extrabold ${mine === k ? 'bg-fairway-800 border-gold-400 text-white' : 'bg-white border-cream-300 text-fairway-900'}">${l}</button>`).join('')}</div></section>`}
+          ${!t.start && !over ? `<section class="${card}" id="trip-dates">${head('Which dates work for you?', ['data-date-add', '+ Add dates'])}
+            ${(t.dates || []).length ? (t.dates || []).map(d => { const v = (t.votes || {})[d.id] || {}, on = !!v[me.id], who = state.players.filter(p => v[p.id]).map(p => p.id); return `<div class="border-t border-cream-200 pt-3"><button type="button" data-vote="${escapeHtml(d.id)}" aria-pressed="${on}" class="touch-target w-full flex items-center justify-between gap-3 rounded-xl border-2 px-4 py-3 text-left text-base font-bold ${on ? 'bg-fairway-800 border-gold-400 text-white' : 'bg-white border-cream-300 text-fairway-900'}"><span>${flTripDates(d.start, d.end)}</span><span class="shrink-0">${on ? '✓ ' : ''}${who.length}</span></button><p class="mt-1 text-sm text-stone-600">${who.length ? names(who) : 'Nobody yet'}</p>${boss ? `<button type="button" data-date-use="${escapeHtml(d.id)}" class="touch-target mr-5 text-sm font-bold text-fairway-700 underline">Pick these dates</button><button type="button" data-date-del="${escapeHtml(d.id)}" class="touch-target text-sm font-bold text-stone-500 underline">Remove</button>` : ''}</div>`; }).join('') : `<p class="text-base text-stone-700">${boss ? 'Add two or three choices and let everyone tap the ones that work.' : 'The captain has not added any dates yet.'}</p>`}</section>` : ''}
+          <section class="${card}" id="trip-who">${head(`Who’s going <span class="ml-1 text-fairway-700">${inn.length}</span>`)}
+            ${inn.length ? `<div class="grid grid-cols-2 gap-2">${inn.map(id => { const p = getPlayer(id); return `<div class="flex items-center gap-2.5 min-w-0"><span class="w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:${p.color}">${flFace(p)}</span><span class="truncate text-base font-bold text-fairway-900">${escapeHtml(flNick(id))}</span></div>`; }).join('')}</div>` : '<p class="text-base text-stone-700">Nobody yet. Be the first.</p>'}
+            ${maybe.length ? `<p class="text-base text-stone-700"><strong>Maybe:</strong> ${names(maybe)}</p>` : ''}
+            ${boss && out.length ? `<p class="text-base text-stone-700"><strong>Can’t go:</strong> ${names(out)}</p>` : ''}
+            ${boss && !over && quiet.length ? `<p class="text-base text-stone-700"><strong>No answer yet:</strong> ${names(quiet)}</p>` : ''}</section>
+          ${t.stay || t.address || link || boss ? `<section class="${card}" id="trip-stay">${head('Where we’re staying', ['data-trip-edit', t.stay || t.address || link ? 'Edit' : '+ Add'])}
+            ${t.stay ? `<p class="text-lg font-bold text-fairway-900 break-words">${escapeHtml(t.stay)}</p>` : ''}${t.address ? `<p class="text-base text-stone-700 break-words">${escapeHtml(t.address)}</p>` : ''}
+            ${t.address || link ? `<div class="grid ${t.address && link ? 'grid-cols-2' : 'grid-cols-1'} gap-2">${t.address ? `<a href="https://maps.google.com/?q=${encodeURIComponent(t.address)}" target="_blank" rel="noopener noreferrer" class="${line} text-center">Directions</a>` : ''}${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" class="${line} text-center">See the place</a>` : ''}</div>` : ''}
+            ${t.stay || t.address || link ? '' : '<p class="text-base text-stone-700">Nothing added yet.</p>'}</section>` : ''}
+          ${golf.length || boss ? `<section class="${card}" id="trip-golf">${head('Golf', ['data-golf-add', '+ Add a course'])}
+            ${golf.length ? golf.map(golfRow).join('') : '<p class="text-base text-stone-700">Add the courses you’re thinking about, even if nothing is booked. Everyone can tap the ones they’ll play.</p>'}</section>` : ''}
+          ${costs.length || golf.some(g => g.fee) || boss ? `<section class="${card}" id="trip-costs">${head('Costs', ['data-cost-add', '+ Add a cost'])}
+            ${costs.length || golf.some(g => g.fee) ? `${mine === 'in' ? `<div class="rounded-xl bg-fairway-50 border border-fairway-200 p-3.5" id="trip-mine"><div class="flex items-baseline justify-between gap-2"><span class="text-base font-bold text-fairway-900">Your total</span><span class="text-3xl font-extrabold text-fairway-900 tabular-nums">${flCash(owes)}</span></div>${paid ? `<p class="mt-1 text-base text-stone-700">Paid ${flCash(paid)}. ${owes - paid > 0.004 ? `<strong>${flCash(owes - paid)} left.</strong>` : owes - paid < -0.004 ? `<strong>${flCash(paid - owes)} coming back to you.</strong>` : '<strong>All paid.</strong>'}</p>` : ''}${golf.some(g => g.fee) ? '<p class="mt-1 text-sm text-stone-600">Includes the golf you picked above.</p>' : ''}${costs.some(c => c.split) ? '<p class="mt-1 text-sm text-stone-600">Split costs change as people join or drop out.</p>' : ''}</div>` : ''}
+            ${costs.some(c => !c.optional) ? `<div><p class="text-base font-bold text-stone-700">Everyone pays</p>${costs.filter(c => !c.optional).map(costRow).join('')}</div>` : ''}
+            ${costs.some(c => c.optional) ? `<div><p class="text-base font-bold text-stone-700">Your choice</p>${costs.filter(c => c.optional).map(costRow).join('')}</div>` : ''}
+            ${t.payHow ? `<p class="text-base text-stone-800"><strong>How to pay:</strong> ${flPostText(t.payHow)}</p>` : ''}` : '<p class="text-base text-stone-700">Add the house, the golf, dinners. Mark extras as optional and each person picks what they want.</p>'}</section>` : ''}
+          ${boss && (costs.length || golf.some(g => g.fee)) && inn.length ? `<section class="${card}" id="trip-money">${head('Who has paid')}<p class="text-sm text-stone-600">Only people who can book tee times see this list. The app keeps track. It does not move any money.</p>
+            ${inn.map(id => { const o = flTripOwes(t, id), p = Number((t.paid || {})[id]) || 0; return `<button type="button" data-pay="${escapeHtml(id)}" class="touch-target w-full flex items-center justify-between gap-3 border-t border-cream-200 py-3 text-left"><span class="min-w-0"><span class="block truncate text-base font-bold text-fairway-900">${escapeHtml(flNick(id))}</span><span class="block text-sm text-stone-600">Paid ${flCash(p)} of ${flCash(o)}</span></span><span class="shrink-0 text-base font-extrabold ${o - p > 0.004 ? 'text-amber-800' : 'text-emerald-700'}">${o - p > 0.004 ? flCash(o - p) + ' left' : 'Paid ✓'}</span></button>`; }).join('')}</section>` : ''}
+          ${plan.length || boss ? `<section class="${card}" id="trip-plan">${head('The plan', ['data-plan-add', '+ Add'])}
+            ${planDays.map(d => `<div><p class="rounded-lg bg-fairway-800 px-3 py-2 text-base font-bold text-white">${d ? flTripDates(d) : 'Day not set'}</p>${plan.filter(p => (p.date || '') === d).map(p => { const inner = `<span class="w-20 shrink-0 text-base font-bold text-fairway-700">${escapeHtml(p.clock || flClock(p.time) || '')}</span><span class="min-w-0 text-base text-stone-800 break-words">${escapeHtml(p.what)}</span>`; return p.outing ? `<button type="button" data-plan-tee="${escapeHtml(p.outing)}" class="touch-target w-full flex gap-3 border-b border-cream-200 py-3 text-left">${inner}</button>` : boss && !p.golf ? `<button type="button" data-plan-edit="${escapeHtml(p.id)}" class="touch-target w-full flex gap-3 border-b border-cream-200 py-3 text-left">${inner}</button>` : `<div class="flex gap-3 border-b border-cream-200 py-3">${inner}</div>`; }).join('')}</div>`).join('') || '<p class="text-base text-stone-700">Add check-in, dinners and anything else. Your golf shows up here by itself.</p>'}</section>` : ''}
+          ${boss ? `<div class="space-y-2"><button type="button" data-trip-send class="${gold}">Text the trip</button><button type="button" data-trip-new class="${line}">Add another trip</button></div>` : ''}
+        </div>`;
+        const on = (sel, fn) => container.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => { const x = flTrip(t.id); if (x) fn(x, b); }));
+        const done = () => { saveState(); renderAll(); };
+        const flip = (x, box, key) => { const all = x[box] = Object.assign({}, x[box]), m = all[key] = Object.assign({}, all[key]); if (m[me.id]) delete m[me.id]; else m[me.id] = true; done(); };
+        on('[data-trip-pick]', (x, b) => { flTripId = b.dataset.tripPick; renderAll(); });
+        on('[data-going]', (x, b) => { x.going = Object.assign({}, x.going, { [me.id]: b.dataset.going }); done(); showToast({ in: 'You’re in!', maybe: 'Marked as maybe', out: 'Marked as can’t go' }[b.dataset.going]); });
+        on('[data-vote]', (x, b) => flip(x, 'votes', b.dataset.vote));
+        on('[data-opt]', (x, b) => { if ((x.going || {})[me.id] !== 'in') { showToast('Tap I’m in at the top first.', 'gold'); return; } flip(x, 'opts', b.dataset.opt); });
+        on('[data-plan-tee]', (x, b) => { state.selectedOutingId = b.dataset.planTee; flTimesView = 'tee'; done(); window.scrollTo(0, 0); });
+        if (!boss) return;
+        on('[data-date-use]', (x, b) => { const d = (x.dates || []).find(y => y.id === b.dataset.dateUse); if (d) { x.start = d.start; x.end = d.end || d.start; done(); showToast('The dates are set'); } });
+        on('[data-date-del]', (x, b) => { x.dates = (x.dates || []).filter(y => y.id !== b.dataset.dateDel); done(); });
+        on('[data-trip-new]', () => flTripForm(null));
+        on('[data-trip-edit]', x => flTripForm(x.id));
+        on('[data-date-add]', x => flTripItem(x.id, 'dates', null));
+        on('[data-golf-add]', x => flTripItem(x.id, 'golf', null));
+        on('[data-golf-edit]', (x, b) => flTripItem(x.id, 'golf', b.dataset.golfEdit));
+        on('[data-golf-tee]', (x, b) => flTripTee(x.id, b.dataset.golfTee));
+        on('[data-cost-add]', x => flTripItem(x.id, 'costs', null));
+        on('[data-cost-edit]', (x, b) => flTripItem(x.id, 'costs', b.dataset.costEdit));
+        on('[data-plan-add]', x => flTripItem(x.id, 'plan', null));
+        on('[data-plan-edit]', (x, b) => flTripItem(x.id, 'plan', b.dataset.planEdit));
+        on('[data-pay]', (x, b) => flTripPay(x.id, b.dataset.pay));
+        on('[data-trip-send]', x => { const text = flTripText(x); if (navigator.share) navigator.share({ text }).catch(e => { if (e && e.name !== 'AbortError') copyText(text); }); else copyText(text); });
+      }
+
+      const FL_FLD = 'mt-1 w-full rounded-xl border border-cream-300 bg-white px-3.5 py-3 text-base font-normal text-fairway-900';
+      const flFld = (id, label, val, type, more) => `<label class="block min-w-0 text-base font-bold text-fairway-900">${label}<input id="${id}" type="${type || 'text'}" value="${escapeHtml(val == null ? '' : val)}" ${more || ''} class="${FL_FLD}"></label>`;
+      const flFormEnd = del => `<p id="tf-err" role="alert" class="hidden text-base font-bold text-red-700"></p><button type="submit" class="touch-target w-full rounded-xl bg-gold-400 px-4 py-3.5 text-lg font-extrabold text-fairway-900">Save</button>${del ? `<button type="button" id="tf-del" class="touch-target w-full px-4 text-base font-bold text-red-700 underline">${del}</button>` : ''}`;
+      const flFormErr = (b, m) => { const e = b.querySelector('#tf-err'); e.textContent = m; e.classList.remove('hidden'); };
+      const flAskDel = (b, fn) => { let sure = false; b.querySelector('#tf-del')?.addEventListener('click', e => { if (!sure) { sure = true; e.currentTarget.textContent = 'Tap again to delete'; return; } fn(); closeModal(); saveState(); renderAll(); }); };
+      const flNewId = p => p + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+      function flTripForm(id) {
+        if (!flCanTrip()) return;
+        const t = flTrip(id) || {};
+        openModal(id ? 'Edit trip' : 'Add a trip', `<form id="tf" class="space-y-4">
+          ${flFld('tf-name', 'Name of the trip', t.name, 'text', 'placeholder="May golf trip" maxlength="60"')}
+          ${flFld('tf-place', 'Where', t.place, 'text', 'placeholder="Town or resort" maxlength="80"')}
+          <div class="grid grid-cols-2 gap-3">${flFld('tf-start', 'First day', t.start, 'date')}${flFld('tf-end', 'Last day', t.end, 'date')}</div>
+          <p class="text-sm text-stone-600">Not sure yet? Leave the dates empty and let everyone vote on them.</p>
+          ${flFld('tf-reply', 'Answer by', t.replyBy, 'date')}
+          ${flFld('tf-stay', 'Where you’re staying', t.stay, 'text', 'placeholder="House or hotel name" maxlength="80"')}
+          ${flFld('tf-addr', 'Address', t.address, 'text', 'maxlength="140"')}
+          ${flFld('tf-link', 'Link to the place', t.stayLink, 'text', 'inputmode="url" autocapitalize="off" placeholder="Airbnb, Vrbo or hotel page"')}
+          ${flFld('tf-pay', 'How to pay', t.payHow, 'text', 'placeholder="Venmo or check, and by when" maxlength="140"')}
+          <label class="block text-base font-bold text-fairway-900">Notes<textarea id="tf-notes" rows="3" maxlength="800" class="${FL_FLD}">${escapeHtml(t.notes || '')}</textarea></label>
+          <p class="text-sm text-stone-600">Leave out door codes and card or bank numbers.</p>
+          ${flFormEnd(id ? 'Delete this trip' : '')}</form>`, body => {
+          const v = k => body.querySelector('#tf-' + k).value.trim();
+          body.querySelector('#tf').addEventListener('submit', e => {
+            e.preventDefault();
+            if (!v('name')) return flFormErr(body, 'Give the trip a name.');
+            if (v('end') && !v('start')) return flFormErr(body, 'Add the first day too.');
+            if (v('end') && v('end') < v('start')) return flFormErr(body, 'The last day is before the first day.');
+            if (v('link') && !flWebLink(v('link'))) return flFormErr(body, 'That link doesn’t look right. Copy it again from the page.');
+            let x = flTrip(id);
+            if (id && !x) { closeModal(); showToast('That trip was deleted.', 'gold'); return; }
+            if (!x) { x = { id: flNewId('trip'), going: {}, costs: [], plan: [], dates: [], opts: {}, votes: {}, paid: {}, by: state.currentPlayerId }; if (!Array.isArray(state.trips)) state.trips = []; state.trips.push(x); x = state.trips[state.trips.length - 1]; }
+            Object.assign(x, { name: v('name'), place: v('place'), start: v('start'), end: v('end') || v('start'), replyBy: v('reply'), stay: v('stay'), address: v('addr'), stayLink: v('link'), payHow: v('pay'), notes: v('notes') });
+            flTripId = x.id; flTimesView = 'trip';
+            closeModal(); saveState(); renderAll();
+          });
+          flAskDel(body, () => { state.trips = flTrips().filter(y => y.id !== id); flTripId = null; });
+        });
+      }
+      function flTripItem(tid, kind, id) {
+        const t = flTrip(tid);
+        if (!t || !flCanTrip()) return;
+        const it = (t[kind] || []).find(x => x.id === id) || {};
+        const radio = (n, v, l, on) => `<label class="touch-target flex items-center gap-3 rounded-xl border border-cream-300 bg-white px-3.5 text-base font-bold text-fairway-900"><input type="radio" name="${n}" value="${v}" ${on ? 'checked' : ''} class="h-5 w-5 shrink-0">${l}</label>`;
+        const body = kind === 'costs' ? `${flFld('tf-what', 'What is it?', it.name, 'text', 'placeholder="House, golf, dinner" maxlength="60"')}${flFld('tf-amt', 'How much?', it.amount, 'text', 'inputmode="decimal" placeholder="150"')}
+            <fieldset class="space-y-2"><legend class="mb-1 text-base font-bold text-fairway-900">Is that per person?</legend>${radio('tf-split', '', 'Yes, each person pays this', !it.split)}${radio('tf-split', '1', 'No, it’s the total, so split it evenly', it.split)}</fieldset>
+            <fieldset class="space-y-2"><legend class="mb-1 text-base font-bold text-fairway-900">Who pays?</legend>${radio('tf-opt', '', 'Everyone who is going', !it.optional)}${radio('tf-opt', '1', 'Only people who opt in', it.optional)}</fieldset>`
+          : kind === 'golf' ? `${flFld('tf-what', 'Course', it.course, 'text', 'list="tf-courses" autocomplete="off" placeholder="Course name" maxlength="80"')}<datalist id="tf-courses">${state.courses.map(c => `<option value="${escapeHtml(c.name)}"></option>`).join('')}</datalist>
+            <div class="grid grid-cols-2 gap-3">${flFld('tf-date', 'Day', it.date, 'date')}${flFld('tf-time', 'First tee time', it.time, 'time')}</div><p class="text-sm text-stone-600">Leave the day and time empty if you don’t know yet.</p>
+            ${flFld('tf-amt', 'Green fee per person', it.fee || '', 'text', 'inputmode="decimal" placeholder="Leave empty if you don’t know"')}
+            <fieldset class="space-y-2"><legend class="mb-1 text-base font-bold text-fairway-900">Is it booked?</legend>${radio('tf-booked', '', 'Not yet', !it.booked)}${radio('tf-booked', '1', 'Yes, it’s booked', it.booked)}</fieldset>`
+          : kind === 'plan' ? `${flFld('tf-what', 'What’s happening?', it.what, 'text', 'placeholder="Check in, dinner, golf" maxlength="120"')}<div class="grid grid-cols-2 gap-3">${flFld('tf-date', 'Day', id ? it.date : t.start, 'date')}${flFld('tf-time', 'Time', it.time, 'time')}</div>`
+          : `<div class="grid grid-cols-2 gap-3">${flFld('tf-start', 'First day', '', 'date')}${flFld('tf-end', 'Last day', '', 'date')}</div>`;
+        openModal({ costs: id ? 'Edit cost' : 'Add a cost', plan: id ? 'Edit the plan' : 'Add to the plan', golf: id ? 'Edit golf' : 'Add a course', dates: 'Add dates to vote on' }[kind], `<form id="tf" class="space-y-4">${body}${flFormEnd(id ? 'Delete' : '')}</form>`, b => {
+          const v = k => b.querySelector('#tf-' + k).value.trim();
+          b.querySelector('#tf').addEventListener('submit', e => {
+            e.preventDefault();
+            let next;
+            if (kind === 'costs') {
+              const n = Number(v('amt').replace(/[$,\s]/g, ''));
+              if (!v('what')) return flFormErr(b, 'Say what the cost is for.');
+              if (!v('amt') || !(n >= 0) || n > 1e6) return flFormErr(b, 'Type the amount as a number, like 150.');
+              next = { name: v('what'), amount: Math.round(n * 100) / 100, split: !!b.querySelector('[name=tf-split]:checked').value, optional: !!b.querySelector('[name=tf-opt]:checked').value };
+            } else if (kind === 'golf') {
+              const n = Number(v('amt').replace(/[$,\s]/g, '') || 0), booked = !!b.querySelector('[name=tf-booked]:checked').value;
+              if (!v('what')) return flFormErr(b, 'Type the name of the course.');
+              if (!(n >= 0) || n > 1e6) return flFormErr(b, 'Type the green fee as a number, like 95.');
+              if (booked && (!v('date') || !v('time'))) return flFormErr(b, 'If it’s booked, add the day and the tee time.');
+              next = { course: v('what'), date: v('date'), time: v('time'), fee: Math.round(n * 100) / 100, booked };
+            } else if (kind === 'plan') {
+              if (!v('what')) return flFormErr(b, 'Say what’s happening.');
+              next = { what: v('what'), date: v('date'), time: v('time') };
+            } else {
+              if (!v('start')) return flFormErr(b, 'Pick the first day.');
+              if (v('end') && v('end') < v('start')) return flFormErr(b, 'The last day is before the first day.');
+              next = { start: v('start'), end: v('end') || v('start') };
+            }
+            const x = flTrip(tid);
+            if (x) {
+              const old = (x[kind] || []).find(y => y.id === id);
+              if (old) Object.assign(old, next); else x[kind] = [...(x[kind] || []), Object.assign({ id: flNewId(kind[0]) }, next)];
+            }
+            closeModal(); saveState(); renderAll();
+          });
+          flAskDel(b, () => { const x = flTrip(tid); if (x) x[kind] = (x[kind] || []).filter(y => y.id !== id); });
+        });
+      }
+      function flTripPay(tid, pid) {
+        const t = flTrip(tid);
+        if (!t || !flCanTrip()) return;
+        const owes = flTripOwes(t, pid), was = Number((t.paid || {})[pid]) || 0;
+        openModal(flNick(pid) + '’s payments', `<form id="tf" class="space-y-4"><p class="text-base text-stone-700">Total is <strong>${flCash(owes)}</strong>.</p>${flFld('tf-paid', 'Paid so far, all together', was || '', 'text', 'inputmode="decimal" placeholder="0"')}<button type="button" id="tf-full" class="touch-target w-full rounded-xl border border-fairway-300 bg-white px-4 text-base font-bold text-fairway-800">Paid in full</button>${flFormEnd('')}</form>`, b => {
+          const i = b.querySelector('#tf-paid');
+          b.querySelector('#tf-full').addEventListener('click', () => { i.value = Math.round(owes * 100) / 100; });
+          b.querySelector('#tf').addEventListener('submit', e => {
+            e.preventDefault();
+            const n = Number(i.value.replace(/[$,\s]/g, '') || 0), x = flTrip(tid);
+            if (!(n >= 0) || n > 1e6) return flFormErr(b, 'Type the amount as a number, like 150.');
+            if (x) x.paid = Object.assign({}, x.paid, { [pid]: Math.round(n * 100) / 100 });
+            closeModal(); saveState(); renderAll();
+          });
+        });
+      }
+      // A booked round becomes a normal tee time, with the people who said they'll play already in
+      function flTripTee(tid, gid) {
+        const t = flTrip(tid), g = t && (t.golf || []).find(x => x.id === gid);
+        if (!g || !flCanTrip()) return;
+        const c = state.courses.find(x => x.name.trim().toLowerCase() === g.course.trim().toLowerCase());
+        if (!c) { openModal('Add the course first', `<p class="text-base text-stone-700"><strong>${escapeHtml(g.course)}</strong> isn’t in the app’s course list yet. Add it under Course setup on Caddy, using the same name. Then come back and tap Put on Tee times.</p>`); return; }
+        const who = flPayers(t, { id: gid, optional: true }), n = Math.max(1, Math.ceil(who.length / 4)), [h, m] = g.time.split(':').map(Number);
+        openModal('Put on Tee times', `<form id="tf" class="space-y-4"><p class="text-base text-stone-700"><strong>${escapeHtml(c.name)}</strong><br>${flTripDates(g.date)}</p><p class="text-base text-stone-700">${who.length ? `${who.length} playing, already marked as in: ${escapeHtml(flJoin(who.map(flNick)))}.` : 'Nobody has said they’ll play yet.'}</p>${flFld('tf-slots', 'Tee times', Array.from({ length: n }, (_, i) => { const x = h * 60 + m + i * 10; return flClock(Math.floor(x / 60) % 24 + ':' + String(x % 60).padStart(2, '0')); }).join(', '), 'text')}<p class="text-sm text-stone-600">Four players for each time. Check these against your booking.</p>${flFormEnd('')}</form>`, b => {
+          b.querySelector('#tf').addEventListener('submit', e => {
+            e.preventDefault();
+            const slots = parseTeeTimeSlots(b.querySelector('#tf-slots').value), x = flTrip(tid), y = x && (x.golf || []).find(z => z.id === gid);
+            if (!slots.length) return flFormErr(b, 'Type the times like 9:00 AM, 9:10 AM.');
+            if (slots.length * 4 < who.length) return flFormErr(b, `${who.length} players need ${n} tee times.`);
+            if (!y || onTeeTimes(y)) { closeModal(); return; }
+            const o = { id: 'o-' + Date.now(), date: g.date, courseId: c.id, tee: c.tees[0].name, teeWindow: slots.join(', '), maxSpots: slots.length * 4, guestSpots: 0, waitlist: [], cost: g.fee ? flCash(g.fee) + ' / player' : '', weather: '', notes: x.name, rsvps: Object.fromEntries(who.map(id => [id, 'in'])), pairings: [] };
+            state.outings.push(o); y.outing = o.id;
+            closeModal(); saveState(); renderAll(); showToast('It’s on Tee times');
+          });
+        });
+      }
+      const onTeeTimes = g => g.outing && state.outings.some(o => o.id === g.outing);
+
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.30.1', d: '2026-12-30', t: 'Golf trips', n: ['Golf trips now have their own place. When the captain adds one, a Trip button shows at the top of Tee-Times.', 'See the dates, where you are staying and the plan for each day. Tap I’m in, Maybe or Can’t go.', 'Extra costs are your choice. Tap Count me in on the ones you want, and the app adds up your total.', 'The Golf part lists the courses for the trip, booked or not. Tap the ones you’ll play.'] },
         { v: '2026.12.29.14', d: '2026-12-29', t: 'Videos, replies and emojis in the feed', n: ['Paste a Facebook or YouTube link into a post and its picture shows in the Clubhouse Feed. Tap it to watch right there.', 'Facebook videos only play here if they were shared as Public.', 'Tap Reply to answer a post, or React to add an emoji.', 'The box for a new post is now at the top of the feed.', 'With five or more players in, the captain can sort groups on Caddy by Even groups, Similar skill or Random.'] },
         { v: '2026.12.29.13', d: '2026-12-29', t: 'Groups moved to Caddy', n: ['Groups is now at the top of the Caddy screen, next to Leaderboard. The captain can sort the groups there, and on the day you can start your round from it.', 'It shows each tee time with the names under it, and your own group is marked.', 'Groups only include people who are in, and they stay the way the captain set them.', 'Tap Text the groups to send the list.', 'On Scores, the three buttons are now at the very top and Log Round is under your handicap.'] },
         { v: '2026.12.29.12', d: '2026-12-29', t: 'New Profile screen', n: ['Profile is now a short list. Tap My details, My clubs or My watch to open each one.', 'Tap Change picture to use your own photo or pick an avatar.', 'Each tee time now shows the number of open spots in big type.', 'A saved scorecard opens just to look at. Tap Edit at the bottom to change it.'] },
@@ -3757,7 +4047,7 @@
         storageSet(FL_SEEN_KEY, latest.v);
         if (seen) showToast(`App updated: ${latest.t}. Details are in the Clubhouse Feed.`);
       }
-      function renderOutingTab(container) {
+      function flRenderTeeTimes(container) {
         const me = getCurrentPlayer();
         flSkipOver();
         const outing = getSelectedOuting();
@@ -13753,7 +14043,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.29.14';
+      var VERSION = '2026.12.30.1';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
