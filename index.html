@@ -2488,7 +2488,7 @@
         }
 
         // Sand (Bunkers)
-        let sgSand = null, sandDetail = 'Add bunker shots in the Full Tracker';
+        let sgSand = null, sandDetail = 'Add bunker shots in the full tracker';
         if (sandLogged) {
           if (sandSaves > 0 && sandOpps > 0) {
             sgSand = Math.round(((sandSavePct - Math.max(15, 45 - targetHcp)) * 0.04) * 10) / 10;
@@ -2780,6 +2780,7 @@
         root.classList.add('flex');
         if (window.lucide) lucide.createIcons({ nodes: [body] });
         if (typeof onBind === 'function') onBind(body);
+        body.scrollTop = 0; // always open at the top, not where the last pop-up was left
       }
       function closeModal() {
         const root = document.getElementById('modal-root');
@@ -3802,6 +3803,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.30.6', d: '2026-12-30', t: 'Full tracker is back', n: ['Full tracker works again. Tap it when you enter a score to add bunker shots, chips, your drive, an up and down, and the clubs you hit.', 'It keeps the score and putts you already picked.'] },
         { v: '2026.12.30.5', d: '2026-12-30', t: 'Trip costs in one place', n: ['Golf trips now lead with the fun stuff: who’s going, the house, the golf and the plan.', 'All the prices are in one list at the bottom, with your total.'] },
         { v: '2026.12.30.4', d: '2026-12-30', t: 'Shorter trip list', n: ['Who’s going on a golf trip now shows only the people who have answered.'] },
         { v: '2026.12.30.3', d: '2026-12-30', t: 'Tidier past rounds', n: ['Past rounds is now a short list with one line for each round. Tap a round to see what everyone shot.'] },
@@ -8492,8 +8494,7 @@
         `;
         flMountBoard(container, roundActive);
 
-        // Bind Hole Shot Tracker events
-        bindHoleTrackerEvents(container, course, hole, ballToPin, ballToTarget);
+        ensureActiveHole(Math.max(1, Math.min(18, (state.activeRound && state.activeRound.currentHole) || 1)), course);
 
         // Initialize Leaflet live satellite map
         const mapEl = container.querySelector('#caddy-leaflet-map');
@@ -9273,7 +9274,7 @@
 
               <!-- Actions -->
               <div class="pt-2 border-t border-cream-200 flex items-center justify-between gap-2">
-                <button type="button" id="qs-open-full-btn" class="text-[11px] font-bold text-fairway-700 hover:underline whitespace-nowrap">Full Tracker ↓</button>
+                <button type="button" id="qs-open-full-btn" class="touch-target px-4 rounded-xl border border-fairway-300 bg-white text-sm font-bold text-fairway-800 whitespace-nowrap">Full tracker</button>
                 <div class="flex items-center gap-1.5">
                   <button type="submit" data-qs-action="save" class="touch-target px-6 py-3 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-sm font-extrabold shadow-sm transition whitespace-nowrap">Save hole ${curNum}</button>
                 </div>
@@ -9422,286 +9423,63 @@
 
 
         const fullBtn = dd.querySelector('#qs-open-full-btn');
-        if (fullBtn) fullBtn.addEventListener('click', () => {
-          caddyQuickScoreOpen = false;
-          renderCaddyTab(container);
-          setTimeout(() => {
-            const el = container.querySelector('#ht-hole-select');
-            if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }, 30);
-        });
+        if (fullBtn) fullBtn.addEventListener('click', () => flOpenFullTracker(course, curNum, {
+          score: parseInt(scoreInp.value, 10) || hData.par, putts: parseInt(puttsInp.value, 10) || 0, penalties: parseInt(penInp.value, 10) || 0, fairway: firInp ? firInp.value : ''
+        }, d => {
+          // Carry the picks back to the score box, so there is only one way to save a hole
+          scoreInp.value = d.score; syncQuickScoreHighlight();
+          dd.querySelector(`[data-qs-putt="${Math.min(4, d.putts)}"]`)?.click(); puttsInp.value = d.putts;
+          dd.querySelector(`[data-qs-pen="${Math.min(3, d.penalties)}"]`)?.click(); penInp.value = d.penalties;
+          if (firInp && firInp.value !== d.fairway) dd.querySelector(`[data-qs-fir="${d.fairway || firInp.value}"]`)?.click();
+        }, () => commitQuickScore(false)));
       }
 
-      function renderHoleTrackerPanelHtml(course, activeCaddyHole, ballToPin, ballToTarget) {
-        const me = getCurrentPlayer();
-        const curNum = Math.max(1, Math.min(18, (state.activeRound && state.activeRound.currentHole) || 1));
-        const meta = getHoleMeta(course, curNum);
-        const hData = ensureActiveHole(curNum, course);
-        const sum = getActiveRoundSummary(course);
-        const bagClubs = normalizeBag(me.bag).map(b => b.club);
-        const clubs = bagClubs.some(c => c.toLowerCase() === 'putter') ? bagClubs : bagClubs.concat(['Putter']);
-        const defaultDist = ballToTarget > 20 ? ballToTarget : ballToPin;
-
-        return `
-          <section class="card-club rounded-2xl p-5 space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-cream-200">
-              <div>
-                <div class="flex items-center gap-2">
-                  <h3 class="font-serif text-lg font-bold text-fairway-800">Hole Shot Tracker (1–18)</h3>
-                  <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gold-100 text-gold-600">Pro Tracker</span>
-                </div>
-                <p class="text-xs text-stone-500">Log individual shots &amp; hole stats for <strong>${escapeHtml(course.name)}</strong> — used in Scores, Stats</p>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <button id="ht-prev-hole" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white hover:bg-cream-100 text-xs font-bold text-fairway-800 whitespace-nowrap shrink-0">← Prev</button>
-                <select id="ht-hole-select" class="px-3 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-bold text-fairway-900">
-                  ${Array.from({ length: 18 }, (_, i) => {
-                    const n = i + 1;
-                    const hm = getHoleMeta(course, n);
-                    const done = state.activeRound.holes[n] && state.activeRound.holes[n].logged;
-                    return `<option value="${n}" ${n === curNum ? 'selected' : ''}>Hole ${n} · Par ${hm.par} · ${hm.yards}y ${done ? '✓' : ''}</option>`;
-                  }).join('')}
-                </select>
-                <button id="ht-next-hole" class="px-2.5 py-1.5 rounded-lg border border-cream-300 bg-white hover:bg-cream-100 text-xs font-bold text-fairway-800 whitespace-nowrap shrink-0">Next →</button>
-              </div>
-            </div>
-
-            <!-- Active Round Live Bar -->
-            <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center bg-cream-100/80 rounded-xl p-2.5 border border-cream-200 tabular-nums">
-              <div><div class="text-[9px] uppercase text-stone-500 font-bold">Holes</div><div class="text-sm font-bold text-fairway-900">${sum.loggedCount}/18</div></div>
-              <div><div class="text-[9px] uppercase text-stone-500 font-bold">Score</div><div class="text-sm font-bold text-fairway-900">${sum.loggedCount ? `${sum.score} (${sum.toPar >= 0 ? '+' + sum.toPar : sum.toPar})` : '—'}</div></div>
-              <div><div class="text-[9px] uppercase text-stone-500 font-bold">FIR</div><div class="text-sm font-bold text-fairway-900">${sum.firOpp ? `${sum.firHit}/${sum.firOpp}` : '—'}</div></div>
-              <div><div class="text-[9px] uppercase text-stone-500 font-bold">GIR</div><div class="text-sm font-bold text-fairway-900">${sum.loggedCount ? `${sum.gir}/${sum.loggedCount}` : '—'}</div></div>
-              <div><div class="text-[9px] uppercase text-stone-500 font-bold">Putts</div><div class="text-sm font-bold text-fairway-900">${sum.loggedCount ? sum.putts : '—'}</div></div>
-              <div><div class="text-[9px] uppercase text-stone-500 font-bold">Shots</div><div class="text-sm font-bold text-gold-600">${sum.totalShots}</div></div>
-            </div>
-
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <!-- Individual Shot Logger -->
-              <div class="lg:col-span-6 space-y-3 rounded-xl border border-cream-200 bg-cream-50/50 p-4">
-                <div class="flex items-center justify-between gap-2">
-                  <h4 class="text-xs font-bold uppercase tracking-wider text-fairway-800">Log Shot on Hole ${curNum}</h4>
-                  <button id="ht-quick-gps-shot" type="button" class="text-[11px] font-bold text-gold-600 hover:underline">+ Fill Map Dist (${defaultDist}y)</button>
-                </div>
-                <form id="ht-shot-form" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Club</label>
-                    <select name="club" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs font-semibold">
-                      ${clubs.map(cl => `<option value="${escapeHtml(cl)}">${escapeHtml(cl)}</option>`).join('')}
-                    </select>
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Start Lie</label>
-                    <select name="lie" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs">
-                      ${['Tee', 'Fairway', 'Rough', 'Sand', 'Penalty', 'Green'].map(l => `<option value="${l}">${l}</option>`).join('')}
-                    </select>
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Distance (yds)</label>
-                    <input id="ht-shot-dist" name="distance" type="number" min="0" max="420" value="${defaultDist}" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs tabular-nums" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Result / Miss</label>
-                    <select name="result" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 bg-white text-xs">
-                      ${['Center', 'Left', 'Right', 'Short', 'Long'].map(r => `<option value="${r}">${r}</option>`).join('')}
-                    </select>
-                  </div>
-                  <label class="flex items-center gap-1.5 text-xs text-stone-700 pt-4 cursor-pointer">
-                    <input type="checkbox" name="penalty" class="rounded border-cream-300 text-red-600" />
-                    <span>Penalty</span>
-                  </label>
-                  <div class="pt-3 flex justify-end">
-                    <button type="submit" class="w-full py-1.5 px-3 rounded-lg bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold">+ Log Shot</button>
-                  </div>
-                </form>
-
-                <div class="space-y-1.5 max-h-40 overflow-y-auto scroll-clean pt-1">
-                  ${(!hData.shots || hData.shots.length === 0) ? `
-                    <p class="text-[11px] text-stone-400">No individual shots logged on Hole ${curNum} yet.</p>
-                  ` : hData.shots.map((s, si) => `
-                    <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-white border border-cream-200 text-xs tabular-nums">
-                      <span class="font-bold text-fairway-900">#${si + 1} ${escapeHtml(s.club)}</span>
-                      <span class="text-stone-500">${escapeHtml(s.lie)} · ${s.distance}y</span>
-                      <span class="font-semibold ${s.result === 'Center' ? 'text-emerald-700' : 'text-amber-700'}">${escapeHtml(s.result)}${s.penalty ? ' (+1 Pen)' : ''}</span>
-                      <button data-del-shot="${si}" class="text-stone-400 hover:text-red-600 font-bold" title="Remove shot">×</button>
-                    </div>
-                  `).join('')}
-                </div>
-              </div>
-
-              <!-- Fast Per-Hole Summary Entry -->
-              <form id="ht-summary-form" class="lg:col-span-6 space-y-3 rounded-xl border border-cream-200 bg-white p-4">
-                <div class="flex items-center justify-between">
-                  <h4 class="text-xs font-bold uppercase tracking-wider text-fairway-800">Hole ${curNum} Summary (Par ${meta.par} · ${meta.yards}y)</h4>
-                  ${hData.logged ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Saved ✓</span>' : ''}
-                </div>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Score</label>
-                    <input name="score" type="number" min="1" max="15" value="${hData.score}" class="w-full px-2.5 py-1.5 rounded-lg border border-cream-300 text-sm font-bold tabular-nums" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Putts</label>
-                    <input name="putts" type="number" min="0" max="8" value="${hData.putts}" class="w-full px-2.5 py-1.5 rounded-lg border border-cream-300 text-sm tabular-nums" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Fairway</label>
-                    <select name="fairway" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 text-xs">
-                      <option value="na" ${hData.fairway === 'na' ? 'selected' : ''}>N/A (Par 3)</option>
-                      <option value="" ${!hData.fairway ? 'selected' : ''}>Not recorded</option>
-                      <option value="hit" ${hData.fairway === 'hit' ? 'selected' : ''}>Hit</option>
-                      <option value="left" ${hData.fairway === 'left' ? 'selected' : ''}>Miss Left</option>
-                      <option value="right" ${hData.fairway === 'right' ? 'selected' : ''}>Miss Right</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Sand Shots</label>
-                    <input name="sandShots" type="number" min="0" max="6" value="${hData.sandShots || 0}" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 text-xs tabular-nums" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Chips/Pitch</label>
-                    <input name="chips" type="number" min="0" max="6" value="${hData.chips || 0}" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 text-xs tabular-nums" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Penalties</label>
-                    <input name="penalties" type="number" min="0" max="5" value="${hData.penalties || 0}" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 text-xs tabular-nums" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-semibold text-stone-500 mb-0.5">Drive (yds)</label>
-                    <input name="driveYds" type="number" min="0" max="400" value="${hData.driveYds ?? ''}" placeholder="240" class="w-full px-2 py-1.5 rounded-lg border border-cream-300 text-xs tabular-nums" />
-                  </div>
-                </div>
-                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <label class="flex items-center gap-1.5 text-xs text-stone-700 cursor-pointer">
-                    <input type="checkbox" name="upAndDown" ${hData.upAndDown ? 'checked' : ''} class="rounded border-cream-300 text-fairway-700" />
-                    <span>Up-and-Down Saved</span>
-                  </label>
-                  <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold">Save Hole ${curNum}</button>
-                </div>
-              </form>
-            </div>
-
-            <!-- Finish & Save Round Footer -->
-            <div class="pt-3 border-t border-cream-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div class="text-xs text-stone-500">Saving sends your holes, stats and shots to <strong>Scores</strong>.</div>
-              <div class="flex items-center gap-2 shrink-0">
-                <button id="ht-reset-round" type="button" class="px-3 py-2 rounded-lg border border-cream-300 text-xs font-semibold text-stone-600 hover:bg-cream-100">Clear Active Round</button>
-                <button id="ht-finish-round" type="button" class="px-4 py-2 rounded-lg bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-bold shadow-sm">Finish &amp; Save Round</button>
-              </div>
-            </div>
-          </section>
-        `;
-      }
-
-      function bindHoleTrackerEvents(container, course, hole, ballToPin, ballToTarget) {
-        const curNum = Math.max(1, Math.min(18, (state.activeRound && state.activeRound.currentHole) || 1));
-        const hData = ensureActiveHole(curNum, course);
-
-        const holeSel = container.querySelector('#ht-hole-select');
-        if (holeSel) holeSel.addEventListener('change', (e) => {
-          state.activeRound.currentHole = parseInt(e.target.value, 10) || 1;
-          state.activeRound.courseId = course.id;
-          saveState();
-          renderCaddyTab(container);
-        });
-        const htBounds = getRoundHoleBounds(state.activeRound);
-        const prevBtn = container.querySelector('#ht-prev-hole');
-        if (prevBtn) prevBtn.addEventListener('click', () => {
-          state.activeRound.currentHole = curNum > htBounds.start ? curNum - 1 : htBounds.start;
-          saveState();
-          renderCaddyTab(container);
-        });
-        const nextBtn = container.querySelector('#ht-next-hole');
-        if (nextBtn) nextBtn.addEventListener('click', () => {
-          state.activeRound.currentHole = curNum < htBounds.end ? curNum + 1 : htBounds.end;
-          saveState();
-          renderCaddyTab(container);
-        });
-        const quickGps = container.querySelector('#ht-quick-gps-shot');
-        if (quickGps) quickGps.addEventListener('click', () => {
-          const inp = container.querySelector('#ht-shot-dist');
-          if (inp) inp.value = ballToTarget > 20 ? ballToTarget : ballToPin;
-        });
-
-        const shotForm = container.querySelector('#ht-shot-form');
-        if (shotForm) shotForm.addEventListener('submit', (e) => {
-          e.preventDefault();
-          const fd = new FormData(e.target);
-          if (!Array.isArray(hData.shots)) hData.shots = [];
-          hData.shots.push({
-            club: String(fd.get('club') || '7i'),
-            lie: String(fd.get('lie') || 'Fairway'),
-            distance: Math.max(0, parseInt(fd.get('distance'), 10) || 0),
-            result: String(fd.get('result') || 'Center'),
-            penalty: fd.get('penalty') === 'on'
+      // Everything about one hole on one screen. Extras are kept as they are tapped; the score is saved by Save hole.
+      function flOpenFullTracker(course, num, draft, carry, commit) {
+        const H = () => ensureActiveHole(num, course), meta = getHoleMeta(course, num), par = Number(meta.par);
+        const clubs = normalizeBag(getCurrentPlayer().bag || DEFAULT_BAG).map(b => b.club).filter(c => !/putter/i.test(c));
+        const rows = [['score', 'Score', 1, 15], ['putts', 'Putts', 0, 8], ['penalties', 'Penalty strokes', 0, 5], ['sandShots', 'Bunker shots', 0, 6], ['chips', 'Chips and pitches', 0, 6]];
+        const isDraft = k => k in draft, val = k => isDraft(k) ? draft[k] : Number(H()[k]) || 0;
+        const btn = on => `touch-target rounded-xl border-2 px-2 py-2.5 text-base font-bold ${on ? 'bg-fairway-800 border-gold-400 text-white' : 'bg-white border-cream-300 text-fairway-900'}`;
+        openModal(`Hole ${num}, par ${par}`, `<div id="ft" class="space-y-4"></div>`, body => {
+          const box = body.querySelector('#ft');
+          const keep = fn => { const h = H(); fn(h); if (h.logged) h.updatedAt = new Date().toISOString(); saveState(); };
+          const draw = () => {
+            const h = H(), shots = Array.isArray(h.shots) ? h.shots : [];
+            const club = box.querySelector('#ft-club')?.value, yards = box.querySelector('#ft-yards')?.value || '';
+            box.innerHTML = `<div class="divide-y divide-cream-200">${rows.map(([k, l]) => `<div class="flex items-center justify-between gap-3 py-2"><span class="text-base font-bold text-fairway-900">${l}</span><span class="flex items-center gap-2"><button type="button" data-ft-step="${k}" data-by="-1" aria-label="${l}, one less" class="touch-target w-12 h-12 rounded-xl border border-cream-300 bg-white text-2xl font-bold text-fairway-900">−</button><span data-ft-val="${k}" class="w-9 text-center text-2xl font-extrabold tabular-nums text-fairway-900">${val(k)}</span><button type="button" data-ft-step="${k}" data-by="1" aria-label="${l}, one more" class="touch-target w-12 h-12 rounded-xl border border-cream-300 bg-white text-2xl font-bold text-fairway-900">+</button></span></div>`).join('')}</div>
+              ${par === 3 ? '' : `<div><p class="mb-1.5 text-base font-bold text-fairway-900">Fairway</p><div class="grid grid-cols-3 gap-2">${[['left', 'Left'], ['hit', 'Hit'], ['right', 'Right']].map(([k, l]) => `<button type="button" data-ft-fw="${k}" aria-pressed="${draft.fairway === k}" class="${btn(draft.fairway === k)}">${l}</button>`).join('')}</div></div>
+              <div><label for="ft-drive" class="block text-base font-bold text-fairway-900">Drive, in yards</label><input id="ft-drive" type="text" inputmode="numeric" value="${escapeHtml(h.driveYds == null ? '' : h.driveYds)}" placeholder="Leave empty if you don’t know" class="mt-1 w-full rounded-xl border border-cream-300 bg-white px-3.5 py-3 text-base"></div>`}
+              <div><p class="mb-1.5 text-base font-bold text-fairway-900">Up and down? <span class="font-normal text-stone-600">Missed the green, then one chip and one putt</span></p><div class="grid grid-cols-2 gap-2">${[[true, 'Yes'], [false, 'No']].map(([k, l]) => `<button type="button" data-ft-ud="${k}" aria-pressed="${h.upAndDown === k}" class="${btn(h.upAndDown === k)}">${l}</button>`).join('')}</div></div>
+              <div class="rounded-xl border border-cream-300 p-3 space-y-2"><p class="text-base font-bold text-fairway-900">Shots on this hole</p>
+                ${shots.length ? shots.map((s, n) => `<div data-ft-shot class="flex items-center justify-between gap-3 border-b border-cream-200"><span class="text-base text-stone-800">${n + 1}. <strong>${escapeHtml(s.club)}</strong>${Number(s.distance) ? `, ${Number(s.distance)} yards` : ''}</span><button type="button" data-ft-del="${n}" aria-label="Remove shot ${n + 1}" class="touch-target px-2 text-base font-bold text-stone-500">✕</button></div>`).join('') : '<p class="text-base text-stone-600">None yet.</p>'}
+                <div class="grid grid-cols-2 gap-2"><select id="ft-club" aria-label="Club" class="min-w-0 rounded-xl border border-cream-300 bg-white px-3 py-3 text-base">${clubs.map(c => `<option ${c === club ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}</select><input id="ft-yards" type="text" inputmode="numeric" aria-label="Yards" placeholder="Yards" value="${escapeHtml(yards)}" class="min-w-0 rounded-xl border border-cream-300 bg-white px-3 py-3 text-base"></div>
+                <button type="button" id="ft-add" class="touch-target w-full rounded-xl border border-fairway-300 bg-white px-4 text-base font-bold text-fairway-800">Add this shot</button></div>
+              <button type="button" id="ft-save" class="touch-target w-full rounded-xl bg-gold-400 px-4 py-4 text-lg font-extrabold text-fairway-900">Save hole ${num}</button>`;
+          };
+          const yards = v => Math.min(500, Math.max(0, parseInt(String(v).replace(/\D/g, ''), 10) || 0));
+          box.addEventListener('input', e => { if (e.target.id === 'ft-drive') keep(h => { h.driveYds = yards(e.target.value) || ''; }); });
+          box.addEventListener('click', e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            const d = b.dataset;
+            if (d.ftStep) {
+              const [k, , lo, hi] = rows.find(r => r[0] === d.ftStep), n = Math.max(lo, Math.min(hi, val(k) + Number(d.by)));
+              if (isDraft(k)) { draft[k] = n; carry(draft); } else keep(h => { h[k] = n; });
+              box.querySelector(`[data-ft-val="${k}"]`).textContent = n;
+              return;
+            }
+            if (d.ftFw) { draft.fairway = draft.fairway === d.ftFw ? '' : d.ftFw; carry(draft); }
+            else if (d.ftUd) keep(h => { const v = d.ftUd === 'true'; h.upAndDown = h.upAndDown === v ? null : v; });
+            else if (d.ftDel) keep(h => { h.shots.splice(Number(d.ftDel), 1); });
+            else if (b.id === 'ft-add') {
+              const y = yards(box.querySelector('#ft-yards').value), club = box.querySelector('#ft-club').value;
+              keep(h => { h.shots = (Array.isArray(h.shots) ? h.shots : []).concat({ club, distance: y, accuracyM: null, at: new Date().toISOString() }); });
+              box.querySelector('#ft-yards').value = '';
+            } else if (b.id === 'ft-save') { closeModal(); commit(); return; }
+            draw();
           });
-          saveState();
-          renderCaddyTab(container);
-          showToast(`Logged shot #${hData.shots.length} on Hole ${curNum}`);
-        });
-
-        container.querySelectorAll('[data-del-shot]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const idx = parseInt(btn.dataset.delShot, 10);
-            if (Array.isArray(hData.shots)) hData.shots.splice(idx, 1);
-            saveState();
-            renderCaddyTab(container);
-          });
-        });
-
-        const sumForm = container.querySelector('#ht-summary-form');
-        if (sumForm) sumForm.addEventListener('submit', (e) => {
-          e.preventDefault();
-          const fd = new FormData(e.target);
-          hData.score = Math.max(1, parseInt(fd.get('score'), 10) || hData.par);
-          hData.putts = Math.max(0, parseInt(fd.get('putts'), 10) || 0);
-          hData.fairway = Number(hData.par) === 3 ? 'na' : String(fd.get('fairway') || '');
-          if (['hit', 'left', 'right'].includes(hData.fairway)) hData.fwSet = true;
-          hData.gir = flGir(hData);
-          hData.sandShots = Math.max(0, parseInt(fd.get('sandShots'), 10) || 0);
-          hData.chips = Math.max(0, parseInt(fd.get('chips'), 10) || 0);
-          hData.penalties = Math.max(0, parseInt(fd.get('penalties'), 10) || 0);
-          const dVal = String(fd.get('driveYds') || '').trim();
-          hData.driveYds = dVal !== '' ? Math.max(0, parseInt(dVal, 10) || 0) : '';
-          hData.upAndDown = fd.get('upAndDown') === 'on' ? true : (!hData.gir ? false : null);
-          hData.logged = true;
-          hData.updatedAt = new Date().toISOString();
-          hData.hole = curNum;
-          const isFinalHole = curNum >= htBounds.end;
-          if (!isFinalHole) {
-            state.activeRound.currentHole = curNum + 1;
-          } else {
-            state.activeRound.currentHole = htBounds.end;
-          }
-          const done = flAfterHoleSaved([curNum]);
-          saveState();
-          if (typeof pushLiveScoreNow === 'function') pushLiveScoreNow();
-          renderCaddyTab(container);
-          if (done) { flShowDone(); return; }
-          if (!isFinalHole) {
-            showToast(`Hole ${curNum} saved (${hData.score}) — moved to Hole ${curNum + 1}`);
-          } else {
-            showToast(`Final hole (Hole ${curNum}) saved (${hData.score}) — tap Finish & Save Round below!`, 'gold');
-          }
-        });
-
-        const resetBtn = container.querySelector('#ht-reset-round');
-        if (resetBtn) resetBtn.addEventListener('click', () => {
-          state.activeRound = createFreshActiveRound(course); caddyQuickScoreOpen = false;
-          saveState();
-          renderCaddyTab(container);
-          showToast('Active hole tracker cleared', 'gold');
-        });
-
-        const finishBtn = container.querySelector('#ht-finish-round');
-        if (finishBtn) finishBtn.addEventListener('click', () => {
-          const saved = saveActiveRoundToHistory(course, 'Pro Tracker');
-          if (!saved) {
-            showToast('Save at least one hole summary before finishing the round.', 'error');
-            return;
-          }
-          renderAll();
-          showToast(`Saved ${saved.sum.loggedCount}-hole round to Scores & Trends and Leaderboard!`);
+          draw();
         });
       }
 
@@ -14149,7 +13927,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.30.5';
+      var VERSION = '2026.12.30.6';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
