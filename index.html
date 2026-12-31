@@ -3835,6 +3835,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.31.1', d: '2026-12-31', t: 'Leaderboard for each course', n: ['The leaderboard now ranks only the people on your course.', 'Anyone playing somewhere else that day shows underneath, with the course name and their own ranking.'] },
         { v: '2026.12.30.9', d: '2026-12-30', t: 'Joining works on a slow signal', n: ['Fixed a problem that could drop a new player right after they made their profile. If that happened to you, open the app and make it once more.'] },
         { v: '2026.12.30.8', d: '2026-12-30', t: 'Join with one link', n: ['New players can join by tapping an invite link and typing our group code. There is no long key to type.', 'Only send the link to someone joining our group.'] },
         { v: '2026.12.30.7', d: '2026-12-30', t: 'Easier to join', n: ['Fixed a mix-up that stopped new players after they typed the group key.'] },
@@ -5837,11 +5838,12 @@
         if (state.liveLbDay === flToday() && ['net', 'gross', 'points', 'skins'].includes(state.liveLbMode)) return state.liveLbMode;
         return flTodayStableford().length ? 'points' : 'net';
       }
-      function computeLiveStandings(mode) {
+      // Pass a course to rank only the people playing it
+      function computeLiveStandings(mode, cid) {
         // With one Stableford game today, show that game's own points so both screens always agree
-        const sf = mode === 'points' ? flTodayStableford() : [];
+        const sf = mode === 'points' ? flTodayStableford().filter(g => !cid || g.courseId === cid) : [];
         const sfRows = sf.length === 1 ? Object.fromEntries(flGameResult(sf[0]).rows.map(r => [r.key, r])) : null;
-        const rows = state.players.map(p => {
+        const rows = state.players.filter(p => !cid || flScoresFor(p.id).courseId === cid).map(p => {
           const src = flScoresFor(p.id);
           const course = src.courseId ? getCourse(src.courseId) : null;
           const holes = src.holes.map(h => course ? Object.assign({}, h, { par: flPar(course, Number(h.hole)) }) : h);
@@ -5939,8 +5941,17 @@
         const vp = k => r => formatVsPar(r[k]).text, on = r => mode === 'points' ? r.ptsThru > 0 : r.thru > 0;
         const def = { net: ['Net', vp('netVsPar')], gross: ['Gross', vp('grossVsPar')], points: ['Points', r => r.pts === null ? '—' : String(r.pts)], skins: ['Birdies', r => String(r.birdies)] };
         const main = def[mode], sub = def[{ net: 'gross', gross: 'net', points: 'net', skins: 'gross' }[mode]];
-        const all = computeLiveStandings(mode), rows = all.filter(on);
-        return { main, sub, rows };
+        const { home, away } = flCoursesToday(), at = cid => computeLiveStandings(mode, cid).filter(on);
+        return { main, sub, home, rows: home ? at(home) : [], others: away.map(cid => ({ cid, rows: at(cid) })).filter(x => x.rows.length) };
+      }
+      // Courses with scores today. Home is yours: where you are playing, then your tee time, then wherever most people are.
+      function flCoursesToday() {
+        const n = {}, me = state.currentPlayerId, ar = state.activeRound;
+        state.players.forEach(p => { const c = flScoresFor(p.id).courseId; if (c) n[c] = (n[c] || 0) + 1; });
+        const busy = Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b));
+        const tee = state.outings.find(o => o.date === flToday() && n[o.courseId] && (o.rsvps || {})[me] === 'in');
+        const home = (isRoundActive() && ar.date === flToday() && ar.courseId) || flScoresFor(me).courseId || (tee && tee.courseId) || busy[0] || null;
+        return { home, away: busy.filter(c => c !== home) };
       }
       function flBoardLede(mode, rows, value) {
         if (!rows.length) return '';
@@ -5956,35 +5967,35 @@
       function flFacePic(p) { return `<span class="tb-face-pic" style="background:${p.color}">${flFace(p)}</span>`; }
       function flUnder(text) { return /^-\d/.test(text) ? ' under' : ''; }
       function flBoardHtml() {
-        const mode = flLiveMode(), { main, sub, rows } = flBoardRows(mode), meId = state.currentPlayerId;
-        const games = flTodayStableford().length;
+        const mode = flLiveMode(), { main, sub, rows, home, others } = flBoardRows(mode), meId = state.currentPlayerId;
+        const games = flTodayStableford().filter(g => g.courseId === home).length;
         const about = { net: 'Net takes off your handicap strokes. Lowest wins.', gross: 'Gross counts every shot. Lowest wins.', points: games === 1 ? 'Points from today’s Stableford game. Most wins.' : 'Stableford points with full handicaps. Most wins.', skins: 'Birdies or better. Most wins.' }[mode];
-        const ranks = flRankWas[mode] = flRankWas[mode] || {};
-        const move = r => {
-          const n = Number(String(r.pos).replace('T', '')), o = ranks[r.player.id] || (ranks[r.player.id] = { n, d: 0, at: 0 });
+        const move = (r, cid) => {
+          const ranks = flRankWas[mode + cid] = flRankWas[mode + cid] || {}, n = Number(String(r.pos).replace('T', '')), o = ranks[r.player.id] || (ranks[r.player.id] = { n, d: 0, at: 0 });
           if (o.n !== n) { o.d = o.n - n; o.n = n; o.at = Date.now(); }
           return o.d && Date.now() - o.at < 600000 ? `<small class="tb-move ${o.d > 0 ? 'up' : 'down'}" aria-label="${o.d > 0 ? 'up' : 'down'} ${Math.abs(o.d)}">${o.d > 0 ? '▲' : '▼'}${Math.abs(o.d)}</small>` : '';
         };
-        const courses = [...new Set(rows.map(r => { const c = flScoresFor(r.player.id).courseId; return c ? getCourse(c).name : ''; }).filter(Boolean))];
-        const body = rows.length ? `
+        const list = (rows, cid) => `
           <div class="tb-cols" aria-hidden="true"><span>Pos</span><span></span><span>Thru</span><span>${sub[0]}</span><span>${main[0]}</span></div>
           ${rows.map(r => {
             const id = r.player.id, m = main[1](r), x = sub[1](r), n = mode === 'points' ? r.ptsThru : r.thru, th = n === 18 ? 'F' : String(n);
             const open = state.liveLbExpandedId === id && flCanSee(id), k = mode + id;
             return `<button type="button" class="tb-row${r.pos === rows[0].pos ? ' lead' : ''}${id === meId ? ' me' : ''}" data-livelb-row="${id}" aria-label="${escapeHtml(`${r.pos}, ${flNick(id)}, ${main[0]} ${m}, ${th === 'F' ? 'finished' : 'thru ' + th}`)}">
-              <span class="tb-pos">${r.pos}${move(r)}</span><span class="tb-name">${flFacePic(r.player)}<b${flNick(id).length > 10 ? ' style="font-size:18px"' : ''}>${escapeHtml(flNick(id))}</b></span>
+              <span class="tb-pos">${r.pos}${move(r, cid)}</span><span class="tb-name">${flFacePic(r.player)}<b${flNick(id).length > 10 ? ' style="font-size:18px"' : ''}>${escapeHtml(flNick(id))}</b></span>
               <span class="tb-sub${flTile(k + 't', th)}" data-thru>${th}</span><span class="tb-sub${flUnder(x)}${flTile(k + 's', x)}">${x}</span><span class="tb-main${flUnder(m)}${flTile(k + 'm', m)}">${m}</span></button>${open ? `<div class="tb-card">${renderMiniScorecardHtml(r.holes)}</div>` : ''}`;
-          }).join('')}` : `
+          }).join('')}`;
+        const body = rows.length ? list(rows, home) : `
           <p class="tb-wait">No scores yet today. Names go up on the board when someone saves their first hole.</p>`;
         return `<div class="tb">
           <div class="tb-face">
             <div class="tb-head"><div class="min-w-0"><h2>Leaderboard</h2></div>${rows.length ? '<span class="tb-live"><i></i>Live</span>' : ''}</div>
-            <p class="tb-lede">${rows.length ? escapeHtml(flBoardLede(mode, rows)) : 'The first tee is open'}${courses.length === 1 ? `<br><span style="color:#dce8e1;font-size:17px">${escapeHtml(courses[0])}</span>` : ''}</p>
+            <p class="tb-lede">${rows.length ? escapeHtml(flBoardLede(mode, rows)) : 'The first tee is open'}${home ? `<br><span id="tb-course" style="color:#dce8e1;font-size:17px">${escapeHtml(getCourse(home).name)}</span>` : ''}</p>
             <div class="tb-modes" role="group" aria-label="Rank by">${[['net', 'Net'], ['gross', 'Gross'], ['points', 'Points'], ['skins', 'Birdies']].map(([k, l]) => `<button type="button" data-livelb-mode="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
             ${body}
             <p class="tb-wait" id="livelb-about" style="font-size:16px">${about}${rows.some(r => r.player.id === meId) ? ' Tap your name to see your holes.' : ''}</p>
           </div>
           ${flBoardGamesHtml()}
+          ${others.map((o, i) => `<div class="tb-face" data-tb-other="${escapeHtml(o.cid)}" style="margin-top:-5px">${i ? '' : '<p style="padding:0 4px 2px;font-size:17px;color:#dce8e1">Also playing today</p>'}<h3 style="padding:0 4px 8px">${escapeHtml(getCourse(o.cid).name)}</h3>${list(o.rows, o.cid)}</div>`).join('')}
           <svg class="tb-hill" viewBox="0 0 360 74" preserveAspectRatio="xMidYMin slice" aria-hidden="true"><path d="M52 0h11v44H52zM297 0h11v44h-11z" fill="#0a2a1e"/><path d="M0 44C60 22 120 30 180 38s120 8 180-8v44H0z" fill="#3f8f5b"/><path d="M0 58c70-16 150-4 210 0s110 0 150-8v24H0z" fill="#2c7547"/><path d="M196 48c12-7 42-7 50 0 4 6-10 9-26 9s-32-3-24-9z" fill="#ecdcae"/><path d="M150 8v38" stroke="#fff" stroke-width="2.4"/><path d="M151 8l24 7-24 8z" fill="#c4122f"/><ellipse cx="150" cy="46.500" rx="6" ry="1.800" fill="#0a2a1e"/></svg>
         </div>`;
       }
@@ -6042,7 +6053,7 @@
       }
       function flBoardSignature() {
         const m = flLiveMode();
-        return JSON.stringify([m, computeLiveStandings(m).map(r => [r.player.id, r.pos, r.thru, r.netVsPar, r.grossVsPar, r.pts, r.birdies, flNick(r.player.id)]), flTodayGroupGames().map(g => { const r = flGameResult(g); return [g.id, r.settled, r.rows.map(x => [x.key, x.text, x.thru])]; }), ['sixes', 'poker', 'ctp'].map(k => state[k])]);
+        return JSON.stringify([m, flCoursesToday(), computeLiveStandings(m).map(r => [r.player.id, flScoresFor(r.player.id).courseId, r.pos, r.thru, r.netVsPar, r.grossVsPar, r.pts, r.birdies, flNick(r.player.id)]), flTodayGroupGames().map(g => { const r = flGameResult(g); return [g.id, r.settled, r.rows.map(x => [x.key, x.text, x.thru])]; }), ['sixes', 'poker', 'ctp'].map(k => state[k])]);
       }
       // Redraws only the board, so the map, GPS and an open score window are left alone
       function flPaintBoard() {
@@ -6112,7 +6123,7 @@
       }, 3000);
       // The Times screen keeps one line that leads to the board
       function flBoardLinkHtml() {
-        const mode = flLiveMode(), { rows } = flBoardRows(mode);
+        const mode = flLiveMode(), b = flBoardRows(mode), rows = b.rows.length ? b.rows : (b.others[0] || { rows: [] }).rows;
         return rows.length ? `<button type="button" data-open-board class="tb w-full text-left"><span class="tb-face flex items-center justify-between gap-3" style="padding:12px"><span><span style="display:block;font-size:24px;font-weight:800;line-height:1.1">Live leaderboard</span><span style="display:block;font-size:18px;font-weight:600;color:#f6dc9c">${escapeHtml(flBoardLede(mode, rows))}</span></span><span class="tb-t" style="padding:0 14px;font-size:19px;font-weight:700">Open</span></span></button>` : '';
       }
 
@@ -11716,7 +11727,7 @@
           });
         });
         flAlertsReady = true;
-        const live = computeLiveStandings('net').filter(r => r.thru >= 3 && flScoresFor(r.player.id).live);
+        const live = computeLiveStandings('net', flCoursesToday().home || undefined).filter(r => r.thru >= 3 && flScoresFor(r.player.id).live);
         if (live.length >= 2) {
           const top = Math.min(...live.map(r => r.netVsPar)), lead = live.filter(r => r.netVsPar === top);
           if (lead.length === 1) {
@@ -13985,7 +13996,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.30.9';
+      var VERSION = '2026.12.31.1';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
