@@ -3,6 +3,7 @@ const CACHE = 'friday-links-v1';
 const TILES = 'friday-links-tiles-v1';
 const PAGES = ['index.html', 'watch.html'];
 const SOUNDS = ['sounds/birdie.mp3', 'sounds/eagle.mp3', 'sounds/ace.mp3', 'sounds/par.mp3'];
+const PHOTOS = ['splash', 'green', 'fairway', 'bunkers', 'sunset', 'board', 'course1', 'course2', 'course3', 'course4', 'course5', 'course6', 'course7', 'course8'].map(n => `photos/${n}.jpg`);
 const LIBS = [
   'https://cdn.tailwindcss.com/3.4.17',
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js',
@@ -10,7 +11,7 @@ const LIBS = [
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
   'https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
-  'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,500&display=swap'
+  'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap'
 ];
 const isLib = u => /^(cdn\.tailwindcss\.com|cdn\.jsdelivr\.net|unpkg\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)$/.test(u.hostname);
 const isTile = u => /(^|\.)arcgisonline\.com$/.test(u.hostname) || (u.hostname === 'api.mapbox.com' && u.pathname.includes('/tiles/'));
@@ -18,7 +19,7 @@ const isTile = u => /(^|\.)arcgisonline\.com$/.test(u.hostname) || (u.hostname =
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
-    await Promise.all(PAGES.concat('manifest.json', 'icon.png', SOUNDS).map(async p => {
+    await Promise.all(PAGES.concat('manifest.json', 'icon.png', SOUNDS, PHOTOS).map(async p => {
       try { const r = await fetch(p, { cache: 'no-cache' }); if (r.ok) await c.put(p, r); } catch (_) {}
     }));
     await Promise.all(LIBS.map(async u => { try { await c.put(u, await fetch(new Request(u, { mode: 'no-cors' }))); } catch (_) {} }));
@@ -68,6 +69,7 @@ self.addEventListener('fetch', e => {
     const f = u.pathname.slice(base.length) || 'index.html';
     if (PAGES.includes(f)) e.respondWith(page(req, f));
     else if (f === 'manifest.json' || f === 'icon.png' || SOUNDS.includes(f)) e.respondWith(page(req, f));
+    else if (PHOTOS.includes(f)) e.respondWith(caches.open(CACHE).then(async c => (await c.match(f)) || page(req, f)));
     return;
   }
   if (isLib(u)) e.respondWith(cacheFirst(e, req, CACHE));

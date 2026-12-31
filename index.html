@@ -29,7 +29,7 @@
   <title>Friday Links — Carolinas Golf Group</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -53,23 +53,13 @@
               800: '#0f2e20',
               900: '#0a1f16'
             },
-            cream: {
-              50: '#fdfcf9',
-              100: '#f6f3ec',
-              200: '#ebe5d8',
-              300: '#ddd3be'
-            },
-            gold: {
-              100: '#f5ecd7',
-              200: '#e8d5ad',
-              300: '#d6ba7c',
-              400: '#c5a258',
-              500: '#a8863d',
-              600: '#876829'
-            }
+            cream: { 50: '#fafbfa', 100: '#f1f3f1', 200: '#dde2de', 300: '#c9d1cc' },
+            gold: { 50: '#f3f7f5', 100: '#e8efeb', 200: '#d6e2dc', 300: '#bccdc4', 400: '#8fa89b', 500: '#3a5a4b', 600: '#2b4a3c' }
           },
+          borderRadius: { DEFAULT: '3px', md: '4px', lg: '4px', xl: '4px', '2xl': '5px', '3xl': '6px' },
+          boxShadow: { sm: 'none', DEFAULT: 'none', md: 'none', lg: 'none', xl: 'none', inner: 'none', '2xl': '0 18px 50px rgba(0,0,0,.35)' },
           fontFamily: {
-            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+            serif: ['"Barlow Condensed"', '"Arial Narrow"', 'Inter', 'sans-serif'],
             sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
           }
         }
@@ -296,8 +286,113 @@
     #fl-updates:not(.fl-feed-min) .fl-new-tag { display: none; }
     details[open] > summary .fl-when-shut, details:not([open]) > summary .fl-when-open { display: none; }
   </style>
+  <style id="fl-look">
+    /* The look: a yardage book and a results sheet. Flat green, white and black, thin rules, one narrow typeface for headings and numbers. */
+    :root { --fl-green:#0c2f22; --fl-deep:#082017; --fl-rule:#c9d1cc; --fl-ink:#111a16; --fl-mute:#55605a; --fl-red:#c3112b; }
+    html, body { background-color:#f1f3f1; color:var(--fl-ink); }
+    .card-club { border-color:var(--fl-rule); box-shadow:none; }
+    .font-serif { font-weight:700; letter-spacing:0 !important; }
+    .font-serif.text-lg { font-size:1.45rem !important; line-height:1.15 !important; } .font-serif.text-xl { font-size:1.6rem !important; line-height:1.1 !important; }
+    .font-serif.text-2xl { font-size:1.95rem !important; line-height:1.05 !important; } .font-serif.text-3xl { font-size:2.4rem !important; line-height:1 !important; }
+    #page-title { font-size:1.75rem !important; line-height:1 !important; }
+    .uppercase { text-transform:none !important; letter-spacing:0 !important; }
+    .uppercase:is([class*="text-[9px]"], [class*="text-[10px]"], [class*="text-[11px]"]) { font-size:13px !important; }
+    header { background:#fff !important; border-color:var(--fl-rule) !important; }
+    header > div:first-child > div:first-child, #header-player-btn { border-radius:4px !important; }
+    span.rounded-full[style^="background"], #header-avatar, #sidebar-avatar, .tb-face-pic { border-radius:4px !important; overflow:hidden; }
+    span.rounded-full[style^="background"] :is(img, svg), #header-avatar :is(img, svg), #sidebar-avatar :is(img, svg), .tb-face-pic :is(img, svg) { border-radius:0 !important; }
+    /* The one main button on a screen */
+    .bg-gold-400 { background-color:var(--fl-green) !important; color:#fff !important; }
+    .bg-gold-400 :is(span, i, svg, strong) { color:inherit !important; }
+    button.bg-gold-400:is(.py-3, .py-3\.5, .py-4, .w-full) { font-family:'Barlow Condensed',Inter,sans-serif; font-weight:700 !important; font-size:21px !important; line-height:1.15 !important; }
+    :is(.bg-fairway-800, .bg-fairway-900, .from-fairway-900, .hud-fcb) .bg-gold-400 { background-color:#fff !important; color:var(--fl-ink) !important; }
+    #quick-score-dropdown .bg-gold-400, #modal-panel .bg-cream-50 .bg-gold-400 { background-color:var(--fl-green) !important; color:#fff !important; }
+    /* Photos sit behind dark panels, darkened so numbers stay readable in the sun */
+    .hud-fcb { background:linear-gradient(#08201799,#082017d9 45%,#082017f0), url(photos/green.jpg) center/cover var(--fl-deep); box-shadow:none; }
+    .hud-fcb .grid > div { background-color:#06170fb8; }
+    .ph-tee .rounded-full { background:none !important; border:0 !important; padding-left:0; }
+    .ph-tee { background:linear-gradient(#0820178c,#082017b8 38%,#082017f2 72%), url(photos/fairway.jpg) 50% 0/auto 74% no-repeat var(--fl-deep) !important; }
+    .ph-sun { background:linear-gradient(90deg,#082017eb,#08201773), url(photos/sunset.jpg) center/cover var(--fl-deep) !important; }
+    .ph-trip { background:linear-gradient(#08201733,#082017cc 55%,#082017f2), url(photos/bunkers.jpg) center/cover var(--fl-deep) !important; }
+    #fl-spots { background-color:#06170fa6 !important; border:1px solid #ffffff40; }
+    .hud-fcb .grid .bg-gold-400.rounded-full { background:none !important; color:#fff !important; font-size:13px !important; padding:0; white-space:nowrap; }
+    /* Tabs are underlined words */
+    .tb-seg { gap:0; padding:0; border:0; border-bottom:1px solid var(--fl-rule); border-radius:0; background:none; }
+    .tb-seg button { min-height:50px; border-radius:0; border-bottom:4px solid transparent; margin-bottom:-1px; font:700 21px/1.1 'Barlow Condensed',Inter,sans-serif; color:var(--fl-mute); }
+    .tb-seg button[aria-selected=true] { background:none; color:var(--fl-ink); border-bottom-color:var(--fl-green); }
+    /* Leaderboard */
+    .tb { --green:#fff; --rail:#fff; --brass:#e8efeb; --red:var(--fl-red); color:var(--fl-ink); }
+    .tb-face { border:1px solid var(--fl-rule); border-top:4px solid var(--fl-green); border-radius:0; padding:14px 12px 10px; margin-top:14px !important; }
+    .tb-lede, .tb-game-top small, .tb-wait, .tb-cols { color:var(--fl-mute); }
+    .tb-modes { gap:0; border-bottom:1px solid var(--fl-rule); } .tb-modes button { background:none; color:var(--fl-mute); border-radius:0; border-bottom:4px solid transparent; margin-bottom:-1px; font-size:20px; }
+    .tb-modes button[aria-pressed=true] { background:none; color:var(--fl-ink); border-bottom-color:var(--fl-green); }
+    .tb-t { background:none !important; } .tb-grow { border-top:1px solid var(--fl-rule); margin:0; } .tb-vs { border-top:1px solid var(--fl-rule); } .tb-vs .tb-t + .tb-t { border-left:1px solid var(--fl-rule); }
+    .tb-grow.lead .tb-t:last-child, .tb-vs .tb-t.lead { background:#e8efeb !important; }
+    .tb-tick { background:#fff; border:1px solid var(--fl-rule); border-radius:4px; padding:0; } .tb-tick span { background:none; }
+    [data-open-board] .tb-t { background:var(--fl-green) !important; color:#fff; border-radius:4px; }
+    /* The board itself: painted wood on two posts, with a card hung for every hole */
+    .bb-scene { margin:0 -16px; padding:24px 8px 0; background:linear-gradient(#0000 62%,#0006), url(photos/board.jpg) 50% 100%/cover #38521f; }
+    .bb { position:relative; z-index:2; max-width:760px; margin:0 auto; background:linear-gradient(#174a35,#0f3a29); padding:9px; border-radius:3px; box-shadow:inset 0 1px 0 #3c7a60, inset 0 -2px 0 #0009, 0 14px 24px -6px #000a; font-family:'Barlow Condensed','Arial Narrow',Inter,sans-serif; }
+    .bb-top { display:flex; justify-content:space-between; align-items:center; gap:10px; color:#fff; padding:0 4px 8px 6px; }
+    .bb-top h2 { font-size:31px; line-height:1; font-weight:800; letter-spacing:.02em; } .bb-top p { font-size:17px; line-height:1.15; font-weight:600; color:#d5e2db; }
+    .bb-top button { min-height:44px; padding:0 12px; border:1px solid #ffffff59; border-radius:3px; font-size:18px; font-weight:700; white-space:nowrap; flex:none; }
+    .bb-in { background:#f7f6f1; border:1px solid #0a2a1e; box-shadow:inset 0 2px 5px #0006; }
+    .bb-row { display:grid; grid-template-columns:22px minmax(0,1fr) repeat(9,minmax(19px,6%)) 43px; width:100%; min-height:44px; border-bottom:2px solid #174a35; text-align:center; font-family:inherit; }
+    .bb-in > :last-child { border-bottom:0; }
+    .bb-row > * { display:flex; align-items:center; justify-content:center; min-width:0; border-right:1px solid #9fb0a7; font-size:20px; line-height:1; font-weight:700; color:var(--fl-ink); font-variant-numeric:tabular-nums; }
+    .bb-row > .bb-name { justify-content:flex-start; padding-left:5px; border-right:2px solid #174a35; } .bb-name > span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:1.15; text-transform:uppercase; }
+    .bb-row > .bb-tot { border:0; border-left:2px solid #174a35; }
+    .bb-row i { font-style:normal; width:calc(100% - 3px); max-width:30px; height:33px; display:flex; align-items:center; justify-content:center; background:linear-gradient(#fff,#efede6); box-shadow:0 1px 2px #0007, 0 0 0 .5px #0003; }
+    .bb-row .bb-tot i { max-width:none; font-size:22px; font-weight:800; }
+    .bb-row .r { color:var(--fl-red); } .bb-row .g { color:#0b5a3a; }
+    .bb-hd { min-height:27px; } .bb-hd > * { font-size:16px; font-weight:600; background:#e9ebe6; } .bb-hd + .bb-hd > * { background:none; }
+    .bb-row.me .bb-name { box-shadow:inset 4px 0 0 var(--fl-red); padding-left:9px; }
+    .bb-legs { position:relative; max-width:640px; height:92px; margin:-6px auto 0; background:radial-gradient(50% 12px at 52% 78px,#000a,#0000); }
+    .bb-legs::before, .bb-legs::after { content:''; position:absolute; top:0; bottom:16px; width:15px; background:linear-gradient(90deg,#0a2a1e,#2c6a50 40%,#0a2a1e); box-shadow:5px 3px 7px #0007; } .bb-legs::before { left:11%; } .bb-legs::after { right:11%; }
+    .bb-flat { margin-top:14px; } .bb-flat .bb { box-shadow:none; } .bb button:focus-visible { outline:3px solid #fff; outline-offset:-3px; }
+    @media (min-width:1024px) { .ph-tee { background:linear-gradient(90deg,#082017e0,#08201780 45%,#082017d9), url(photos/fairway.jpg) 50% 62%/cover var(--fl-deep) !important; } }
+    @media (min-width:640px) { .bb-scene { margin:0; border-radius:5px; padding-top:34px; } }
+    @media (max-width:359px) { .hud-fcb .grid .bg-gold-400.rounded-full { font-size:11px !important; } .bb-row { grid-template-columns:18px minmax(0,1fr) repeat(9,19px) 34px; } .bb-row > * { font-size:18px; } .bb-name > span { font-size:13px !important; } }
+    /* Bottom bar */
+    #mobile-nav { background:#fff !important; border-color:var(--fl-rule) !important; box-shadow:none !important; padding-top:0 !important; }
+    #mobile-nav button { border-radius:0; border-top:4px solid transparent; } #mobile-nav button.font-bold { background:none !important; border-top-color:var(--fl-green); }
+    .fsc .on { background:#e8efeb; box-shadow:inset 0 0 0 2px var(--fl-green); } .fsc thead th.on { background:#fff; color:var(--fl-ink); } .fsc .lab { background:#f4f6f4; } .fsc .sum { background:#e6ebe8; } .fsc th, .fsc td { border-color:var(--fl-rule); }
+    .fsc thead th.sum, .fsc-tot b { color:#fff; } #modal-panel.fl-card .er2-actions { background:#fafbfa; border-color:var(--fl-rule); }
+    .poker-card { border-color:#b9c3bd; border-radius:4px; box-shadow:none; } .poker-card-win { border-color:var(--fl-green); box-shadow:0 0 0 2px var(--fl-green); } .poker-card-back { border-color:#fff; }
+    .fl-vid { border-radius:4px; } .fl-vid-go i { background:#fff; color:var(--fl-green); }
+    /* Opening screen */
+    #fl-splash { position:fixed; inset:0; z-index:9999; display:flex; align-items:flex-end; background:linear-gradient(#0000 35%,#050f0b99 62%,#050f0bf2), url(photos/splash.jpg) 60% 50%/cover #0c1f18; color:#fff; transition:opacity .35s; font-family:'Barlow Condensed','Arial Narrow',Inter,sans-serif; }
+    #fl-splash.bye { opacity:0; pointer-events:none; } #fl-splash > div { width:100%; padding:0 28px calc(56px + env(safe-area-inset-bottom,0px)); }
+    #fl-splash p { font-size:27px; font-weight:600; line-height:1; } #fl-splash strong { display:block; font-size:clamp(64px,20vw,108px); font-weight:800; line-height:.92; margin:4px 0 20px; }
+    #fl-splash small:empty { visibility:hidden; }
+    #fl-splash small { display:block; min-height:66px; border-top:2px solid #ffffff66; padding-top:13px; font:500 17px/1.45 Inter,sans-serif; }
+    @media (prefers-reduced-motion: reduce) { #fl-splash { transition:none; } }
+  </style>
 </head>
 <body class="min-h-screen flex flex-col lg:flex-row">
+  <div id="fl-splash" role="status"><div><p>Welcome to</p><strong>Friday<br>Links</strong><small id="fl-splash-next"></small></div></div>
+  <script>
+    // Once each time the app is opened. Never in the middle of a round, when all you want is the yardage.
+    (function () {
+      var s = document.getElementById('fl-splash'), st = null;
+      try {
+        if (sessionStorage.getItem('fl_splash') === '1') { s.remove(); return; }
+        sessionStorage.setItem('fl_splash', '1');
+        st = JSON.parse(localStorage.getItem('friday_links_v3_live') || 'null');
+      } catch (_) {}
+      if (st && st.activeRound && st.activeRound.started && !st.activeRound.ended) { s.remove(); return; }
+      try {
+        var d = new Date(), day = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+        var o = ((st && st.outings) || []).filter(function (x) { return x && x.date >= day; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; })[0];
+        if (o) {
+          var c = (st.courses || []).filter(function (x) { return x.id === o.courseId; })[0], p = o.date.split('-').map(Number), n = document.getElementById('fl-splash-next');
+          n.append('Next up: ' + ((c && c.name) || 'tee time'), document.createElement('br'), new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + (o.teeWindow ? ' at ' + String(o.teeWindow).split(',')[0] : ''));
+        }
+      } catch (_) {}
+      var bye = function () { s.classList.add('bye'); setTimeout(function () { s.remove(); }, 400); };
+      s.addEventListener('click', bye); setTimeout(bye, 2300);
+    })();
+  </script>
 
   <!-- Desktop Sidebar Navigation -->
   <aside class="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-fairway-800 text-cream-50 lg:sticky lg:top-0 lg:h-screen border-r border-fairway-900">
@@ -3421,20 +3516,28 @@
         });
         return list.concat(Object.values(more)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
       }
+      // Each course keeps the same picture. Add a real one here when somebody takes it: 'course-id': 'photos/name.jpg'
+      const FL_COURSE_PHOTOS = {};
+      function flCoursePhoto(id) {
+        const s = String(id || ''); let h = 2166136261;
+        for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+        return FL_COURSE_PHOTOS[s] || `photos/course${(h >>> 9) % 8 + 1}.jpg`;
+      }
       const flPastOpen = new Set(); // rounds this person has opened, so a refresh does not close them
       function flPastRoundsHtml(me) {
         const l = flPastRounds(), max = window._flPastMax || 12;
         let month = '';
-        return `<section id="fl-past-rounds" class="space-y-2.5">${l.slice(0, max).map(e => {
+        return `<section id="fl-past-rounds">${l.slice(0, max).map(e => {
           const course = getCourse(e.courseId), rs = e.rounds.slice().sort((a, b) => Number(a.gross) - Number(b.gross));
           const went = e.outing ? Object.keys(e.outing.rsvps || {}).filter(id => e.outing.rsvps[id] === 'in' && state.players.some(p => p.id === id) && !rs.some(r => r.playerId === id)) : [];
           const key = e.date + '|' + e.courseId + '|' + (e.outing ? e.outing.id : ''), m = String(e.date).slice(0, 7), [yy, mm] = m.split('-').map(Number);
           const head = m === month ? '' : `<h3 class="px-1 pt-2 text-base font-bold text-stone-600">${new Date(yy, mm - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h3>`;
           month = m;
           const n = new Set(rs.map(r => r.playerId)).size;
-          return `${head}<details class="card-club rounded-2xl" data-past-round="${escapeHtml(e.date)}" data-past-key="${escapeHtml(key)}" ${flPastOpen.has(key) ? 'open' : ''}>
-            <summary class="touch-target flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3"><span class="min-w-0"><span class="block text-base font-bold leading-snug text-fairway-900">${escapeHtml(course.name)}</span><span class="block text-sm text-stone-600">${escapeHtml(flTripDates(e.date))} · ${n ? n + (n === 1 ? ' score' : ' scores') : 'No scores'}</span></span><span aria-hidden="true" class="fl-chev shrink-0 text-3xl font-bold leading-none text-fairway-700">›</span></summary>
-            <div class="px-4 pb-3">
+          const mineR = rs.find(r => r.playerId === me.id), who = [...new Set(rs.map(r => r.playerId))].map(id => escapeHtml(flNick(id))).join(', ');
+          return `${head}<details class="border-t border-cream-300" data-past-round="${escapeHtml(e.date)}" data-past-key="${escapeHtml(key)}" ${flPastOpen.has(key) ? 'open' : ''}>
+            <summary class="touch-target flex cursor-pointer list-none items-center gap-3.5 py-3"><img src="${flCoursePhoto(e.courseId)}" alt="" loading="lazy" width="84" height="72" class="h-[72px] w-[84px] shrink-0 rounded-xl bg-fairway-100 object-cover"><span class="min-w-0 flex-1"><span class="font-serif block text-xl font-bold text-fairway-900" style="font-size:21px!important">${escapeHtml(course.name)}</span><span class="mt-0.5 block text-sm leading-snug text-stone-600">${n ? who : 'No scores'}<br>${escapeHtml(flTripDates(e.date))}</span></span>${mineR ? `<span class="font-serif text-2xl font-bold tabular-nums text-fairway-900" aria-label="You shot ${escapeHtml(mineR.gross)}">${escapeHtml(mineR.gross)}</span>` : ''}<span aria-hidden="true" class="fl-chev shrink-0 text-3xl font-bold leading-none text-fairway-700">›</span></summary>
+            <div class="pb-3">
             ${rs.length ? `<div class="divide-y divide-cream-200 border-t border-cream-200">${rs.map(r => { const p = getPlayer(r.playerId); return `<div class="py-2.5 flex items-center gap-3"><span class="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0 overflow-hidden" style="background:${p.color}">${flFace(p)}</span><span class="flex-1 min-w-0 truncate text-base font-bold text-fairway-900">${escapeHtml(flNick(r.playerId))}</span><span class="text-sm text-stone-600 tabular-nums">${flToParTxt(flRoundToPar(r))}</span><span class="w-10 text-right text-xl font-extrabold tabular-nums text-fairway-900">${escapeHtml(r.gross)}</span></div>`; }).join('')}</div>` : ''}
             ${went.length ? `<p class="mt-2 text-sm text-stone-600">No score saved: ${flJoin(went.map(id => escapeHtml(flNick(id))))}</p>` : ''}
             ${e.outing && (e.outing.teeWindow || hasPerm(me, 'manageTeeTimes')) ? `<div class="mt-1 flex items-center justify-between gap-3"><span class="text-sm text-stone-600">${e.outing.teeWindow ? 'Tee time: ' + escapeHtml(e.outing.teeWindow) : ''}</span>${hasPerm(me, 'manageTeeTimes') ? `<button type="button" data-past-del="${escapeHtml(e.outing.id)}" aria-label="Delete this tee time" class="touch-target shrink-0 px-2 text-sm font-bold text-stone-500 underline">Delete</button>` : ''}</div>` : ''}
@@ -3590,10 +3693,10 @@
             ${boss ? `<div class="flex flex-wrap gap-x-5"><button type="button" data-golf-edit="${escapeHtml(g.id)}" class="touch-target text-base font-bold text-fairway-700 underline">Edit</button>${onTee(g) ? '<span class="touch-target inline-flex items-center text-sm text-stone-600">On Tee times ✓</span>' : g.booked && !over ? `<button type="button" data-golf-tee="${escapeHtml(g.id)}" class="touch-target text-base font-bold text-fairway-700 underline">Put on Tee times</button>` : ''}</div>` : ''}</div>`;
         };
         const plan = (t.plan || []).map(p => ({ ...p, at: p.time || '99' }));
-        golf.filter(g => g.date && !onTee(g)).forEach(g => plan.push({ golf: g.id, date: g.date, at: g.time || '99', time: g.time, what: '⛳ ' + g.course + (g.booked ? '' : ' (not booked yet)') }));
+        golf.filter(g => g.date && !onTee(g)).forEach(g => plan.push({ golf: g.id, date: g.date, at: g.time || '99', time: g.time, what: g.course + (g.booked ? '' : ' (not booked yet)') }));
         if (t.start) (state.outings || []).filter(o => o.date >= t.start && o.date <= (t.end || t.start)).forEach(o => {
           const s = parseTeeTimeSlots(o.teeWindow)[0] || '', m = /^(\d+):(\d+)\s*([AP]M)/i.exec(s);
-          plan.push({ outing: o.id, date: o.date, at: m ? String(Number(m[1]) % 12 + (/p/i.test(m[3]) ? 12 : 0)).padStart(2, '0') + ':' + m[2] : '99', clock: s, what: '⛳ ' + getCourse(o.courseId).name });
+          plan.push({ outing: o.id, date: o.date, at: m ? String(Number(m[1]) % 12 + (/p/i.test(m[3]) ? 12 : 0)).padStart(2, '0') + ':' + m[2] : '99', clock: s, what: getCourse(o.courseId).name });
         });
         if (t.checkIn && t.start) plan.push({ golf: 'in', date: t.start, at: t.checkIn, time: t.checkIn, what: 'Check in' + (t.stay ? ' at ' + t.stay : '') });
         if (t.checkOut && t.start) plan.push({ golf: 'out', date: t.end || t.start, at: t.checkOut, time: t.checkOut, what: 'Check out' });
@@ -3601,7 +3704,7 @@
         const planDays = [...new Set(plan.map(p => p.date || ''))];
         container.innerHTML = `<div class="space-y-4">
           ${all.length > 1 ? `<div class="flex gap-2 overflow-x-auto scroll-clean pb-1">${all.map(x => `<button type="button" data-trip-pick="${escapeHtml(x.id)}" aria-pressed="${x === t}" class="touch-target shrink-0 rounded-xl border-2 px-4 text-base font-bold ${x === t ? 'bg-fairway-800 border-gold-400 text-white' : 'bg-white border-cream-300 text-fairway-900'}">${escapeHtml(x.name)}</button>`).join('')}</div>` : ''}
-          <section class="rounded-2xl p-5 bg-fairway-800 text-white">
+          <section class="ph-trip rounded-2xl p-5 pt-24 bg-fairway-800 text-white">
             <h2 class="font-serif text-3xl font-bold leading-tight break-words">${escapeHtml(t.name)}</h2>
             ${t.place ? `<p class="mt-1 text-lg text-cream-100">${escapeHtml(t.place)}</p>` : ''}
             <p class="mt-3 text-xl font-extrabold text-gold-300">${flTripDates(t.start, t.end) || 'Dates to be decided'}</p>
@@ -4352,31 +4455,7 @@
             ${showPast ? `<button type="button" data-tt-filter="upcoming" class="touch-target w-full rounded-xl border border-fairway-300 bg-white px-4 py-3 text-base font-bold text-fairway-800">‹ Back to the next round</button><h2 class="font-serif text-2xl font-bold text-fairway-900">Past rounds</h2>${flPastRoundsHtml(me)}` : !split.upcoming.length ? '<section class="card-club rounded-2xl p-6 text-center"><h2 class="font-serif text-xl font-bold text-fairway-900">Nothing is booked yet</h2><p class="mt-1 text-base text-stone-600">The next round shows here once it is booked.</p></section>' : flTeePagerHtml(split.upcoming, outing.id)}
 
             <!-- Hero Announcement Card with Crisp Country-Club SVG Backdrop -->
-            <section id="fl-tee-hero" class="${noTee ? 'hidden ' : ''}relative rounded-2xl overflow-hidden shadow-md border border-fairway-800/30 bg-fairway-800 text-cream-50">
-              <svg viewBox="0 0 1200 320" preserveAspectRatio="xMidYMid slice" class="absolute inset-0 w-full h-full opacity-55 pointer-events-none" aria-hidden="true">
-                <defs>
-                  <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#0f2e20"/>
-                    <stop offset="55%" stop-color="#1c523b"/>
-                    <stop offset="100%" stop-color="#2c6c4d"/>
-                  </linearGradient>
-                  <linearGradient id="sunGlow" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#d6ba7c" stop-opacity="0.45"/>
-                    <stop offset="100%" stop-color="#d6ba7c" stop-opacity="0"/>
-                  </linearGradient>
-                </defs>
-                <rect width="1200" height="320" fill="url(#skyGrad)"/>
-                <circle cx="980" cy="80" r="140" fill="url(#sunGlow)"/>
-                <path d="M0 205 Q280 150 560 198 T1200 175 L1200 320 L0 320 Z" fill="#174430"/>
-                <path d="M0 245 Q360 195 720 248 T1200 220 L1200 320 L0 320 Z" fill="#113424"/>
-                <path d="M620 250 Q800 225 990 255 Q900 295 690 290 Z" fill="#296e4f" opacity="0.7"/>
-                <path d="M770 258 Q830 248 890 264 Q850 282 785 278 Z" fill="#e6d6b3" opacity="0.28"/>
-                <line x1="920" y1="165" x2="920" y2="255" stroke="#f5ecd7" stroke-width="2" opacity="0.65"/>
-                <polygon points="920,165 958,176 920,188" fill="#c5a258" opacity="0.85"/>
-                <circle cx="1090" cy="145" r="24" fill="#0d291c" opacity="0.7"/>
-                <circle cx="1120" cy="155" r="30" fill="#0a1f16" opacity="0.75"/>
-                <circle cx="1060" cy="160" r="22" fill="#0d291c" opacity="0.7"/>
-              </svg>
+            <section id="fl-tee-hero" class="${noTee ? 'hidden ' : ''}ph-tee relative rounded-2xl overflow-hidden bg-fairway-800 text-cream-50">
 
               <div class="relative p-5 sm:p-7 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
                 <div class="space-y-2.5 max-w-2xl">
@@ -4691,7 +4770,7 @@
             <!-- Security: Personal 4-Digit PIN (Captain Reset) -->
             <div class="rounded-xl border border-cream-300 bg-white p-3 flex flex-wrap items-center justify-between gap-2">
               <div class="text-xs">
-                <div class="font-bold text-fairway-900">${target.pinHash ? '🔒 Personal PIN is set' : '🔓 No PIN set yet'}</div>
+                <div class="font-bold text-fairway-900">${target.pinHash ? 'Personal PIN is set' : 'No PIN set yet'}</div>
                 <div class="text-[11px] text-stone-500">${target.pinHash ? 'Reset lets them pick a new 4-digit PIN on next sign-in.' : 'They will be asked to create a PIN next time they tap their name.'}</div>
               </div>
               ${target.pinHash ? `<button type="button" id="em-reset-pin-btn" class="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold whitespace-nowrap shrink-0 transition">Reset PIN</button>` : ''}
@@ -5382,7 +5461,7 @@
             <!-- Handicap Estimate Hero + Low / High / Avg -->
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
               <div class="lg:col-span-5 flex flex-col gap-3.5">
-              <div class="flex-1 rounded-2xl p-5 bg-gradient-to-br from-fairway-900 via-fairway-800 to-fairway-700 text-cream-50 shadow-md border border-fairway-900 flex flex-col justify-between gap-3">
+              <div class="ph-sun flex-1 rounded-2xl p-5 bg-gradient-to-br from-fairway-900 via-fairway-800 to-fairway-700 text-cream-50 shadow-md border border-fairway-900 flex flex-col justify-between gap-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <div class="text-[10px] font-bold uppercase tracking-widest text-gold-300">Handicap</div>
@@ -5954,38 +6033,42 @@
         const mode = flLiveMode(), { main, sub, rows, home, others } = flBoardRows(mode), meId = state.currentPlayerId;
         const games = flTodayStableford().filter(g => g.courseId === home).length;
         const about = { net: 'Net takes off your handicap strokes. Lowest wins.', gross: 'Gross counts every shot. Lowest wins.', points: games === 1 ? 'Points from today’s Stableford game. Most wins.' : 'Stableford points with full handicaps. Most wins.', skins: 'Birdies or better. Most wins.' }[mode];
-        const move = (r, cid) => {
-          const ranks = flRankWas[mode + cid] = flRankWas[mode + cid] || {}, n = Number(String(r.pos).replace('T', '')), o = ranks[r.player.id] || (ranks[r.player.id] = { n, d: 0, at: 0 });
-          if (o.n !== n) { o.d = o.n - n; o.n = n; o.at = Date.now(); }
-          return o.d && Date.now() - o.at < 600000 ? `<small class="tb-move ${o.d > 0 ? 'up' : 'down'}" aria-label="${o.d > 0 ? 'up' : 'down'} ${Math.abs(o.d)}">${o.d > 0 ? '▲' : '▼'}${Math.abs(o.d)}</small>` : '';
+        const list = (all, cid, title) => {
+          const c = getCourse(cid), late = all.some(r => r.holes.some(h => Number(h.hole) > 9)), nine = window._flNine && late ? window._flNine : late ? 'back' : 'front';
+          const hs = Array.from({ length: 9 }, (_, i) => i + (nine === 'back' ? 10 : 1)), toPar = mode === 'net' || mode === 'gross';
+          const num = (v, k, sign, plain) => `<i class="${plain ? '' : v < 0 ? 'r' : 'g'}${flTile(k, String(v))}">${sign && v > 0 ? '+' : sign && v < 0 ? '−' : ''}${toPar || sign ? Math.abs(v) : v}</i>`;
+          const line = r => {
+            const id = r.player.id, src = flScoresFor(id), hcp = getCourseHandicap(getPlayerIndex(id), c, src.tee), k = mode + id + cid, nick = flNick(id);
+            const got = Object.fromEntries(r.holes.map(h => [Number(h.hole), Number(h.score) - flPar(c, Number(h.hole)) - (mode === 'net' ? flStrokesOnHole(c, hcp, Number(h.hole)) : 0)]));
+            const f = Object.keys(got).filter(h => h < 10).length, b = Object.keys(got).length - f, tenFirst = b > 0 && f < 9 && (f === 0 || b === 9);
+            const order = Array.from({ length: 18 }, (_, i) => tenFirst ? (i + 9) % 18 + 1 : i + 1);
+            let run = 0; const cum = {};
+            order.forEach(h => { if (got[h] !== undefined) { run += got[h]; cum[h] = run; } });
+            const m = main[1](r), n = mode === 'points' ? r.ptsThru : r.thru, th = n === 18 ? 'finished' : 'thru ' + n, open = state.liveLbExpandedId === id;
+            const cell = h => { if (got[h] === undefined) { flTile(k + h, ''); return '<span></span>'; } const x = r.holes.find(y => Number(y.hole) === h); return `<span>${toPar ? num(cum[h], k + h) : `<i class="${Number(x.score) < flPar(c, h) ? 'r' : ''}${flTile(k + h, String(x.score))}">${Number(x.score)}</i>`}</span>`; };
+            const tot = mode === 'net' ? num(r.netVsPar, k + 't', true) : mode === 'gross' ? num(r.grossVsPar, k + 't', true) : `<i class="${flTile(k + 't', m).trim()}">${m}</i>`;
+            return `<button type="button" class="bb-row${id === meId ? ' me' : ''}" data-livelb-row="${id}" aria-expanded="${open}" aria-label="${escapeHtml(`${r.pos}, ${nick}, ${main[0]} ${m}, ${th}`)}"><span>${String(r.pos).replace('T', '')}</span><span class="bb-name"><span style="font-size:${nick.length > 11 ? 14 : nick.length > 8 ? 16 : 18}px">${escapeHtml(nick)}</span></span>${hs.map(cell).join('')}<span class="bb-tot">${tot}</span></button>${open ? `<div class="tb-card">${renderMiniScorecardHtml(r.holes)}</div>` : ''}`;
+          };
+          return `<div class="bb"><div class="bb-top"><div class="min-w-0">${title}<p>${escapeHtml(c.name)}</p></div>${late ? `<button type="button" data-bb-nine="${nine === 'back' ? 'front' : 'back'}">${nine === 'back' ? 'Front 9' : 'Back 9'}</button>` : ''}</div>
+            <div class="bb-in"><div class="bb-row bb-hd"><span></span><span class="bb-name">Hole</span>${hs.map(h => `<span>${h}</span>`).join('')}<span class="bb-tot">${{ net: 'Net', gross: 'Tot', points: 'Pts', skins: 'Bird' }[mode]}</span></div><div class="bb-row bb-hd"><span></span><span class="bb-name">Par</span>${hs.map(h => `<span>${flPar(c, h)}</span>`).join('')}<span class="bb-tot"></span></div>
+            ${all.map(line).join('')}${all.length < 4 ? `<div class="bb-row" aria-hidden="true">${'<span></span>'.repeat(12)}</div>`.repeat(4 - all.length) : ''}</div></div>`;
         };
-        const list = (rows, cid) => `
-          <div class="tb-cols" aria-hidden="true"><span>Pos</span><span></span><span>Thru</span><span>${sub[0]}</span><span>${main[0]}</span></div>
-          ${rows.map(r => {
-            const id = r.player.id, m = main[1](r), x = sub[1](r), n = mode === 'points' ? r.ptsThru : r.thru, th = n === 18 ? 'F' : String(n);
-            const open = state.liveLbExpandedId === id && flCanSee(id), k = mode + id;
-            return `<button type="button" class="tb-row${r.pos === rows[0].pos ? ' lead' : ''}${id === meId ? ' me' : ''}" data-livelb-row="${id}" aria-label="${escapeHtml(`${r.pos}, ${flNick(id)}, ${main[0]} ${m}, ${th === 'F' ? 'finished' : 'thru ' + th}`)}">
-              <span class="tb-pos">${r.pos}${move(r, cid)}</span><span class="tb-name">${flFacePic(r.player)}<b${flNick(id).length > 10 ? ' style="font-size:18px"' : ''}>${escapeHtml(flNick(id))}</b></span>
-              <span class="tb-sub${flTile(k + 't', th)}" data-thru>${th}</span><span class="tb-sub${flUnder(x)}${flTile(k + 's', x)}">${x}</span><span class="tb-main${flUnder(m)}${flTile(k + 'm', m)}">${m}</span></button>${open ? `<div class="tb-card">${renderMiniScorecardHtml(r.holes)}</div>` : ''}`;
-          }).join('')}`;
-        const body = rows.length ? list(rows, home) : `
-          <p class="tb-wait">No scores yet today. Names go up on the board when someone saves their first hole.</p>`;
+        const how = { net: 'Running score after handicap strokes. Red is under par, green is even or over.', gross: 'Running score, every shot counted. Red is under par, green is even or over.', points: 'The cards show the score on each hole.', skins: 'The cards show the score on each hole. Red is a birdie or better.' }[mode];
+        const empty = `<div class="bb"><div class="bb-top"><div><h2>LEADERS</h2><p>${home ? escapeHtml(getCourse(home).name) : 'The first tee is open'}</p></div></div><div class="bb-in"><p style="padding:26px 14px;font-size:20px;font-weight:600;line-height:1.25;text-align:center">No scores yet today. Names go up on the board when someone saves their first hole.</p></div></div>`;
         return `<div class="tb">
-          <div class="tb-face">
-            <div class="tb-head"><div class="min-w-0"><h2>Leaderboard</h2></div>${rows.length ? '<span class="tb-live"><i></i>Live</span>' : ''}</div>
-            <p class="tb-lede">${rows.length ? escapeHtml(flBoardLede(mode, rows)) : 'The first tee is open'}${home ? `<br><span id="tb-course" style="color:#dce8e1;font-size:17px">${escapeHtml(getCourse(home).name)}</span>` : ''}</p>
+          <div class="bb-scene">${rows.length ? list(rows, home, '<h2>LEADERS</h2>') : empty}<div class="bb-legs"></div></div>
+          <div class="tb-face" style="border-top-width:1px">
+            <p class="tb-lede" style="color:var(--fl-ink);font-size:23px;font-weight:700">${rows.length ? escapeHtml(flBoardLede(mode, rows)) : 'The first tee is open'}</p>
             <div class="tb-modes" role="group" aria-label="Rank by">${[['net', 'Net'], ['gross', 'Gross'], ['points', 'Points'], ['skins', 'Birdies']].map(([k, l]) => `<button type="button" data-livelb-mode="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
-            ${body}
-            <p class="tb-wait" id="livelb-about" style="font-size:16px">${about}${rows.some(r => r.player.id === meId) ? ' Tap your name to see your holes.' : ''}</p>
+            <p class="tb-wait" id="livelb-about">${about}${rows.length ? ' ' + how + ' Tap a name to see his card.' : ''}</p>
           </div>
           ${flBoardGamesHtml()}
-          ${others.map((o, i) => `<div class="tb-face" data-tb-other="${escapeHtml(o.cid)}" style="margin-top:-5px">${i ? '' : '<p style="padding:0 4px 2px;font-size:17px;color:#dce8e1">Also playing today</p>'}<h3 style="padding:0 4px 8px">${escapeHtml(getCourse(o.cid).name)}</h3>${list(o.rows, o.cid)}</div>`).join('')}
-          <svg class="tb-hill" viewBox="0 0 360 74" preserveAspectRatio="xMidYMin slice" aria-hidden="true"><path d="M52 0h11v44H52zM297 0h11v44h-11z" fill="#0a2a1e"/><path d="M0 44C60 22 120 30 180 38s120 8 180-8v44H0z" fill="#3f8f5b"/><path d="M0 58c70-16 150-4 210 0s110 0 150-8v24H0z" fill="#2c7547"/><path d="M196 48c12-7 42-7 50 0 4 6-10 9-26 9s-32-3-24-9z" fill="#ecdcae"/><path d="M150 8v38" stroke="#fff" stroke-width="2.4"/><path d="M151 8l24 7-24 8z" fill="#c4122f"/><ellipse cx="150" cy="46.500" rx="6" ry="1.800" fill="#0a2a1e"/></svg>
+          ${others.map((o, i) => `<div data-tb-other="${escapeHtml(o.cid)}" class="bb-flat">${i ? '' : '<p style="padding:4px 2px 8px;font-size:22px;font-weight:700">Also playing today</p>'}${list(o.rows, o.cid, '')}</div>`).join('')}
         </div>`;
       }
       function flBoardGamesHtml() {
         const nicks = ids => ids.map(id => escapeHtml(flNick(id))).join(' + ');
-        const top = (icon, name, st) => `<span class="tb-game-top"><span>${icon} ${name}</span><small>${st}</small></span>`;
+        const top = (icon, name, st) => `<span class="tb-game-top"><span>${name}</span><small>${st}</small></span>`;
         const line = txt => `<span class="tb-t" style="justify-content:flex-start;padding:6px 10px;font-size:19px;font-weight:600;line-height:1.2">${txt}</span>`;
         const out = flTodayGroupGames().filter(g => g.date === flToday()).map(g => {
           const r = flGameResult(g), meta = FL_ALL_GAMES[g.type], started = r.rows.some(x => x.thru) || r.doneHoles.length;
@@ -6053,10 +6136,10 @@
           box.querySelectorAll('[data-livelb-mode]').forEach(b => b.addEventListener('click', () => { state.liveLbMode = b.dataset.livelbMode; state.liveLbDay = flToday(); saveState(); flPaintBoard(); }));
           box.querySelectorAll('[data-livelb-row]').forEach(row => row.addEventListener('click', () => {
             const pid = row.dataset.livelbRow;
-            if (!flCanSee(pid)) { showToast('Hole-by-hole scores are private.', 'gold'); return; }
             state.liveLbExpandedId = state.liveLbExpandedId === pid ? null : pid;
             flPaintBoard();
           }));
+          box.querySelectorAll('[data-bb-nine]').forEach(b => b.addEventListener('click', () => { window._flNine = b.dataset.bbNine; flPaintBoard(); }));
           box.querySelectorAll('[data-tb-game]').forEach(b => b.addEventListener('click', () => { (window._flFold = window._flFold || {})[b.dataset.tbGame] = true; flOpenGamesView('today'); }));
         }
         const slot = document.getElementById('fl-tick-slot');
@@ -6096,7 +6179,7 @@
           const book = document.createElement('button');
           book.type = 'button'; book.dataset.openRulebook = '';
           book.className = 'touch-target w-full rounded-xl border border-fairway-300 bg-white px-4 py-3 text-[15px] font-bold text-fairway-800';
-          book.textContent = '📖 Rule book: what do I do now?';
+          book.textContent = 'Rule book: what do I do now?';
           if (hud) root.querySelector('#fl-tick-slot').after(book); else root.appendChild(book);
         }
         if (flCaddyView !== 'groups') flPaintBoard();
@@ -6108,7 +6191,7 @@
       // The Times screen keeps one line that leads to the board
       function flBoardLinkHtml() {
         const mode = flLiveMode(), b = flBoardRows(mode), rows = b.rows.length ? b.rows : (b.others[0] || { rows: [] }).rows;
-        return rows.length ? `<button type="button" data-open-board class="tb w-full text-left"><span class="tb-face flex items-center justify-between gap-3" style="padding:12px"><span><span style="display:block;font-size:24px;font-weight:800;line-height:1.1">Live leaderboard</span><span style="display:block;font-size:18px;font-weight:600;color:#f6dc9c">${escapeHtml(flBoardLede(mode, rows))}</span></span><span class="tb-t" style="padding:0 14px;font-size:19px;font-weight:700">Open</span></span></button>` : '';
+        return rows.length ? `<button type="button" data-open-board class="tb w-full text-left"><span class="tb-face flex items-center justify-between gap-3" style="padding:12px"><span><span style="display:block;font-size:24px;font-weight:800;line-height:1.1">Live leaderboard</span><span style="display:block;font-size:18px;font-weight:600;color:#55605a">${escapeHtml(flBoardLede(mode, rows))}</span></span><span class="tb-t" style="padding:0 14px;font-size:19px;font-weight:700">Open</span></span></button>` : '';
       }
 
       function renderLeaderboardTab(container) {
@@ -7921,7 +8004,7 @@
               <div class="flex items-center">
                 <button type="button" data-sr-side="${k}" ${already[k] ? 'disabled' : ''} aria-pressed="${on}" class="touch-target flex-1 min-w-0 flex items-center gap-3 text-left px-3 py-2.5">
                   <span class="w-6 h-6 shrink-0 rounded-md border-2 flex items-center justify-center text-sm font-black ${on ? 'bg-fairway-700 border-fairway-700 text-white' : 'border-stone-300 bg-white'}">${on ? '✓' : ''}</span>
-                  <span class="min-w-0"><span class="block text-sm font-bold text-fairway-900">${g.icon} ${g.name}</span><span class="block text-xs text-stone-500">${already[k] ? 'Already set up for today. You are in.' : joins[k] ? `On for today with ${names((joins[k].players || []).filter(id => state.players.some(p => p.id === id)))}. Tap to join.` : g.short}</span></span>
+                  <span class="min-w-0"><span class="block text-sm font-bold text-fairway-900">${g.name}</span><span class="block text-xs text-stone-500">${already[k] ? 'Already set up for today. You are in.' : joins[k] ? `On for today with ${names((joins[k].players || []).filter(id => state.players.some(p => p.id === id)))}. Tap to join.` : g.short}</span></span>
                 </button>
                 <button type="button" data-sr-rules="${k}" aria-expanded="${open}" class="touch-target px-3 text-xs font-bold text-fairway-700">${open ? 'Hide' : 'Rules'}</button>
               </div>
@@ -7966,7 +8049,7 @@
               <div class="flex items-center justify-between pt-2 border-t border-cream-200">
                 <button type="button" id="sr-back-3" class="px-4 py-2 rounded-xl border border-cream-300 text-xs font-semibold text-stone-600 hover:bg-cream-100">← Back</button>
                 <button type="button" id="sr-launch-btn" class="px-6 py-3 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-xs font-extrabold shadow-md transition inline-flex items-center gap-1.5">
-                  ⛳ Start Round
+                  Start Round
                 </button>
               </div>
             </div>
@@ -8207,7 +8290,7 @@
 
               <div class="grid grid-cols-3 items-center gap-2 text-center tabular-nums">
                 <div class="rounded-xl bg-white/10 border border-white/15 py-2.5 px-2">
-                  <div class="text-[10px] uppercase tracking-widest text-emerald-300 font-bold">Front${fcb.isCustomFront ? ' ✓' : ''}</div>
+                  <div class="text-[10px] uppercase tracking-widest text-fairway-100 font-bold">Front${fcb.isCustomFront ? ' ✓' : ''}</div>
                   <div class="text-2xl sm:text-3xl font-bold text-white leading-tight" id="fl-yd-front">${fcb.front}</div>
                   <div class="text-[9px] text-fairway-200">yds</div>
                 </div>
@@ -8215,11 +8298,11 @@
                   <div class="text-[10px] uppercase tracking-widest text-gold-300 font-bold">Middle</div>
                   <div class="text-4xl sm:text-5xl font-extrabold text-white leading-none tracking-tight" id="fl-yd-center">${fcb.center}</div>
                   <div class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gold-400 text-fairway-900 text-[10px] font-extrabold">
-                    PLAYS&nbsp;<span data-fl="plays">${playsLike}</span>y
+                    Plays&nbsp;<span data-fl="plays">${playsLike}</span>y
                   </div>
                 </div>
                 <div class="rounded-xl bg-white/10 border border-white/15 py-2.5 px-2">
-                  <div class="text-[10px] uppercase tracking-widest text-amber-300 font-bold">Back${fcb.isCustomBack ? ' ✓' : ''}</div>
+                  <div class="text-[10px] uppercase tracking-widest text-fairway-100 font-bold">Back${fcb.isCustomBack ? ' ✓' : ''}</div>
                   <div class="text-2xl sm:text-3xl font-bold text-white leading-tight" id="fl-yd-back">${fcb.back}</div>
                   <div class="text-[9px] text-fairway-200">yds</div>
                 </div>
@@ -8279,7 +8362,7 @@
               </div>
             ` : `
               <!-- Pre-Round: ONE Single Start Round CTA (zero duplicates) -->
-              <section class="rounded-2xl p-5 bg-gradient-to-br from-fairway-900 via-fairway-800 to-fairway-700 text-cream-50 border border-gold-400/50 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <section class="ph-sun rounded-2xl p-5 bg-gradient-to-br from-fairway-900 via-fairway-800 to-fairway-700 text-cream-50 border border-gold-400/50 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div class="min-w-0">
                   <div class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gold-300">
                     <i data-lucide="flag" class="w-3 h-3"></i> Pre-Round Setup
@@ -8288,7 +8371,7 @@
                   <p class="text-xs text-fairway-100/90 mt-1 max-w-md">Auto-detect your course via GPS, confirm tees &amp; starting hole, then jump straight into your live map, green yardages, and club recommendations.</p>
                 </div>
                 <button type="button" id="caddy-start-round-banner-btn" class="touch-target px-6 py-3.5 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-sm font-extrabold shadow-lg inline-flex items-center justify-center gap-2 shrink-0 transition w-full sm:w-auto">
-                  ⛳ Start Round
+                  Start Round
                 </button>
               </section>
             `}
@@ -8298,7 +8381,7 @@
               <div class="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div class="flex items-center gap-1.5 overflow-x-auto scroll-clean">
                   <button type="button" id="hud-jump-gamelab" class="px-3 py-1.5 rounded-xl border border-cream-300 bg-white hover:border-fairway-400 text-fairway-800 text-xs font-semibold shrink-0 transition">Stats and practice</button>
-                  <button type="button" id="hud-jump-poker" class="px-3 py-1.5 rounded-xl border border-gold-300 bg-gold-50 hover:bg-gold-100 text-fairway-900 text-xs font-bold shrink-0 transition">♠ Poker &amp; CTP</button>
+                  <button type="button" id="hud-jump-poker" class="px-3 py-1.5 rounded-xl border border-gold-300 bg-gold-50 hover:bg-gold-100 text-fairway-900 text-xs font-bold shrink-0 transition">Poker &amp; CTP</button>
                 </div>
                 <div class="flex items-center gap-2 text-[11px] font-semibold">
                   <button type="button" id="fl-course-setup" class="touch-target text-fairway-700 hover:text-fairway-900 underline decoration-cream-300 underline-offset-2">Course setup</button>
@@ -9649,10 +9732,10 @@
       }
 
       const FL_GAME_META = {
-        bestball: { icon: '🤝', name: 'Team Best Ball' },
-        stableford: { icon: '⭐', name: 'Stableford' },
-        skins: { icon: '💰', name: 'Skins' },
-        wolf: { icon: '🐺', name: 'Wolf' }
+        bestball: { icon: '', name: 'Team Best Ball' },
+        stableford: { icon: '', name: 'Stableford' },
+        skins: { icon: '', name: 'Skins' },
+        wolf: { icon: '', name: 'Wolf' }
       };
 
       function flGameHoles(g) {
@@ -10288,49 +10371,49 @@
         { name: 'Side bets', note: 'Add these on top of any game', games: ['poker', 'ctp'] }
       ];
       const FL_ALL_GAMES = {
-        bestball: { icon: '🤝', name: 'Team Best Ball', level: 'Easy', short: 'Your team counts its best score', players: '3 or more', min: 3, max: 99, stake: '$ each', strokes: true,
+        bestball: { icon: '', name: 'Team Best Ball', level: 'Easy', short: 'Your team counts its best score', players: '3 or more', min: 3, max: 99, stake: '$ each', strokes: true,
           goal: 'Post the lowest score as a team.',
           steps: ['Split into two or more teams.', 'Everyone plays their own ball the whole way.', 'On each hole, only your team’s <strong>best score</strong> counts. You can also choose to count the best 2.'],
           win: ['<strong>Stroke play:</strong> lowest team total after the last hole.', '<strong>Match play</strong> (2 teams): the lower team score wins each hole. Win the most holes.'],
           money: 'The winning team splits the pot. If every team ties, nobody pays.',
           example: 'You make a 6 and your partner makes a 4. Your team’s score is 4.',
           app: 'Just enter scores. A hole counts once everyone on the team has one.' },
-        sixes: { icon: '🔄', name: 'Sixes', level: 'Easy', short: 'New partner every 6 holes', players: 'Exactly 4, for 18 holes', min: 4, max: 4, stake: '$ each', strokes: true,
+        sixes: { icon: '', name: 'Sixes', level: 'Easy', short: 'New partner every 6 holes', players: 'Exactly 4, for 18 holes', min: 4, max: 4, stake: '$ each', strokes: true,
           goal: 'Win holes with three different partners.',
           steps: ['Play two against two.', 'Change partners after holes 6 and 12, so you team up with everyone once.', 'On each hole, compare the <strong>best score</strong> from each side. The lower one wins.'],
           win: ['Win a hole: <strong>1 point</strong> for you and your partner.', 'Tie a hole: <strong>half a point</strong> for everyone.', 'Most points after 18 wins.'],
           money: 'The player with the most points takes the whole pot. Ties split it.',
           example: 'You and Bob win 4 of the first 6 holes and lose 2. You each have 4 points, and the other two have 2. Now you switch partners.',
           app: 'Partners switch on their own, and points fill in from the scores. The High-Low option compares each side’s worse score too.' },
-        stableford: { icon: '⭐', name: 'Stableford', level: 'Easy', short: 'Points on every hole', players: '2 or more', min: 2, max: 99, stake: '$ each', strokes: true,
+        stableford: { icon: '', name: 'Stableford', level: 'Easy', short: 'Points on every hole', players: '2 or more', min: 2, max: 99, stake: '$ each', strokes: true,
           goal: 'Collect the most points. High score wins here.',
           steps: ['Play your own ball as normal.', 'Each hole gives you points for your score after strokes.', 'Out of the hole? Pick up. A blow-up costs you no more than a double bogey.'],
           win: ['Double bogey or worse <strong>0</strong> · Bogey <strong>1</strong> · Par <strong>2</strong>', 'Birdie <strong>3</strong> · Eagle <strong>4</strong> · Albatross <strong>5</strong>'],
           money: 'The player with the most points takes the pot. Ties split it.',
           example: 'You make a 5 on a par 4 where you get a stroke. That counts as a 4, which is par, so you get 2 points.',
           app: 'Just enter scores. If you pick up, enter a high score like 10 so you get 0 points.' },
-        skins: { icon: '💰', name: 'Skins', level: 'Easy', short: 'Win the hole. Ties roll over', players: '2 or more', min: 2, max: 99, stake: '$ per hole', strokes: true,
+        skins: { icon: '', name: 'Skins', level: 'Easy', short: 'Win the hole. Ties roll over', players: '2 or more', min: 2, max: 99, stake: '$ per hole', strokes: true,
           goal: 'Win holes outright. Each hole you win is a skin.',
           steps: ['Play your own ball as normal.', 'The <strong>lowest score by itself</strong> wins the hole.', 'If two or more tie for low, nobody wins. The skin <strong>rolls over</strong>, so the next hole is worth one more.', 'It keeps rolling until someone wins a hole outright.'],
           win: ['No ties before it: the hole is worth <strong>1 skin</strong>.', 'After one tied hole: <strong>2 skins</strong>. After two: <strong>3 skins</strong>, and so on.', 'If the last hole is tied, the skins left over are not won.'],
           money: 'Play for points, or for dollars per hole. With dollars, each other player pays the winner that amount for every skin.',
           example: 'Four of you play $1 a hole. Holes 1 and 2 are tied, and you win hole 3. That is 3 skins, so each of the other three pays you $3 and you are up $9.',
           app: 'Just enter scores. A hole counts once everyone in the game has a score, and the roll over is worked out for you.' },
-        wolf: { icon: '🐺', name: 'Wolf', level: 'Trickier', short: 'Pick a partner or go alone', players: 'Exactly 4', min: 4, max: 4, stake: '$ per point', strokes: true,
+        wolf: { icon: '', name: 'Wolf', level: 'Trickier', short: 'Pick a partner or go alone', players: 'Exactly 4', min: 4, max: 4, stake: '$ per point', strokes: true,
           goal: 'Collect the most points by choosing well when you are the wolf.',
           steps: ['One player is the <strong>wolf</strong> on each hole. The turn passes in tee order.', 'The others tee off. After watching, the wolf <strong>picks a partner</strong>, or goes alone against all three.', 'Finish the hole. The best score on each side is compared.', 'On the last two holes, whoever is in last place is the wolf.'],
           win: ['Wolf and partner win: <strong>2 points each</strong>.', 'The other two win: <strong>3 points each</strong>.', 'The wolf wins alone: <strong>4 points</strong>.', 'The wolf loses alone: <strong>1 point</strong> to each opponent.', 'Tied hole: no points.'],
           money: 'At the end, compare points with each player. The one with fewer pays the difference times the stake.',
           example: 'You are the wolf and pick Bob. Your side’s best is 4 and theirs is 5, so you and Bob get 2 points each. At $1 a point, the other two each owe you $2 and owe Bob $2.',
           app: 'On the Games screen, tap who the wolf picked on every hole. A hole without a pick does not count.' },
-        poker: { icon: '♠', name: 'Putting Poker', level: 'Easy', short: 'Good putting earns cards', players: 'Any number', min: 1, max: 99, stake: '$ per nine',
+        poker: { icon: '', name: 'Putting Poker', level: 'Easy', short: 'Good putting earns cards', players: 'Any number', min: 1, max: 99, stake: '$ per nine',
           goal: 'Putt well to earn cards, then make the best poker hand.',
           steps: ['Earn cards on every green (see below).', 'When the putts are in, go to <strong>Games</strong>, then <strong>Putting Poker</strong>, and tap <strong>Deal</strong>. The front 9 and back 9 are separate hands.', 'You see only your own cards. Trade in up to 2, or keep them all.', 'When everyone is ready, tap <strong>Final Call</strong> to show all the hands. The best 5 cards win.'],
           win: ['1 putt, or a chip-in: <strong>2 cards</strong>', '2 putts: <strong>1 card</strong>', '3 putts or more: <strong>no cards</strong>'],
           money: 'Each nine has its own pot. Best hand over all 18 is for bragging rights.',
           example: 'On the front nine you have three 1-putts, five 2-putts and one 3-putt. That is 6 + 5 + 0 = 11 cards to make your best 5 from.',
           app: 'Enter your putts with each score, and your cards are counted for you.' },
-        ctp: { icon: '🎯', name: 'Closest to the Pin', level: 'Easy', short: 'Best tee shot on the par 3s', players: 'Any number', min: 1, max: 99, stake: '$ each',
+        ctp: { icon: '', name: 'Closest to the Pin', level: 'Easy', short: 'Best tee shot on the par 3s', players: 'Any number', min: 1, max: 99, stake: '$ each',
           goal: 'Hit your tee shot closest to the hole on a par 3.',
           steps: ['On each par 3, everyone hits their tee shot.', 'Your ball must be <strong>on the green</strong> to count, unless the captain says otherwise.', 'No tape needed. Before anyone putts, <strong>one person</strong> walks heel to toe from the hole to each ball and counts the steps. A quarter, half or three-quarter step counts too.', 'That same person paces every ball on the hole, so shoe size makes no difference.', 'More than one group? Pick pacers with about the same shoe size.'],
           win: ['Fewest steps wins the hole.', 'Tied? Pace both balls again.'],
@@ -10375,7 +10458,7 @@
         const box = document.createElement('div');
         box.innerHTML = flLearnHtml();
         box.querySelectorAll('[data-fl-rule^="words-"] dt').forEach((dt, i) => out.push({ id: 'w' + i, kind: 'word', t: dt.innerHTML, d: dt.nextElementSibling.innerHTML, title: flRbNorm(dt.innerHTML), keys: '', body: flRbNorm(dt.nextElementSibling.innerHTML) }));
-        Object.keys(FL_ALL_GAMES).forEach(k => { const g = FL_ALL_GAMES[k]; out.push({ id: 'g' + k, kind: 'game', game: k, t: g.icon + ' ' + g.name, title: flRbNorm(g.name), keys: 'game rules', body: flRbNorm(g.goal + ' ' + g.steps.join(' ')) }); });
+        Object.keys(FL_ALL_GAMES).forEach(k => { const g = FL_ALL_GAMES[k]; out.push({ id: 'g' + k, kind: 'game', game: k, t: g.name, title: flRbNorm(g.name), keys: 'game rules', body: flRbNorm(g.goal + ' ' + g.steps.join(' ')) }); });
         return flRbIndex = out;
       }
       // One wrong, missing or extra letter is forgiven in longer words
@@ -10429,7 +10512,7 @@
           let html;
           if (!q) {
             const groups = [...new Set(FL_RULEBOOK.map(x => x.g))], all = flRbAll();
-            html = `<div class="grid grid-cols-2 gap-2">${FL_RB_CHIPS.map(([i, l, s]) => `<button type="button" data-rb-chip="${s}" class="touch-target rounded-2xl border border-cream-300 bg-white px-3 py-3 text-left text-[16px] font-bold text-fairway-900">${i} ${l}</button>`).join('')}</div>
+            html = `<div class="grid grid-cols-2 gap-2">${FL_RB_CHIPS.map(([i, l, s]) => `<button type="button" data-rb-chip="${s}" class="touch-target rounded-2xl border border-cream-300 bg-white px-3 py-3 text-left text-[16px] font-bold text-fairway-900">${l}</button>`).join('')}</div>
               ${groups.map(g => `<h3 class="font-serif text-xl font-bold text-fairway-900 pt-5 pb-2">${g}</h3><div class="space-y-2">${all.filter(e => e.kind === 'rule' && e.x.g === g).map(e => flRbItem(e)).join('')}</div>`).join('')}`;
           } else {
             const found = flRbSearch(q);
@@ -10455,9 +10538,9 @@
 
       function flLearnHtml() {
         const open = window._flRulesOpen = window._flRulesOpen || {};
-        const row = (k, icon, name, sub, html, level) => `<details data-fl-rule="${k}" ${open[k] ? 'open' : ''} class="group"><summary class="touch-target flex items-center gap-3 cursor-pointer list-none py-3"><span class="text-xl w-7 text-center shrink-0">${icon}</span><span class="flex-1 min-w-0"><span class="block text-sm font-bold text-fairway-900">${name}</span><span class="block text-xs text-stone-500">${sub}</span></span>${level ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${level === 'Easy' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${level}</span>` : ''}<span aria-hidden="true" class="text-stone-400 text-lg leading-none transition-transform group-open:rotate-90">›</span></summary><div class="pb-4">${html}</div></details>`;
+        const row = (k, icon, name, sub, html, level) => `<details data-fl-rule="${k}" ${open[k] ? 'open' : ''} class="group"><summary class="touch-target flex items-center gap-3 cursor-pointer list-none py-3"><span class="flex-1 min-w-0"><span class="block text-sm font-bold text-fairway-900">${name}</span><span class="block text-xs text-stone-500">${sub}</span></span>${level ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${level === 'Easy' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${level}</span>` : ''}<span aria-hidden="true" class="text-stone-400 text-lg leading-none transition-transform group-open:rotate-90">›</span></summary><div class="pb-4">${html}</div></details>`;
         return `<div id="fl-rules" class="space-y-4">
-          <button type="button" data-open-rulebook class="w-full text-left rounded-2xl bg-fairway-900 text-white px-4 py-4"><span class="block font-serif text-xl font-bold">📖 Rule book</span><span class="block text-sm text-fairway-100">Water, lost ball, cart path? Search for what happened.</span></button>
+          <button type="button" data-open-rulebook class="w-full text-left rounded-2xl bg-fairway-900 text-white px-4 py-4"><span class="block font-serif text-xl font-bold">Rule book</span><span class="block text-sm text-fairway-100">Water, lost ball, cart path? Search for what happened.</span></button>
           <p class="text-sm text-stone-600">New to these? Start with <strong>Team Best Ball</strong> or <strong>Stableford</strong>, and add <strong>Closest to the Pin</strong> for fun.</p>
           ${FL_GAME_TYPES.map(c => `<section class="card-club rounded-2xl px-4 pt-4 pb-1"><h2 class="font-serif text-lg font-bold text-fairway-900">${c.name}</h2><p class="text-xs text-stone-500">${c.note}</p><div class="mt-1 divide-y divide-cream-200">${c.games.map(k => { const g = FL_ALL_GAMES[k]; return row(k, g.icon, g.name, g.short, flRulesHtml(k) + `<button type="button" data-fl-add="${k}" class="touch-target mt-3 w-full rounded-xl bg-fairway-700 text-white text-sm font-bold">Set up ${g.name}</button>`, g.level); }).join('')}</div></section>`).join('')}
           <section class="card-club rounded-2xl px-4 pt-4 pb-1"><h2 class="font-serif text-lg font-bold text-fairway-900">Golf words</h2><p class="text-xs text-stone-500">Tap a group to see what the words mean.</p><div class="divide-y divide-cream-200">${row('words-0', '⛳', 'Scores', 'Par, birdie, bogey and the rest', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Par</dt><dd>The score a good player should make on a hole. Most holes are par 3, 4 or 5.</dd></div><div><dt class="font-bold text-fairway-900">Birdie</dt><dd>One under par. A 3 on a par 4.</dd></div><div><dt class="font-bold text-fairway-900">Eagle</dt><dd>Two under par. A 3 on a par 5.</dd></div><div><dt class="font-bold text-fairway-900">Albatross</dt><dd>Three under par. Very rare. Also called a double eagle.</dd></div><div><dt class="font-bold text-fairway-900">Hole in one</dt><dd>The tee shot goes in the hole. Also called an ace.</dd></div><div><dt class="font-bold text-fairway-900">Bogey</dt><dd>One over par. A 5 on a par 4.</dd></div><div><dt class="font-bold text-fairway-900">Double bogey</dt><dd>Two over par. A 6 on a par 4.</dd></div><div><dt class="font-bold text-fairway-900">Even, or E</dt><dd>Your total is exactly par.</dd></div><div><dt class="font-bold text-fairway-900">Thru</dt><dd>How many holes a player has finished. F means all done.</dd></div><div><dt class="font-bold text-fairway-900">Snowman</dt><dd>An 8 on one hole, because an 8 looks like a snowman.</dd></div></dl>`)}${row('words-1', '⚖️', 'Handicaps and strokes', 'How different players compete fairly', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Handicap</dt><dd>A number that shows about how many over par you play on a good day. Lower is better.</dd></div><div><dt class="font-bold text-fairway-900">Handicap Index</dt><dd>Your official handicap. You can use it at any course.</dd></div><div><dt class="font-bold text-fairway-900">Course handicap</dt><dd>Your handicap for the course and tees you are playing today. Harder courses give you more strokes.</dd></div><div><dt class="font-bold text-fairway-900">Scratch</dt><dd>A player with a handicap of 0.</dd></div><div><dt class="font-bold text-fairway-900">Strokes</dt><dd>Free shots that let players of different levels compete. In our games the best player gets none. Everyone else gets the difference, starting on the hardest holes.</dd></div><div><dt class="font-bold text-fairway-900">Getting a stroke</dt><dd>You take one shot off your score on that hole.</dd></div><div><dt class="font-bold text-fairway-900">Hole handicap</dt><dd>Each hole is ranked 1 to 18. Number 1 is usually where strokes are needed most, so it gets the first one.</dd></div><div><dt class="font-bold text-fairway-900">Gross</dt><dd>The shots you really took.</dd></div><div><dt class="font-bold text-fairway-900">Net</dt><dd>Your score after taking off your strokes. A 5 with one stroke is a net 4.</dd></div><div><dt class="font-bold text-fairway-900">Slope and rating</dt><dd>Numbers on the scorecard that show how hard the course plays from each set of tees.</dd></div></dl>`)}${row('words-2', '💰', 'Games and money', 'Words you will hear in our games', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Pot</dt><dd>The money everyone puts in, paid to the winner.</dd></div><div><dt class="font-bold text-fairway-900">Buy-in</dt><dd>What each player puts in the pot.</dd></div><div><dt class="font-bold text-fairway-900">Skin</dt><dd>A hole you win outright, with the low score all by yourself.</dd></div><div><dt class="font-bold text-fairway-900">Roll over</dt><dd>A tied hole is not won. Its skin moves to the next hole, which is then worth more. Also called a carryover.</dd></div><div><dt class="font-bold text-fairway-900">Push</dt><dd>A tie. Nobody wins that hole or bet.</dd></div><div><dt class="font-bold text-fairway-900">Best ball</dt><dd>Your team counts only its best score on each hole.</dd></div><div><dt class="font-bold text-fairway-900">Match play</dt><dd>You play hole by hole. Win the most holes to win the match.</dd></div><div><dt class="font-bold text-fairway-900">Stroke play</dt><dd>Every shot counts. Lowest total wins.</dd></div><div><dt class="font-bold text-fairway-900">All square</dt><dd>A match that is tied.</dd></div><div><dt class="font-bold text-fairway-900">2 up, or 2 down</dt><dd>You have won two more holes than the other side, or two fewer.</dd></div><div><dt class="font-bold text-fairway-900">3 and 2</dt><dd>A match won early. The winner was 3 holes ahead with only 2 left to play.</dd></div><div><dt class="font-bold text-fairway-900">Dormie</dt><dd>A side is ahead by as many holes as are left, so it cannot lose in regular play.</dd></div><div><dt class="font-bold text-fairway-900">Lone wolf</dt><dd>In Wolf, going alone against the other three.</dd></div><div><dt class="font-bold text-fairway-900">Closest to the pin</dt><dd>The tee shot on a par 3 that ends nearest the hole.</dd></div></dl>`)}${row('words-3', '🚩', 'Parts of the course', 'Tee, fairway, green and trouble', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Tee box</dt><dd>Where you start the hole.</dd></div><div><dt class="font-bold text-fairway-900">Fairway</dt><dd>The short grass between the tee and the green.</dd></div><div><dt class="font-bold text-fairway-900">Rough</dt><dd>The longer grass beside the fairway.</dd></div><div><dt class="font-bold text-fairway-900">Green</dt><dd>The very short grass around the hole, where you putt.</dd></div><div><dt class="font-bold text-fairway-900">Fringe</dt><dd>The strip of short grass around the green. Also called the apron.</dd></div><div><dt class="font-bold text-fairway-900">Pin</dt><dd>The flagstick in the hole.</dd></div><div><dt class="font-bold text-fairway-900">Bunker</dt><dd>A sand trap.</dd></div><div><dt class="font-bold text-fairway-900">Penalty area</dt><dd>Water or other trouble marked with red or yellow stakes or lines.</dd></div><div><dt class="font-bold text-fairway-900">Out of bounds, or OB</dt><dd>Off the course, usually marked with white stakes.</dd></div><div><dt class="font-bold text-fairway-900">Dogleg</dt><dd>A hole that bends left or right.</dd></div><div><dt class="font-bold text-fairway-900">Front nine and back nine</dt><dd>Holes 1 to 9, and holes 10 to 18.</dd></div><div><dt class="font-bold text-fairway-900">The turn</dt><dd>The break between hole 9 and hole 10.</dd></div></dl>`)}${row('words-4', '🏌️', 'Shots', 'What to call what just happened', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Drive</dt><dd>Your first shot on a long hole.</dd></div><div><dt class="font-bold text-fairway-900">Approach</dt><dd>A shot meant to reach the green.</dd></div><div><dt class="font-bold text-fairway-900">Chip</dt><dd>A short, low shot from near the green that lands and rolls.</dd></div><div><dt class="font-bold text-fairway-900">Pitch</dt><dd>A short, higher shot that stops sooner.</dd></div><div><dt class="font-bold text-fairway-900">Lay up</dt><dd>Hitting a shorter, safer shot on purpose.</dd></div><div><dt class="font-bold text-fairway-900">Carry</dt><dd>How far the ball flies before it lands.</dd></div><div><dt class="font-bold text-fairway-900">Fade and draw</dt><dd>For a right-handed player, a fade curves gently right and a draw curves gently left.</dd></div><div><dt class="font-bold text-fairway-900">Slice and hook</dt><dd>The big, wild versions. A slice goes hard right and a hook goes hard left, for a right-handed player.</dd></div><div><dt class="font-bold text-fairway-900">Fat, or chunked</dt><dd>You hit the ground before the ball, and it goes nowhere.</dd></div><div><dt class="font-bold text-fairway-900">Thin, or bladed</dt><dd>You hit the ball too high up with the bottom edge of the club. It flies low and often too far.</dd></div><div><dt class="font-bold text-fairway-900">Shank</dt><dd>The ball hits the part where the club meets the shaft and shoots off sideways.</dd></div><div><dt class="font-bold text-fairway-900">Whiff</dt><dd>You swing at the ball and miss it. It still counts as a shot.</dd></div><div><dt class="font-bold text-fairway-900">Mulligan</dt><dd>A free do-over. Friendly, but not in the real rules.</dd></div><div><dt class="font-bold text-fairway-900">Fore!</dt><dd>What you shout when your ball might hit someone. If you hear it, cover your head.</dd></div></dl>`)}${row('words-5', '🕳️', 'On the green', 'Putting and good manners', `<dl class="space-y-2.5 pb-3 text-sm text-stone-700 leading-relaxed"><div><dt class="font-bold text-fairway-900">Lag putt</dt><dd>A long putt you try to leave close, so the next one is easy.</dd></div><div><dt class="font-bold text-fairway-900">Gimme</dt><dd>A putt so short that the others say you can pick it up. Count it as one putt.</dd></div><div><dt class="font-bold text-fairway-900">Break</dt><dd>How much a putt curves because of the slope.</dd></div><div><dt class="font-bold text-fairway-900">Line</dt><dd>The path your putt will take. Try not to step on anyone else’s.</dd></div><div><dt class="font-bold text-fairway-900">Away</dt><dd>The player farthest from the hole, who usually goes next.</dd></div><div><dt class="font-bold text-fairway-900">Up and down</dt><dd>One shot onto the green and one putt in.</dd></div><div><dt class="font-bold text-fairway-900">Three-putt</dt><dd>Taking three putts on one green. No cards in Putting Poker!</dd></div><div><dt class="font-bold text-fairway-900">Green in regulation, or GIR</dt><dd>Your ball is on the green with two putts left for par. On a par 4, that means in 2 shots.</dd></div><div><dt class="font-bold text-fairway-900">Ball mark</dt><dd>The dent your ball makes when it lands on the green. Please fix it.</dd></div><div><dt class="font-bold text-fairway-900">Divot</dt><dd>The piece of grass your club digs up. Put it back or fill the hole.</dd></div></dl>`)}</div></section>
@@ -10581,7 +10664,6 @@
         const open = f[id] === undefined ? !!openByDefault : f[id];
         const cls = badge === 'In play' ? 'bg-emerald-100 text-emerald-800' : badge === 'Final' ? 'bg-gold-400 text-fairway-900' : 'bg-cream-100 text-stone-600';
         return `<details data-fl-fold="${escapeHtml(id)}" ${open ? 'open' : ''} class="card-club rounded-2xl group/fold"><summary class="touch-target flex items-center gap-3 cursor-pointer list-none px-4 py-3">
-          <span class="text-xl w-7 text-center shrink-0">${FL_ALL_GAMES[k].icon}</span>
           <span class="flex-1 min-w-0"><span class="block text-[15px] font-bold text-fairway-900">${FL_ALL_GAMES[k].name}</span><span class="block text-xs text-stone-600 truncate">${line}</span></span>
           <span class="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${cls}">${badge}</span>
           <span aria-hidden="true" class="text-stone-400 text-lg leading-none transition-transform group-open/fold:rotate-90">›</span>
@@ -10655,7 +10737,7 @@
                 const win = r.winners && row.ids.some(id => r.winners.includes(id));
                 const money = (r.settled || (r.live && row.thru)) && r.stake ? row.ids.reduce((s, id) => s + r.byPlayer[id].net, 0) / row.ids.length : null;
                 return `<div class="flex items-center justify-between gap-2 px-3 py-2 text-xs ${win ? 'bg-gold-50 bg-gold-100/50' : 'bg-white'}">
-                  <div class="min-w-0"><div class="font-bold text-fairway-900">${win ? '🏆 ' : ''}${row.ids.map(id => escapeHtml(flNick(id))).join(' + ')}</div>
+                  <div class="min-w-0"><div class="font-bold text-fairway-900">${win ? '' : ''}${row.ids.map(id => escapeHtml(flNick(id))).join(' + ')}</div>
                   <div class="text-xs text-stone-600">${g.type === 'bestball' ? `Team ${escapeHtml(row.key)} · ` : ''}Thru ${row.thru}${rowStrokes(row)}</div></div>
                   <div class="text-right shrink-0"><div class="text-sm font-extrabold tabular-nums text-fairway-900">${row.text}</div>${money !== null ? `<div class="text-[11px] font-bold tabular-nums ${money > 0 ? 'text-emerald-700' : money < 0 ? 'text-red-700' : 'text-stone-500'}">${flMoney(money)}${row.ids.length > 1 ? ' each' : ''}</div>` : ''}</div>
                 </div>`;
@@ -10687,7 +10769,7 @@
       }
       function openAddGameModal() {
         const on = flTodayGroupGames().filter(g => !g.closed).map(g => g.type).concat(['sixes', 'poker', 'ctp'].filter(k => state[k].gameDate === flToday()));
-        openModal('Add a game', `<div class="space-y-4">${FL_GAME_TYPES.map(c => `<div><div class="text-[13px] font-bold text-fairway-900 mb-1.5">${c.name}</div><div class="space-y-2">${c.games.map(k => `<button type="button" data-fl-add="${k}" class="touch-target w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-cream-300 bg-white text-left"><span class="text-xl w-7 text-center">${FL_ALL_GAMES[k].icon}</span><span class="flex-1"><span class="block text-sm font-bold text-fairway-900">${FL_ALL_GAMES[k].name}</span><span class="block text-xs text-stone-500">${FL_ALL_GAMES[k].short}</span></span>${on.includes(k) ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">In play</span>' : ''}</button>`).join('')}</div></div>`).join('')}</div>`, body => {
+        openModal('Add a game', `<div class="space-y-4">${FL_GAME_TYPES.map(c => `<div><div class="text-[13px] font-bold text-fairway-900 mb-1.5">${c.name}</div><div class="space-y-2">${c.games.map(k => `<button type="button" data-fl-add="${k}" class="touch-target w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-cream-300 bg-white text-left"><span class="flex-1"><span class="block text-sm font-bold text-fairway-900">${FL_ALL_GAMES[k].name}</span><span class="block text-xs text-stone-500">${FL_ALL_GAMES[k].short}</span></span>${on.includes(k) ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">In play</span>' : ''}</button>`).join('')}</div></div>`).join('')}</div>`, body => {
           body.querySelectorAll('[data-fl-add]').forEach(b => b.addEventListener('click', () => flAddGame(b.dataset.flAdd)));
         });
       }
@@ -10695,7 +10777,7 @@
         return `<div class="grid grid-cols-2 gap-2">
           <button type="button" id="flg-recap" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Round recap</button>
           <button type="button" id="flg-alerts" aria-pressed="${flAlertsOn()}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Alerts: ${flAlertsOn() ? 'On' : 'Off'}</button>
-          <button type="button" id="flg-crowd" aria-pressed="${flCrowdOn()}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">👏 Applause: ${flCrowdOn() ? 'On' : 'Off'}</button>
+          <button type="button" id="flg-crowd" aria-pressed="${flCrowdOn()}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Applause: ${flCrowdOn() ? 'On' : 'Off'}</button>
         </div>`;
       }
       function flMoreHtml(canManage) {
@@ -10795,7 +10877,7 @@
         const startCourse = (ar.started && ar.courseId) || (outing && outing.courseId) || state.caddy.courseId;
         const seq = type === 'wolf' ? ['1', '2', '3', '4'] : ['A', 'B', 'C', 'D', 'E', 'F'];
         const inputCls = 'w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm';
-        openModal(`${meta.icon} New ${meta.name} game`, `
+        openModal(`New ${meta.name} game`, `
           <form id="flg-form" class="space-y-3">
             <p class="text-xs text-stone-600">${type === 'bestball' ? 'Each team counts its lowest score or scores on every hole.' : type === 'stableford' ? 'Points per hole after strokes: bogey 1, par 2, birdie 3, eagle 4.' : type === 'skins' ? 'The low score by itself wins the hole. Ties roll over to the next hole.' : 'Exactly 4 players. The wolf rotates each hole, and last place is the wolf on the final two. Wolf and partner win: 2 points each. Other side wins: 3 each. Lone wolf wins: 4. Lone wolf loses: 1 to each opponent.'}</p>
             <label class="block text-xs font-semibold text-stone-600">Course<select name="course" class="${inputCls} mt-1">${state.courses.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${escapeHtml(c.id)}" ${c.id === startCourse ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</select></label>
@@ -12711,7 +12793,7 @@
                           return `
                             <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isWin ? 'bg-gold-50 border-gold-400' : 'bg-cream-50/60 border-cream-200'} text-xs">
                               <div class="flex items-center gap-2 min-w-0">
-                                <span class="flex flex-wrap items-center gap-1.5 font-bold text-fairway-900">${isWin ? '🏆 ' : ''}<span>${escapeHtml(p.name)}</span>${renderNickPill(p, false)}</span>
+                                <span class="flex flex-wrap items-center gap-1.5 font-bold text-fairway-900">${isWin ? '' : ''}<span>${escapeHtml(p.name)}</span>${renderNickPill(p, false)}</span>
                                 ${en.club ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-cream-200 text-stone-600">${escapeHtml(en.club)}</span>` : ''}
                               </div>
                               <div class="flex items-center gap-2 shrink-0">
@@ -13008,7 +13090,7 @@
                       const net = sixesStandings.byPlayer[id] ? sixesStandings.byPlayer[id].net : 0;
                       return `
                         <tr class="${isWin ? 'bg-gold-50/70' : ''}">
-                          <td class="px-3 py-2 font-bold text-fairway-900">${isWin ? '🏆 ' : ''}${escapeHtml(pName(id))}${id === myId ? ' <span class="text-[10px] text-fairway-600 font-semibold">(You)</span>' : ''}</td>
+                          <td class="px-3 py-2 font-bold text-fairway-900">${isWin ? '' : ''}${escapeHtml(pName(id))}${id === myId ? ' <span class="text-[10px] text-fairway-600 font-semibold">(You)</span>' : ''}</td>
                           <td class="px-2 py-2 text-center font-black text-fairway-900">${st.points} <span class="text-[10px] text-stone-400 font-normal">(${st.won}–${st.lost}–${st.halved})</span></td>
                           <td class="px-3 py-2 text-right font-bold ${net > 0 ? 'text-emerald-700' : net < 0 ? 'text-red-700' : 'text-stone-500'}">${sixesStandings.totalPot > 0 ? (net >= 0 ? '+$' + net.toFixed(2) : '-$' + Math.abs(net).toFixed(2)) : 'Bragging'}</td>
                         </tr>
@@ -13154,7 +13236,7 @@
         const label = r => `<span class="flex items-center gap-2 min-w-0">${face(r.player)}<span class="text-sm font-bold text-fairway-900 truncate">${escapeHtml(flNick(r.playerId))}</span></span>`;
         if (n.up) {
           const order = n.rows.slice().sort((a, b) => compareScoreArr(b.hand.score, a.hand.score)), won = n.winners.map(id => escapeHtml(flNick(id)));
-          return wrap(pot ? `$${pot} pot` : '', `<p class="rounded-xl bg-gold-100 px-3 py-2 text-sm font-bold text-fairway-900" data-pk-result>${won.length ? `🏆 ${won.join(' and ')} ${won.length > 1 ? 'tie' : 'wins'}${pot ? `, $${each.toFixed(2).replace(/\.00$/, '')}${won.length > 1 ? ' each' : ''}` : ''}` : 'Nobody had any cards'}</p>
+          return wrap(pot ? `$${pot} pot` : '', `<p class="rounded-xl bg-gold-100 px-3 py-2 text-sm font-bold text-fairway-900" data-pk-result>${won.length ? `${won.join(' and ')} ${won.length > 1 ? 'tie' : 'wins'}${pot ? `, $${each.toFixed(2).replace(/\.00$/, '')}${won.length > 1 ? ' each' : ''}` : ''}` : 'Nobody had any cards'}</p>
             ${order.map(r => { const win = n.winners.includes(r.playerId); return `<div class="rounded-xl border p-2.5 space-y-2 ${win ? 'border-gold-400 bg-gold-50' : 'border-cream-200'}"><div class="flex items-center justify-between gap-2">${label(r)}<span class="text-[13px] font-bold text-fairway-900">${escapeHtml(r.hand.name)}</span></div><div class="flex flex-wrap gap-1.5">${by(r.cards).map(c => `<span style="${r.hand.winIds.includes(c.id) ? '' : 'opacity:.4'}">${renderCardHtml(c, win && r.hand.winIds.includes(c.id))}</span>`).join('')}</div></div>`; }).join('')}`);
         }
         const viewer = peek || me.id, mine = n.rows.find(r => r.playerId === viewer), sel = ((window._pokerTradeSel || {})[n.nine] || {})[viewer] || [];
@@ -13630,7 +13712,7 @@
             overlay.innerHTML = `
               <div class="w-full max-w-md rounded-3xl bg-cream-50 border-2 border-gold-400/70 shadow-2xl p-6 sm:p-7 space-y-5 my-auto">
                 <div class="text-center space-y-2">
-                  <div class="w-14 h-14 mx-auto rounded-2xl bg-fairway-800 text-gold-300 flex items-center justify-center text-2xl shadow-md">⛳</div>
+                  <div class="w-14 h-14 mx-auto rounded-2xl bg-fairway-800 text-gold-300 flex items-center justify-center text-2xl shadow-md"><svg viewBox="0 0 24 24" class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4l11 4-11 4"/></svg></div>
                   <h1 class="font-serif text-2xl sm:text-3xl font-bold text-fairway-900">Welcome to Friday Links</h1>
                   <p class="text-sm text-stone-600">Enter the group code once on this phone to pick or create your own golfer profile.</p>
                 </div>
@@ -13673,7 +13755,7 @@
           if (!supaInitialPullDone && !skipCodeGate) {
             const stuck = waited > 12;
             overlay.innerHTML = `<div class="w-full max-w-md rounded-3xl bg-cream-50 border-2 border-gold-400/70 shadow-2xl p-6 space-y-4 my-auto text-center" id="wel-wait" role="status">
-              <div class="w-14 h-14 mx-auto rounded-2xl bg-fairway-800 flex items-center justify-center text-2xl">⛳</div>
+              <div class="w-14 h-14 mx-auto rounded-2xl bg-fairway-800 text-white flex items-center justify-center text-2xl"><svg viewBox="0 0 24 24" class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4l11 4-11 4"/></svg></div>
               <h1 class="font-serif text-2xl font-bold text-fairway-900">${stuck ? 'Still waiting for a signal' : 'Getting the group’s list'}</h1>
               <p class="text-base text-stone-700">${stuck ? 'Move to a spot with better signal or Wi-Fi. This opens by itself when it connects.' : 'This takes a few seconds.'}</p>
               ${stuck ? '<button type="button" id="wel-retry" class="touch-target w-full rounded-xl bg-gold-400 px-4 py-3 text-base font-extrabold text-fairway-900">Try again now</button>' : ''}</div>`;
@@ -13771,7 +13853,7 @@
           const playersListHtml = (state.players || []).map(p => {
             const meta = getRoleMeta(p);
             const lockBadge = p.pinHash
-              ? `<span class="px-1.5 py-0.5 rounded bg-fairway-100 text-fairway-800 text-[10px] font-bold whitespace-nowrap shrink-0">🔒 PIN</span>`
+              ? `<span class="px-1.5 py-0.5 rounded bg-fairway-100 text-fairway-800 text-[10px] font-bold whitespace-nowrap shrink-0">PIN set</span>`
               : `<span class="px-1.5 py-0.5 rounded bg-gold-100 text-gold-600 text-[10px] font-bold whitespace-nowrap shrink-0">Set PIN</span>`;
             return `
               <button type="button" data-wel-claim="${escapeHtml(p.id)}" class="w-full min-h-[52px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl border-2 border-cream-200 bg-white hover:border-fairway-600 hover:bg-fairway-50/60 transition text-left">
@@ -13801,7 +13883,7 @@
               <!-- Path 1: Create My Profile -->
               <div class="rounded-2xl border-2 border-fairway-700 bg-white p-4 space-y-3">
                 <button type="button" id="wel-toggle-create" class="w-full min-h-[48px] rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-sm font-extrabold shadow-sm transition flex items-center justify-center gap-2">
-                  <span>✨ Create My Profile</span>
+                  <span>Create My Profile</span>
                 </button>
                 ${showCreateForm ? `
                   <form id="wel-create-form" class="space-y-2.5 pt-2 border-t border-cream-200">
