@@ -3966,6 +3966,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.31.4', d: '2026-12-31', t: 'Colorado courses', n: ['Playing in Colorado? Tap Start Round and the app finds the courses closest to you, from a list of more than 250.', 'About 35 of them have their real tees, yardages and ratings. The rest say the numbers are estimates.'] },
         { v: '2026.12.31.3', d: '2026-12-31', t: 'A whole new look', n: ['Friday Links has a cleaner look with real golf photos and an opening screen. Every button is where it was.', 'The leaderboard is now a tournament board that shows each player’s running score hole by hole. Tap a name to see his card.', 'Past rounds show a picture and who played.'] },
         { v: '2026.12.31.2', d: '2026-12-31', t: 'Your next round comes first', n: ['Tee-Times now opens with your next round at the top. Swipe it, or tap the arrows, to see later rounds.', 'Past rounds moved down, under the list of who is in.'] },
         { v: '2026.12.31.1', d: '2026-12-31', t: 'Leaderboard for each course', n: ['The leaderboard now ranks only the people on your course.', 'Anyone playing somewhere else that day shows underneath, with the course name and their own ranking.'] },
@@ -7281,7 +7282,42 @@
         return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\b(golf|club|course|country|links|resort|the|at|of)\b/g, '').replace(/\s+/g, ' ').trim();
       }
 
-      async function fetchNearbyOverpassCourses(lat, lng) {
+      // Course lists for places away from home. Read only when the phone's GPS is in that area.
+      const FL_AREAS = [{ code: 'CO', name: 'Colorado', box: [36.9, 41.1, -109.2, -101.9] }];
+      const flAreaLists = {};
+      async function flAreaCourses(lat, lng) {
+        const a = FL_AREAS.find(x => lat >= x.box[0] && lat <= x.box[1] && lng >= x.box[2] && lng <= x.box[3]);
+        if (!a) return [];
+        if (!flAreaLists[a.code]) {
+          const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 9000);
+          try {
+            const r = await fetch(`courses/${a.code}.json`, { signal: ctl.signal });
+            if (!r.ok) return [];
+            flAreaLists[a.code] = await r.json();
+          } catch (_) { return []; } finally { clearTimeout(t); }
+        }
+        return flAreaLists[a.code].map(row => flAreaCourse(row, a.code)).filter(c => !state.courses.some(x => x.id === c.id || (normalizeCourseKey(x.name) === normalizeCourseKey(c.name) && haversineYards(x, c) < 1760)));
+      }
+      function flAreaCourse([id, name, city, lat, lng, n, p3, pars, hcps, tees], st) {
+        const fit = ar => ar.concat(ar).slice(0, n);
+        const holesPar = pars ? pars.split('').map(Number) : p3 ? Array(n).fill(3) : fit([4,5,4,3,4,4,5,3,4,4,4,3,5,4,4,3,5,4]);
+        const par = holesPar.reduce((a, b) => a + b, 0), short = par / n < 3.4;
+        const holesYards = holesPar.map(p => p === 3 ? (short ? 115 : 155) : p === 4 ? (short ? 300 : 365) : 490);
+        const known = !!pars && hcps.length === n;
+        return {
+          id, name, city: city ? `${city}, ${st}` : st, state: st, lat, lng, par, holesCount: n === 9 ? 9 : 18,
+          isPar3: holesPar.every(p => p === 3),
+          estimatedTees: !tees.length,
+          ...(known ? { cardVerified: 'list' } : { cardEst: true }),
+          tees: tees.length ? tees.map(t => ({ name: t[0], yards: t[1], rating: t[2], slope: t[3], ...(t[4] ? { holesYards: t[4] } : {}) }))
+            : [{ name: 'Regular (Est.)', yards: holesYards.reduce((a, b) => a + b, 0), rating: par - (short ? 0 : n === 9 ? 1 : 2), slope: short ? 90 : 122 }],
+          holesPar, holesHcp: known ? hcps.slice() : n === 9 ? [5,1,9,7,3,6,2,8,4] : [5,1,9,17,3,13,7,15,11,6,12,18,2,8,14,16,4,10],
+          holesYards: (tees[0] && tees[0][4]) || holesYards,
+          caddyHoles: []
+        };
+      }
+
+      async function fetchNearbyOverpassCourses(lat, lng, listed = []) {
         try {
           const query = `[out:json][timeout:10];(nwr["leisure"="golf_course"](around:5000,${Number(lat)},${Number(lng)}););out center tags;`;
           const res = await fetch('https://overpass-api.de/api/interpreter', {
@@ -7293,7 +7329,7 @@
           const data = await res.json();
           const els = (data && Array.isArray(data.elements)) ? data.elements : [];
           const discovered = [];
-          const seenKeys = new Set(state.courses.map(c => normalizeCourseKey(c.name)));
+          const have = state.courses.concat(listed), seenKeys = new Set(have.map(c => normalizeCourseKey(c.name)));
           for (const el of els) {
             const tags = el.tags || {};
             const name = String(tags.name || '').trim();
@@ -7303,7 +7339,7 @@
             if (isNaN(elLat) || isNaN(elLng)) continue;
             const key = normalizeCourseKey(name);
             if (key && seenKeys.has(key)) continue;
-            const tooClose = state.courses.concat(discovered).some(ex => {
+            const tooClose = have.concat(discovered).some(ex => {
               const a = getCourseAnchorCoords(ex);
               return a && haversineYards({ lat: elLat, lng: elLng }, a) < 440; // < 0.25 mi
             });
@@ -7578,7 +7614,11 @@
             async (pos) => {
               const uLat = pos.coords.latitude;
               const uLng = pos.coords.longitude;
-              const list = findNearestCourses(uLat, uLng);
+              const listed = await flAreaCourses(uLat, uLng);
+              wizard.liveNearby = listed;
+              // A course hundreds of miles off is not "closest"
+              const nearOnly = l => l.length && l[0].miles > 100 ? [] : l;
+              const list = nearOnly(findNearestCourses(uLat, uLng, listed));
               wizard.nearest = list;
               if (list.length) {
                 wizard.geoStatus = 'locked';
@@ -7596,10 +7636,10 @@
               renderStep(bodyRef);
 
               // Live free OpenStreetMap Overpass lookup (~3.1 mi / 5 km, no API key needed)
-              const liveNearby = await fetchNearbyOverpassCourses(uLat, uLng);
-              if (liveNearby.length) {
+              const live = await fetchNearbyOverpassCourses(uLat, uLng, listed), liveNearby = listed.concat(live);
+              if (live.length) {
                 wizard.liveNearby = liveNearby;
-                const merged = findNearestCourses(uLat, uLng, liveNearby);
+                const merged = nearOnly(findNearestCourses(uLat, uLng, liveNearby));
                 wizard.nearest = merged;
                 if (merged.length && (forceSelect || !wizard.userPickedCourse)) {
                   wizard.courseId = merged[0].course.id;
@@ -7609,7 +7649,10 @@
               if (wizard.nearest.length) {
                 wizard.geoStatus = 'locked';
                 const in3Final = wizard.nearest.filter(x => x.miles <= 3.0).length;
-                wizard.geoMessage = `GPS locked — closest: ${wizard.nearest[0].course.name} (${wizard.nearest[0].miles} mi)${in3Final ? ` · ${in3Final} within 3 mi` : ' · showing closest 3'}.`;
+                wizard.geoMessage = `GPS locked — closest: ${wizard.nearest[0].course.name} (${wizard.nearest[0].miles} mi)${in3Final ? ` · ${in3Final} within 3 mi` : ' · showing the closest'}.`;
+              } else {
+                wizard.geoStatus = 'error';
+                wizard.geoMessage = 'No courses found near you. Check your signal and tap Detect again, or pick a course below.';
               }
               renderStep(bodyRef);
             },
@@ -7640,7 +7683,7 @@
           let displayItems = filteredCourses;
           if (!q && wizard.geoStatus === 'locked') {
             const within3 = filteredCourses.filter(item => item.miles != null && item.miles <= 3.0);
-            displayItems = within3.length >= 3 ? within3 : filteredCourses.slice(0, 3);
+            displayItems = within3.length >= 3 ? within3 : filteredCourses.filter((item, i) => i < 3 || (i < 8 && FL_AREAS.some(a => a.code === item.course.state)));
           } else {
             displayItems = filteredCourses.slice(0, 40);
           }
@@ -7687,7 +7730,7 @@
                     const selected = c.id === wizard.courseId;
                     const isNearest = wizard.geoStatus === 'locked' && idx === 0 && !q && item.miles != null;
                     const isWithin3 = !isNearest && wizard.geoStatus === 'locked' && item.miles != null && item.miles <= 3.0;
-                    const isPar3Course = !!(c.isPar3 || /par\s*-?\s*3/i.test(c.name) || (c.par && Number(c.par) <= 58));
+                    const isPar3Course = !!(c.isPar3 || /par\s*-?\s*3/i.test(c.name) || (c.par && Number(c.par) <= 58 && !flIsNine(c)));
                     return `
                       <button type="button" data-sr-course="${c.id}" class="w-full min-h-[52px] p-3 rounded-xl border text-left transition flex items-center justify-between gap-2 ${selected ? 'bg-fairway-800 text-cream-50 border-fairway-900 shadow-sm' : 'bg-white border-cream-200 hover:border-gold-400 text-fairway-900'}">
                         <div class="min-w-0">
@@ -7707,6 +7750,8 @@
                     `;
                   }).join('')}
                 </div>
+
+                ${displayItems.some(i => /^(yh|og)-/.test(i.course.id)) ? '<p class="text-[11px] text-stone-500">Not here? Type a name above to search all of Colorado. Course list: yardage-hub, OpenGolfAPI, © OpenStreetMap contributors.</p>' : ''}
 
                 <!-- Tee Box Selection -->
                 <div id="sr-tee-section" class="rounded-2xl border ${wizard.tee ? 'border-cream-200' : 'border-gold-400'} bg-cream-50 p-3">
@@ -9677,7 +9722,7 @@
 
       function flIsCardEstimated(course) {
         if (!course || course.cardVerified) return false;
-        if (course.estimatedTees || course.isLiveOsm || /^(custom|gcapi|osm)-/.test(String(course.id))) return true;
+        if (course.cardEst || course.estimatedTees || course.isLiveOsm || /^(custom|gcapi|osm)-/.test(String(course.id))) return true;
         const hc = course.holesHcp;
         return !Array.isArray(hc) || hc.every((v, i) => Number(v) === i + 1);
       }
@@ -14063,7 +14108,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.31.3';
+      var VERSION = '2026.12.31.4';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
