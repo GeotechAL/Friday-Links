@@ -8,7 +8,23 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Friday Links" />
-  <link rel="manifest" href="manifest.json" />
+  <script>
+    (function () {
+      var key = '';
+      try {
+        var apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+        if (apple && !navigator.standalone) {
+          key = (/[#&]k=([^&]+)/.exec(location.hash) || [])[1] || '';
+          var saved = localStorage.getItem('friday_links_group_key_v1') || '';
+          if (!key && saved && (!/^FLD[A-Z0-9]{32}$/.test(saved) || localStorage.getItem('friday_links_lock_on_v1') === '1')) {
+            key = saved; history.replaceState(null, '', location.pathname + location.search + '#k=' + encodeURIComponent(saved));
+          }
+        }
+      } catch (e) { key = ''; }
+      window._flKeyInAddress = !!key;
+      if (!key) { var l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.json'; document.head.appendChild(l); }
+    })();
+  </script>
   <link rel="apple-touch-icon" href="icon.png" />
   <title>Friday Links — Carolinas Golf Group</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -1813,7 +1829,7 @@
           </div>
         `, (body) => {
           body.querySelector('#fl-key-save').addEventListener('click', () => { const k = flCleanKey(body.querySelector('#fl-key-in').value); if (!k && flOwnKey(flGroupKey())) { showToast('Type the group key first.', 'gold'); return; } storageSet(FL_GROUP_KEY, k); storageSet(FL_DEVICE_REG, ''); initSupabaseSync(); closeModal(); showToast('Group key saved'); });
-          body.querySelector('#fl-key-link').addEventListener('click', () => { if (!flShareHash()) { showToast('Save the group key first.', 'gold'); return; } copyText(new URL('./', location.href).href + flShareHash()); });
+          body.querySelector('#fl-key-link').addEventListener('click', () => { if (!flShareHash()) { showToast('Save the group key first.', 'gold'); return; } copyText(new URL('./', location.href).href.split('#')[0] + flShareHash()); });
           const keyInp = body.querySelector('#supa-anon-input');
           const toggleKeyBtn = body.querySelector('#supa-toggle-key-btn');
           if (keyInp && toggleKeyBtn) {
@@ -3077,7 +3093,8 @@
         if (!state.groupInviteCode || /^FL-NC-/i.test(String(state.groupInviteCode).trim())) state.groupInviteCode = 'Par 4';
         if (!Array.isArray(state.invites)) state.invites = [];
         const inviteCodeDisp = /^FL-NC-/i.test(String(state.groupInviteCode).trim()) ? 'Par 4' : (state.groupInviteCode || 'Par 4');
-        const groupMsg = `Welcome to Friday Links Golf! Tap here to join: ${new URL('./', location.href).href.split('?')[0]}${flShareHash()} — Enter code: ${inviteCodeDisp}`;
+        const groupLink = new URL('./', location.href).href.split('?')[0].split('#')[0] + flShareHash();
+        const groupMsg = `Welcome to Friday Links Golf! Tap here to join: ${groupLink} Then type the group code: ${inviteCodeDisp}. Please keep this link to yourself.`;
 
         openModal('Invite Players & Codes', `
           <div class="space-y-4">
@@ -3803,7 +3820,8 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
-        { v: '2026.12.30.7', d: '2026-12-30', t: 'Easier to join', n: ['New players only need the group key. The second code is gone.'] },
+        { v: '2026.12.30.8', d: '2026-12-30', t: 'Join with one link', n: ['New players can join by tapping an invite link and typing our group code. There is no long key to type.', 'Only send the link to someone joining our group.'] },
+        { v: '2026.12.30.7', d: '2026-12-30', t: 'Easier to join', n: ['Fixed a mix-up that stopped new players after they typed the group key.'] },
         { v: '2026.12.30.6', d: '2026-12-30', t: 'Full tracker is back', n: ['Full tracker works again. Tap it when you enter a score to add bunker shots, chips, your drive, an up and down, and the clubs you hit.', 'It keeps the score and putts you already picked.'] },
         { v: '2026.12.30.5', d: '2026-12-30', t: 'Trip costs in one place', n: ['Golf trips now lead with the fun stuff: who’s going, the house, the golf and the plan.', 'All the prices are in one list at the bottom, with your total.'] },
         { v: '2026.12.30.4', d: '2026-12-30', t: 'Shorter trip list', n: ['Who’s going on a golf trip now shows only the people who have answered.'] },
@@ -11696,7 +11714,7 @@
 
       // ================= GROUP KEY (KEEPS STRANGERS OUT) =================
       const FL_GROUP_KEY = 'friday_links_group_key_v1';
-      let flLocked = false, flWelcomeUnlock = null;
+      let flLocked = false;
       function flCleanKey(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
       function flGroupKey() { return flCleanKey(storageGet(FL_GROUP_KEY)); }
       function flTakeKeyFromLink() {
@@ -11704,7 +11722,9 @@
           const u = new URL(location.href);
           const k = flCleanKey(new URLSearchParams(u.hash.slice(1)).get('k'));
           if (!k) return;
-          storageSet(FL_GROUP_KEY, k);
+          // The icon's address keeps its first key for good, so a newer saved key wins there
+          if (!(flOnHomeScreen() && flGroupKey())) storageSet(FL_GROUP_KEY, k);
+          if (window._flKeyInAddress) return;
           u.hash = '';
           history.replaceState(null, '', u.href.replace(/#$/, ''));
         } catch (_) {}
@@ -11794,7 +11814,6 @@
           d.remove();
           flLocked = false;
           initSupabaseSync();
-          if (flWelcomeUnlock) flWelcomeUnlock();
         });
         document.body.appendChild(d);
       }
@@ -13575,7 +13594,7 @@
         if (existing) existing.remove();
 
         const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        let codeUnlocked = !!skipCodeGate || !!preselectPlayerId || !!flGroupKey(); // the group key is enough
+        let codeUnlocked = !!skipCodeGate || !!preselectPlayerId;
         let showCreateForm = false;
         let selectedPlayerId = preselectPlayerId || null;
 
@@ -13583,8 +13602,6 @@
         overlay.id = 'welcome-setup-overlay';
         overlay.className = 'fixed inset-0 z-[100] bg-fairway-900/95 backdrop-blur-sm overflow-y-auto flex items-start sm:items-center justify-center p-4';
         document.body.appendChild(overlay);
-
-        flWelcomeUnlock = () => { if (overlay.isConnected && !codeUnlocked) { codeUnlocked = true; renderOverlay(); } };
 
         function closeOverlay() {
           welcomeRosterRefresher = null;
@@ -13603,16 +13620,13 @@
                 <form id="wel-code-form" class="space-y-3">
                   <div>
                     <label class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1">Group Code</label>
-                    <input id="wel-code-input" type="text" autocomplete="off" placeholder="e.g. Par 4" class="w-full min-h-[48px] px-4 py-3 rounded-xl border-2 border-cream-300 focus:border-fairway-600 focus:outline-none bg-white text-base font-bold text-fairway-900 text-center tracking-wider" />
+                    <input id="wel-code-input" type="text" autocomplete="off" aria-label="Group code" placeholder="Type the group code" class="w-full min-h-[48px] px-4 py-3 rounded-xl border-2 border-cream-300 focus:border-fairway-600 focus:outline-none bg-white text-base font-bold text-fairway-900 text-center tracking-wider" />
                   </div>
                   <div id="wel-code-err" class="hidden text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-center">
-                    Wrong code — ask Andrew or a Starter for the code.
+                    That is not the group code. Ask your captain for it.
                   </div>
                   <button type="submit" class="w-full min-h-[50px] rounded-xl bg-fairway-800 hover:bg-fairway-700 text-gold-200 text-sm font-extrabold shadow-md transition">Continue</button>
                 </form>
-                <div class="text-center">
-                  <button type="button" id="wel-skip-code-btn" class="text-xs font-semibold text-stone-500 hover:text-fairway-800 underline">Already a member? Skip code.</button>
-                </div>
               </div>
             `;
             const form = overlay.querySelector('#wel-code-form');
@@ -13621,18 +13635,20 @@
             if (form) form.addEventListener('submit', (e) => {
               e.preventDefault();
               const entered = normCode(inp ? inp.value : '');
-              const valid = entered === 'PAR4' || (state.groupInviteCode && entered === normCode(state.groupInviteCode));
-              if (!valid && entered.length === 12) { storageSet(FL_GROUP_KEY, entered); initSupabaseSync(); } // typed the group key here
-              if (valid || entered.length === 12) {
+              const code = normCode(state.groupInviteCode) || 'PAR4'; // each group has its own code
+              if (entered !== code && entered.length === 12) { // typed the long group key here
+                storageSet(FL_GROUP_KEY, entered); initSupabaseSync();
+                inp.value = ''; err.textContent = 'That was the group key, and it is saved. Now type the group code.'; err.classList.remove('hidden');
+                return;
+              }
+              if (entered === code) {
                 codeUnlocked = true;
                 renderOverlay();
               } else {
-                if (err) err.classList.remove('hidden');
+                if (err) { err.textContent = 'That is not the group code. Ask your captain for it.'; err.classList.remove('hidden'); }
                 if (inp) inp.focus();
               }
             });
-            const skipBtn = overlay.querySelector('#wel-skip-code-btn');
-            if (skipBtn) skipBtn.addEventListener('click', () => { codeUnlocked = true; renderOverlay(); });
             if (inp) setTimeout(() => inp.focus(), 50);
             return;
           }
@@ -13932,7 +13948,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.30.7';
+      var VERSION = '2026.12.30.8';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
