@@ -3966,6 +3966,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.31.3', d: '2026-12-31', t: 'A whole new look', n: ['Friday Links has a cleaner look with real golf photos and an opening screen. Every button is where it was.', 'The leaderboard is now a tournament board that shows each player’s running score hole by hole. Tap a name to see his card.', 'Past rounds show a picture and who played.'] },
         { v: '2026.12.31.2', d: '2026-12-31', t: 'Your next round comes first', n: ['Tee-Times now opens with your next round at the top. Swipe it, or tap the arrows, to see later rounds.', 'Past rounds moved down, under the list of who is in.'] },
         { v: '2026.12.31.1', d: '2026-12-31', t: 'Leaderboard for each course', n: ['The leaderboard now ranks only the people on your course.', 'Anyone playing somewhere else that day shows underneath, with the course name and their own ranking.'] },
         { v: '2026.12.30.9', d: '2026-12-30', t: 'Joining works on a slow signal', n: ['Fixed a problem that could drop a new player right after they made their profile. If that happened to you, open the app and make it once more.'] },
@@ -14062,7 +14063,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.31.2';
+      var VERSION = '2026.12.31.3';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
