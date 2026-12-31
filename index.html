@@ -3966,6 +3966,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.31.5', d: '2026-12-31', t: 'Easier to change who is in', n: ['Plans changed? In the roster, tap the In button by your name and pick Playing, Maybe or Not playing. The captain can do it for anyone.'] },
         { v: '2026.12.31.4', d: '2026-12-31', t: 'Colorado courses', n: ['Playing in Colorado? Tap Start Round and the app finds the courses closest to you, from a list of more than 250.', 'About 35 of them have their real tees, yardages and ratings. The rest say the numbers are estimates.'] },
         { v: '2026.12.31.3', d: '2026-12-31', t: 'A whole new look', n: ['Friday Links has a cleaner look with real golf photos and an opening screen. Every button is where it was.', 'The leaderboard is now a tournament board that shows each player’s running score hole by hole. Tap a name to see his card.', 'Past rounds show a picture and who played.'] },
         { v: '2026.12.31.2', d: '2026-12-31', t: 'Your next round comes first', n: ['Tee-Times now opens with your next round at the top. Swipe it, or tap the arrows, to see later rounds.', 'Past rounds moved down, under the list of who is in.'] },
@@ -4555,8 +4556,8 @@
                                 </div>
                               </div>
                               <div class="flex items-center gap-1.5 shrink-0">
-                                <button ${canEdit ? `data-cycle-rsvp="${p.id}"` : 'disabled'} class="min-h-[40px] px-3 py-1.5 rounded-full border text-xs font-extrabold uppercase tracking-wide shrink-0 transition ${g.badgeCls} ${canEdit ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}">
-                                  ${badgeLabel}
+                                <button ${canEdit ? `data-cycle-rsvp="${p.id}"` : 'disabled'} aria-label="${escapeHtml(p.name)}: ${badgeLabel}${canEdit ? '. Tap to change' : ''}" class="min-h-[40px] px-3 py-1.5 rounded-full border text-xs font-extrabold uppercase tracking-wide shrink-0 transition ${g.badgeCls} ${canEdit ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}">
+                                  ${badgeLabel}${canEdit ? ' ▾' : ''}
                                 </button>
                                 ${getPlayerRole(me) === 'captain' ? `
                                   <button type="button" data-edit-member="${p.id}" class="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-cream-300 bg-white hover:bg-fairway-50 hover:border-fairway-400 text-stone-600 hover:text-fairway-800 transition shrink-0" title="Edit member & permissions">
@@ -4650,12 +4651,23 @@
         container.querySelectorAll('[data-cycle-rsvp]').forEach(btn => {
           btn.addEventListener('click', () => {
             const pid = btn.dataset.cycleRsvp;
-            const cur = (outing.rsvps && outing.rsvps[pid]) || 'pending';
-            const next = cur === 'pending' ? 'in' : cur === 'in' ? 'maybe' : cur === 'maybe' ? 'out' : 'in';
-            outing.rsvps[pid] = next;
-            buildPairings(state.pairingsMode, outing);
-            saveState();
-            renderAll();
+            const who = getPlayer(pid), wl = (outing.waitlist || []).includes(pid), cur = wl ? 'waitlist' : outing.rsvps && outing.rsvps[pid];
+            const opt = (k, label) => `<button type="button" data-set-rsvp="${k}" aria-pressed="${cur === k}" class="touch-target w-full py-3.5 rounded-xl border text-base font-bold ${cur === k ? 'bg-fairway-800 text-white border-fairway-800' : 'bg-white text-fairway-900 border-cream-300'}">${label}${cur === k ? ' ✓' : ''}</button>`;
+            openModal(who.name, `<div class="space-y-2.5"><p class="text-sm text-stone-600">${escapeHtml(formatDateShort(outing.date))} at ${escapeHtml(getCourse(outing.courseId).name)}</p>${opt('in', 'Playing')}${opt('maybe', 'Maybe')}${opt('out', 'Not playing')}</div>`, body => {
+              body.querySelectorAll('[data-set-rsvp]').forEach(b => b.addEventListener('click', () => {
+                const o = state.outings.find(x => x.id === outing.id); // a sync may have replaced it while the box was open
+                closeModal();
+                if (!o) return;
+                const k = b.dataset.setRsvp;
+                if (!o.rsvps) o.rsvps = {};
+                o.waitlist = (o.waitlist || []).filter(id => id !== pid);
+                o.rsvps[pid] = k;
+                buildPairings(state.pairingsMode, o);
+                saveState();
+                renderAll();
+                showToast(`${flNick(pid)}: ${k === 'in' ? 'playing' : k === 'out' ? 'not playing' : 'maybe'}`);
+              }));
+            });
           });
         });
 
@@ -14108,7 +14120,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.31.4';
+      var VERSION = '2026.12.31.5';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
