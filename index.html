@@ -1330,6 +1330,7 @@
       }
       // Combine the cloud copy with changes on this phone that have not been sent yet.
       // Returns true when this phone still has something to send.
+      const FL_NEW_ME = 'friday_links_new_me_v1'; // set from the moment a profile is made until the group has it
       function flReconcile(remote) {
         if (!remote || typeof remote !== 'object') return false;
         let base = flGetBase();
@@ -1344,9 +1345,19 @@
           if (local.trips === undefined) { base = Object.assign({}, base); delete base.trips; }
         }
         const merged = base ? flMerge3(base, local, theirs) : Object.assign({}, remote);
+        let kept = false;
+        const newMe = storageGet(FL_NEW_ME);
+        if (newMe) {
+          const has = s => Array.isArray(s.players) && s.players.some(p => p && p.id === newMe);
+          if (has(remote)) storageSet(FL_NEW_ME, '');
+          else if (has(local) && Array.isArray(merged.players)) {
+            if (!has(merged)) merged.players = merged.players.concat(local.players.find(p => p.id === newMe));
+            kept = true;
+          }
+        }
         applySharedSnapshot(flClone(merged));
         flSetBase(remote);
-        return !!base && !flSame(merged, remote);
+        return kept || (!!base && !flSame(merged, remote));
       }
 
       // Update synced data in place. Buttons already on screen keep pointing at the live data,
@@ -1388,6 +1399,9 @@
           const _claimedOnPull = getClaimedPlayerId();
           if (_claimedOnPull && state.players.some(p => p && p.id === _claimedOnPull)) {
             state.currentPlayerId = _claimedOnPull;
+          } else if (_claimedOnPull) {
+            state.currentPlayerId = state.players[0].id;
+            setTimeout(flWhoAreYou, 0);
           } else if (!state.players.some(p => p && p.id === state.currentPlayerId)) {
             state.currentPlayerId = state.players[0].id;
           }
@@ -1531,6 +1545,7 @@
             if (flReconcile(remState)) setTimeout(scheduleCloudPush, 0);
           }
           supaInitialPullDone = true;
+          if (typeof refreshWelcomeRoster === 'function') refreshWelcomeRoster();
           setTimeout(flRegisterDevice, 1500);
           const nextRemote = {};
           const _meNow = getCurrentPlayer();
@@ -3820,6 +3835,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2026.12.30.9', d: '2026-12-30', t: 'Joining works on a slow signal', n: ['Fixed a problem that could drop a new player right after they made their profile. If that happened to you, open the app and make it once more.'] },
         { v: '2026.12.30.8', d: '2026-12-30', t: 'Join with one link', n: ['New players can join by tapping an invite link and typing our group code. There is no long key to type.', 'Only send the link to someone joining our group.'] },
         { v: '2026.12.30.7', d: '2026-12-30', t: 'Easier to join', n: ['Fixed a mix-up that stopped new players after they typed the group key.'] },
         { v: '2026.12.30.6', d: '2026-12-30', t: 'Full tracker is back', n: ['Full tracker works again. Tap it when you enter a score to add bunker shots, chips, your drive, an up and down, and the clubs you hit.', 'It keeps the score and putts you already picked.'] },
@@ -13589,13 +13605,19 @@
         if (typeof welcomeRosterRefresher === 'function') welcomeRosterRefresher();
       }
 
+      function flWhoAreYou() {
+        const pid = getClaimedPlayerId();
+        if (!pid || state.players.some(p => p.id === pid)) return;
+        setClaimedPlayerId('');
+        if (!document.getElementById('welcome-setup-overlay')) openFirstTimeWelcomeOverlay(false);
+      }
       function openFirstTimeWelcomeOverlay(skipCodeGate, preselectPlayerId) {
         const existing = document.getElementById('welcome-setup-overlay');
         if (existing) existing.remove();
 
         const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
         let codeUnlocked = !!skipCodeGate || !!preselectPlayerId;
-        let showCreateForm = false;
+        let showCreateForm = false, waited = 0, waitTimer = null;
         let selectedPlayerId = preselectPlayerId || null;
 
         const overlay = document.createElement('div');
@@ -13650,6 +13672,20 @@
               }
             });
             if (inp) setTimeout(() => inp.focus(), 50);
+            return;
+          }
+
+          if (!supaInitialPullDone && !skipCodeGate) {
+            const stuck = waited > 12;
+            overlay.innerHTML = `<div class="w-full max-w-md rounded-3xl bg-cream-50 border-2 border-gold-400/70 shadow-2xl p-6 space-y-4 my-auto text-center" id="wel-wait" role="status">
+              <div class="w-14 h-14 mx-auto rounded-2xl bg-fairway-800 flex items-center justify-center text-2xl">⛳</div>
+              <h1 class="font-serif text-2xl font-bold text-fairway-900">${stuck ? 'Still waiting for a signal' : 'Getting the group’s list'}</h1>
+              <p class="text-base text-stone-700">${stuck ? 'Move to a spot with better signal or Wi-Fi. This opens by itself when it connects.' : 'This takes a few seconds.'}</p>
+              ${stuck ? '<button type="button" id="wel-retry" class="touch-target w-full rounded-xl bg-gold-400 px-4 py-3 text-base font-extrabold text-fairway-900">Try again now</button>' : ''}</div>`;
+            const again = overlay.querySelector('#wel-retry');
+            if (again) again.addEventListener('click', () => { waited = 0; initSupabaseSync(); renderOverlay(); });
+            clearTimeout(waitTimer);
+            waitTimer = setTimeout(() => { if (!overlay.isConnected) return; waited += 3; if (!supaInitialPullDone && waited % 30 === 0 && !document.getElementById('fl-key-panel')) initSupabaseSync(); renderOverlay(); }, 3000);
             return;
           }
 
@@ -13871,6 +13907,7 @@
                 pinHash,
                 bag: (typeof createDefaultBag === 'function') ? createDefaultBag() : []
               };
+              storageSet(FL_NEW_ME, newId);
               state.players.push(newPlayer);
               setClaimedPlayerId(newId);
               saveState();
@@ -13948,11 +13985,11 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.30.8';
+      var VERSION = '2026.12.30.9';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
-        return !!document.getElementById('fl-home') || !!document.getElementById('fl-pocket') || !!document.getElementById('fl-rulebook') || (m && !m.classList.contains('hidden')) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+        return !!document.getElementById('welcome-setup-overlay') || !!document.getElementById('fl-key-panel') || !!document.getElementById('fl-home') || !!document.getElementById('fl-pocket') || !!document.getElementById('fl-rulebook') || (m && !m.classList.contains('hidden')) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
       }
       function check() {
         if (Date.now() - last < 60000 || !window.fetch) return;
