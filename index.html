@@ -2702,7 +2702,7 @@
       // Once a tee time is over, move on to the next one that is booked
       function flSkipOver() {
         const cur = (state.outings || []).find(o => o.id === state.selectedOutingId);
-        if (cur && !flTeeOver(cur)) return;
+        if (cur && !flTeeGone(cur)) return;
         const next = splitOutingsByTime(state.outings).upcoming[0];
         if (next) { state.selectedOutingId = next.id; state.swapSelection = null; }
       }
@@ -3497,19 +3497,34 @@
         const playing = id => (id === state.currentPlayerId && isRoundActive() && state.activeRound.date === o.date) || (remoteLiveScores[id] && remoteLiveScores[id].started && flRowDay(remoteLiveScores[id]) === o.date);
         if (inn.some(playing)) return false;
         if (inn.length && inn.every(id => state.rounds.some(r => r.playerId === id && r.date === o.date))) return true;
-        const mins = parseTeeTimeSlots(o.teeWindow).map(s => { const m = String(s).match(/(\d{1,2})(?::(\d{2}))?\s*([ap])/i); return m ? (Number(m[1]) % 12 + (/p/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2] || 0) : null; }).filter(x => x !== null);
-        const n = new Date();
-        return !!mins.length && n.getHours() * 60 + n.getMinutes() >= Math.max(...mins) + 360;
+        const last = flTeeLast(o), n = new Date();
+        return last !== null && n.getHours() * 60 + n.getMinutes() >= last + 360;
       }
+      // The last tee time of the day, in minutes after midnight
+      function flTeeLast(o) {
+        const mins = parseTeeTimeSlots(o.teeWindow).map(s => { const m = String(s).match(/(\d{1,2})(?::(\d{2}))?\s*([ap])/i); return m ? (Number(m[1]) % 12 + (/p/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2] || 0) : null; }).filter(x => x !== null);
+        return mins.length ? Math.max(...mins) : null;
+      }
+      // Once the last group has teed off, Times hides the round and shows the next one. It joins Past rounds the next day.
+      // Caddy keeps the groups until the round is over.
+      function flTeeGone(o) {
+        if (flTeeOver(o)) return true;
+        if (!o || o.date !== flToday()) return false;
+        const last = flTeeLast(o), n = new Date();
+        return last !== null && n.getHours() * 60 + n.getMinutes() >= last;
+      }
+      function flOpenTees() { return (state.outings || []).filter(o => o && !flTeeOver(o)).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))); }
+      // For anything about the round being played: today's tee time if there is one, else the one on show
+      function flDayOuting() { return (state.outings || []).find(o => o && o.date === flToday()) || getSelectedOuting(); }
       // Past rounds: finished tee times with their scores, plus days people played without a tee time
       function flPastRounds() {
-        const done = (state.outings || []).filter(flTeeOver), used = new Set();
+        const done = (state.outings || []).filter(o => o && isPastDate(o.date)), used = new Set();
         const list = done.map(o => {
           const rs = state.rounds.filter(r => r.date === o.date && r.courseId === o.courseId && !used.has(r.id));
           rs.forEach(r => used.add(r.id));
           return { date: o.date, courseId: o.courseId, outing: o, rounds: rs };
         });
-        const open = (state.outings || []).filter(o => !flTeeOver(o)), more = {};
+        const open = (state.outings || []).filter(o => o && !isPastDate(o.date)), more = {};
         state.rounds.filter(r => !used.has(r.id) && !open.some(o => o.date === r.date && o.courseId === r.courseId)).forEach(r => {
           const k = r.date + '|' + r.courseId;
           (more[k] = more[k] || { date: r.date, courseId: r.courseId, outing: null, rounds: [] }).rounds.push(r);
@@ -3545,8 +3560,8 @@
       }
       function splitOutingsByTime(list) {
         const arr = Array.isArray(list) ? list : (state.outings || []);
-        const upcoming = arr.filter(o => o && !flTeeOver(o)).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-        const past = arr.filter(o => o && flTeeOver(o)).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+        const upcoming = arr.filter(o => o && !flTeeGone(o)).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+        const past = arr.filter(o => o && isPastDate(o.date)).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
         return {
           upcoming,
           past,
@@ -3966,6 +3981,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.1.2', d: '2027-01-01', t: 'The next round comes up sooner', n: ['Once the last group has teed off, Times shows the next round. Today\'s round moves to Past rounds overnight.', 'Your groups stay in Caddy until everyone is done.'] },
         { v: '2027.1.1.1', d: '2027-01-01', t: 'A real forecast', n: ['Each tee time within two weeks now shows the weather for the hours you will be playing. It updates by itself.'] },
         { v: '2026.12.31.5', d: '2026-12-31', t: 'Easier to change who is in', n: ['Plans changed? In the roster, tap the In button by your name and pick Playing, Maybe or Not playing. The captain can do it for anyone.'] },
         { v: '2026.12.31.4', d: '2026-12-31', t: 'Colorado courses', n: ['Playing in Colorado? Tap Start Round and the app finds the courses closest to you, from a list of more than 250.', 'About 35 of them have their real tees, yardages and ratings. The rest say the numbers are estimates.'] },
@@ -5115,7 +5131,7 @@
       // ================= TAB 2: SCORES & HANDICAPS =================
       function openLogRoundModal() {
         const me = getCurrentPlayer();
-        const activeOuting = getSelectedOuting();
+        const activeOuting = flDayOuting();
         const defCourse = getCourse(activeOuting ? activeOuting.courseId : 'tobacco-road');
         const holeDefaults = defCourse.holesPar || Array(18).fill(4);
 
@@ -5844,8 +5860,7 @@
       }
 
       function renderPairingsTab(container) {
-        flSkipOver();
-        const me = getCurrentPlayer(), next = splitOutingsByTime(state.outings).upcoming;
+        const me = getCurrentPlayer(), next = flOpenTees();
         const outing = next.find(o => o.id === state.selectedOutingId) || next[0];
         if (!outing) {
           container.innerHTML = `<div class="card-club rounded-2xl p-8 text-center space-y-3">
@@ -5868,6 +5883,7 @@
             <section class="card-club rounded-2xl p-5 space-y-1">
               <p class="text-base font-semibold text-stone-600">${escapeHtml(formatDateShort(outing.date).replace(/, \d{4}$/, ''))}</p>
               <h2 class="font-serif text-2xl font-bold text-fairway-900 leading-tight">${escapeHtml(course.name)}</h2>
+              ${flTeeGone(outing) && hasPerm(me, 'manageTeeTimes') ? '<button type="button" id="fl-late-start" class="touch-target text-sm font-bold text-fairway-700 underline">Starting late? Change the tee time</button>' : ''}
               <p id="fl-my-group" class="pt-2 text-lg font-bold text-fairway-700">${mine < 0 ? 'You are not in for this one.' : `You play${parseTeeTimeSlots(outing.teeWindow)[mine] ? ' at ' + escapeHtml(flGroupTime(outing, mine)) : ''}${mates.length ? ' with ' + flJoin(mates.map(id => escapeHtml(flNick(id)))) : parseTeeTimeSlots(outing.teeWindow)[mine] ? '' : ' in ' + (mine ? 'the last group' : 'the first group')}.${parseTeeTimeSlots(outing.teeWindow)[mine] ? '' : ' Your time is not set yet.'}`}</p>
             </section>
             ${!total ? '<div class="card-club rounded-2xl p-6 text-center text-base text-stone-600">Nobody is in yet. Groups fill in as people say they are in.</div>' : `
@@ -5885,6 +5901,7 @@
               <button type="button" id="grp-send" class="touch-target w-full px-4 py-3.5 rounded-xl ${canStart ? 'border border-fairway-300 bg-white text-fairway-800' : 'bg-gold-400 text-fairway-900'} text-base font-extrabold">Text the groups</button>
             </div>`}
           </div>`;
+        container.querySelector('#fl-late-start')?.addEventListener('click', () => openOutingFormModal(outing));
         container.querySelectorAll('[data-grp-day]').forEach(b => b.addEventListener('click', () => { state.selectedOutingId = b.dataset.grpDay; saveState(); renderAll(); }));
         container.querySelectorAll('[data-grp-move]').forEach(b => b.addEventListener('click', () => flOpenMove(outing, b.dataset.grpMove)));
         container.querySelectorAll('[data-mix]').forEach(b => b.addEventListener('click', () => flSortGroups(outing.id, b.dataset.mix)));
@@ -6114,7 +6131,7 @@
       function flShowGroups(keep) {
         flCaddyView = 'groups';
         if (keep) return; // came from one tee time, so stay on it
-        const o = splitOutingsByTime(state.outings).upcoming.find(x => x.date === flToday());
+        const o = flOpenTees().find(x => x.date === flToday());
         if (o && state.selectedOutingId !== o.id && !flTeeDay(state.selectedOutingId)) state.selectedOutingId = o.id;
       }
       function flTeeDay(id) { const o = state.outings.find(x => x.id === id); return !!o && o.date === flToday(); }
@@ -10652,7 +10669,7 @@
             if (roster.length < 4) { showToast('Sixes needs 4 players in your group.', 'error'); return; }
             ids = ids.concat(roster.filter(id => !ids.includes(id))).slice(0, 4);
           }
-          const outing = getSelectedOuting();
+          const outing = flDayOuting();
           const c = getCourse((on && ar.courseId) || (outing && outing.courseId) || state.caddy.courseId);
           flSetUpGames({ sideGames: { [k]: true }, stakes: {}, order: ids, basis: 'net', roundType: on ? ar.roundType || '18' : '18' }, c, ids);
           (window._flFold = window._flFold || {})[k] = true;
@@ -10968,7 +10985,7 @@
       function openNewGameModal(type) {
         const meta = FL_GAME_META[type];
         const ar = state.activeRound || {};
-        const outing = getSelectedOuting();
+        const outing = flDayOuting();
         const startCourse = (ar.started && ar.courseId) || (outing && outing.courseId) || state.caddy.courseId;
         const seq = type === 'wolf' ? ['1', '2', '3', '4'] : ['A', 'B', 'C', 'D', 'E', 'F'];
         const inputCls = 'w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm';
@@ -13708,7 +13725,7 @@
           });
           const s = Object.assign({}, state), tab = state.activeTab;
           delete s.caddy;
-          if (tab !== 'caddy') return JSON.stringify([tab, flToday(), (state.outings || []).map(flTeeOver), live, s]);
+          if (tab !== 'caddy') return JSON.stringify([tab, flToday(), (state.outings || []).map(flTeeGone), live, s]);
           // Caddy repaints its own numbers and board, so only the course, the round and the player matter here
           return JSON.stringify([tab, getCourse(state.caddy.courseId), s.activeRound, s.players, s.currentPlayerId, flCaddyView === 'groups' ? [s.outings, s.selectedOutingId, flToday()] : 0]);
         } catch (_) { return String(Math.random()); }
@@ -14157,7 +14174,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2027.1.1.1';
+      var VERSION = '2027.1.1.2';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
