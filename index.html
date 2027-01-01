@@ -3966,6 +3966,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.1.1', d: '2027-01-01', t: 'A real forecast', n: ['Each tee time within two weeks now shows the weather for the hours you will be playing. It updates by itself.'] },
         { v: '2026.12.31.5', d: '2026-12-31', t: 'Easier to change who is in', n: ['Plans changed? In the roster, tap the In button by your name and pick Playing, Maybe or Not playing. The captain can do it for anyone.'] },
         { v: '2026.12.31.4', d: '2026-12-31', t: 'Colorado courses', n: ['Playing in Colorado? Tap Start Round and the app finds the courses closest to you, from a list of more than 250.', 'About 35 of them have their real tees, yardages and ratings. The rest say the numbers are estimates.'] },
         { v: '2026.12.31.3', d: '2026-12-31', t: 'A whole new look', n: ['Friday Links has a cleaner look with real golf photos and an opening screen. Every button is where it was.', 'The leaderboard is now a tournament board that shows each player’s running score hole by hole. Tap a name to see his card.', 'Past rounds show a picture and who played.'] },
@@ -4478,9 +4479,7 @@
                     <span class="inline-flex items-center gap-1.5"><i data-lucide="layers" class="w-3.5 h-3.5 text-gold-300"></i>${escapeHtml(tee.name)} Tees · Par ${course.par} · ${tee.rating}/${tee.slope}</span>
                     ${outing.cost ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="dollar-sign" class="w-3.5 h-3.5 text-gold-300"></i>${escapeHtml(outing.cost)}</span>` : ''}
                   </p>
-                  <p class="text-xs sm:text-sm text-gold-100/95 bg-fairway-900/45 border border-fairway-600/40 rounded-xl px-3.5 py-2.5 inline-block">
-                    <strong class="text-gold-300">Forecast:</strong> ${escapeHtml(outing.weather)}
-                  </p>
+                  ${flForecastBox(outing, course)}
                   <p class="text-xs sm:text-sm text-cream-100/85 leading-relaxed pt-0.5">${escapeHtml(outing.notes)}</p>
                 </div>
 
@@ -4918,7 +4917,6 @@
           tee: refOut ? refOut.tee : 'Disc',
           teeWindow: '10:00 AM',
           maxSpots: 4,
-          weather: 'TBD · Check forecast closer to Friday',
           notes: 'Arrive 25–30 minutes early for range warm-up and skins.'
         };
         const selectedCourse = getCourse(o.courseId);
@@ -4980,10 +4978,6 @@
                 <label class="block text-xs font-semibold text-stone-600 mb-1">Green Fee / Cost</label>
                 <input type="text" name="cost" value="${escapeHtml(o.cost || '')}" placeholder="e.g. $125 / player" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
               </div>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-stone-600 mb-1">Weather / Forecast</label>
-              <input type="text" name="weather" value="${escapeHtml(o.weather)}" class="w-full px-3 py-2 rounded-lg border border-cream-300 bg-white text-sm" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-stone-600 mb-1">Notes</label>
@@ -5091,7 +5085,7 @@
                 guestSpots: finalGuests,
                 cost: String(fd.get('cost') || '').trim(),
                 waitlist: [],
-                weather: String(fd.get('weather')).trim(),
+                weather: '',
                 notes: String(fd.get('notes')).trim(),
                 rsvps: {},
                 pairings: []
@@ -5108,7 +5102,6 @@
               existing.maxSpots = finalMaxSpots;
               existing.guestSpots = finalGuests;
               existing.cost = String(fd.get('cost') || '').trim();
-              existing.weather = String(fd.get('weather')).trim();
               existing.notes = String(fd.get('notes')).trim();
               showToast(`Updated: ${slots.length} tee ${slots.length === 1 ? 'time' : 'times'} (${finalMaxSpots} spots)!`);
             }
@@ -6635,6 +6628,50 @@
         } catch (err) {
           return { ok: false, error: err && err.message ? err.message : 'Offline' };
         }
+      }
+
+      // Forecast for the hours of a tee time. Kept on this phone for an hour; the line stays hidden when there is no forecast.
+      const FL_FC = 'friday_links_forecast_v1', flFcBusy = {}, flFcFail = {};
+      function flForecastKey(o, c) {
+        const at = getCourseAnchorCoords(c), days = Math.round((Date.parse(o.date + 'T12:00:00') - new Date().setHours(12, 0, 0, 0)) / 864e5);
+        if (!at || !(days >= 0 && days <= 14)) return null;
+        const m = /(\d{1,2})(?::\d{2})?\s*(am|pm)?/i.exec(parseTeeTimeSlots(o.teeWindow)[0] || '10:00 AM');
+        let h = m ? Number(m[1]) % 12 : 10;
+        if (m && (/pm/i.test(m[2] || '') || (!m[2] && h < 6))) h += 12;
+        return { key: [o.date, h, at.lat.toFixed(2), at.lng.toFixed(2)].join('|'), at, h, days, date: o.date };
+      }
+      function flForecastSaved() { try { return JSON.parse(storageGet(FL_FC)) || {}; } catch (_) { return {}; } }
+      function flForecastHtml(k, f) {
+        const hr = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+        return `<strong class="text-gold-300">${k.days > 7 ? 'Early forecast' : 'Forecast'}, ${hr(k.h)} to ${hr(f.end)}:</strong> ${escapeHtml(f.sky)}, ${f.lo === f.hi ? f.lo : f.lo + ' to ' + f.hi}°F, ${f.rain}% chance of rain, wind ${f.wind} mph <a href="https://open-meteo.com/" target="_blank" rel="noopener" class="underline opacity-80 whitespace-nowrap">Open-Meteo</a>`;
+      }
+      function flForecastBox(o, c) {
+        const k = flForecastKey(o, c);
+        if (!k) return '';
+        const f = flForecastSaved()[k.key], fresh = f && Date.now() - f.at < 36e5;
+        if (!fresh) flForecastLoad(k);
+        const show = f && Date.now() - f.at < 432e5; // an old one may stay up to 12 hours without signal
+        return `<p id="fl-forecast" data-key="${escapeHtml(k.key)}" class="text-xs sm:text-sm text-gold-100/95 bg-fairway-900/45 border border-fairway-600/40 rounded-xl px-3.5 py-2.5 ${show ? 'inline-block' : 'hidden'}">${show ? flForecastHtml(k, f) : ''}</p>`;
+      }
+      async function flForecastLoad(k) {
+        if (flFcBusy[k.key] || Date.now() - (flFcFail[k.key] || 0) < 6e5) return;
+        flFcBusy[k.key] = true;
+        const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+        try {
+          const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${k.at.lat.toFixed(3)}&longitude=${k.at.lng.toFixed(3)}&hourly=temperature_2m,precipitation_probability,wind_speed_10m,weather_code&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&start_date=${k.date}&end_date=${k.date}`, { signal: ctl.signal });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const d = (await r.json()).hourly, end = Math.min(23, k.h + 5), cut = a => (a || []).slice(k.h, end + 1).filter(v => v != null).map(Number);
+          const T = cut(d.temperature_2m), P = cut(d.precipitation_probability), W = cut(d.wind_speed_10m), C = cut(d.weather_code);
+          if (!T.length || !P.length || !W.length || !C.length) throw new Error('No forecast');
+          const rain = Math.max(...P), worst = Math.max(...C), most = C.slice().sort((a, b) => C.filter(x => x === b).length - C.filter(x => x === a).length)[0];
+          const f = { at: Date.now(), end, lo: Math.round(Math.min(...T)), hi: Math.round(Math.max(...T)), rain, wind: Math.round(Math.max(...W)), sky: decodeWmoWeather(rain >= 40 && worst >= 51 ? worst : most) };
+          const all = flForecastSaved();
+          for (const x of Object.keys(all)) if (Date.now() - all[x].at > 864e5) delete all[x];
+          all[k.key] = f;
+          storageSet(FL_FC, JSON.stringify(all));
+          const el = document.getElementById('fl-forecast');
+          if (el && el.dataset.key === k.key) { el.innerHTML = flForecastHtml(k, f); el.classList.remove('hidden'); el.classList.add('inline-block'); }
+        } catch (_) { flFcFail[k.key] = Date.now(); } finally { clearTimeout(t); delete flFcBusy[k.key]; }
       }
 
       async function fetchElevationDeltaFt(ball, pin) {
@@ -14120,7 +14157,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2026.12.31.5';
+      var VERSION = '2027.1.1.1';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
