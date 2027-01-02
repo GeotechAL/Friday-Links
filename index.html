@@ -334,6 +334,22 @@
     @keyframes ptPhone { 0%,18% { transform:none; } 55%,100% { transform:rotate(-90deg); } }
     @media (prefers-reduced-motion:reduce) { .pt-deal .ptc, .pt-show .ptc.up { animation:none; } .pt-turn .ph { animation:none; transform:rotate(-90deg); } }
   </style>
+  <style id="fl-ms-css">
+    #fl-ms { position:fixed; inset:0; z-index:150; display:flex; flex-direction:column; background:#0b1a13; color:#fff; user-select:none; -webkit-user-select:none; }
+    #fl-ms canvas { display:block; width:100%; height:100%; touch-action:none; }
+    .ms-view { position:relative; flex:1 1 0; min-height:0; min-width:0; overflow:hidden; background:#000; }
+    .ms-x { position:absolute; z-index:3; top:calc(10px + env(safe-area-inset-top,0px)); left:calc(10px + env(safe-area-inset-left,0px)); width:48px; height:48px; border-radius:50%; background:#000b; border:1px solid #fff8; color:#fff; font-size:26px; line-height:1; }
+    .ms-pan { flex:none; max-height:62%; overflow-y:auto; padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px)); background:#fff; color:#111a16; }
+    .ms-pan h2 { font-size:22px; line-height:1.2; font-weight:800; color:#0c2f22; } .ms-pan p { font-size:17px; line-height:1.4; margin-top:5px; }
+    .ms-pan ol { margin-top:10px; padding-left:24px; list-style:decimal; font-size:18px; line-height:1.4; } .ms-pan li { margin-top:7px; padding-left:4px; }
+    .ms-row { display:flex; gap:10px; margin-top:12px; } .ms-b { display:flex; align-items:center; justify-content:center; flex:1 1 0; min-height:52px; padding:8px 12px; border-radius:12px; border:1.5px solid #0c2f22; background:#fff; color:#0c2f22; font-size:17px; line-height:1.15; font-weight:800; text-align:center; cursor:pointer; }
+    .ms-b.go { background:#0c2f22; color:#fff; } .ms-b.z { font-size:17px; touch-action:none; } .ms-full { flex:1 1 auto; max-height:none; padding-top:calc(72px + env(safe-area-inset-top,0px)); }
+    .ms-full > * { max-width:520px; margin-left:auto; margin-right:auto; } .ms-full .ms-x { background:#0c2f22; }
+    .ms-pan .ms-num { font-size:46px; line-height:1; font-weight:800; color:#0c2f22; font-variant-numeric:tabular-nums; } .ms-warn { border-left:4px solid #b45309; padding-left:10px; font-weight:600; }
+    .ms-pan input[type=number] { width:76px; min-height:48px; border:1.5px solid #8b978f; border-radius:10px; text-align:center; font-size:20px; font-weight:700; }
+    .ms-b:focus-within, .ms-b:focus-visible, .ms-x:focus-visible { outline:3px solid #dba93a; outline-offset:2px; }
+    @media (orientation:landscape) and (max-height:520px) { #fl-ms { flex-direction:row; } .ms-pan { width:min(44%,360px); max-height:none; padding-right:calc(16px + env(safe-area-inset-right,0px)); } .ms-full { width:100%; } }
+  </style>
   <style id="fl-look">
     /* The look: a yardage book and a results sheet. Flat green, white and black, thin rules, one narrow typeface for headings and numbers. */
     :root { --fl-green:#0c2f22; --fl-deep:#082017; --fl-rule:#c9d1cc; --fl-ink:#111a16; --fl-mute:#55605a; --fl-red:#c3112b; }
@@ -4073,6 +4089,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.2.9', d: '2027-01-02', t: 'Measure with a photo', n: ['There is a new way to practice measuring closest to the pin. Take a photo of the hole and the ball, line up two marks, and the app estimates the distance.', 'Go to Games, How to play, Closest to the Pin, and tap Try the photo measure. There is a sample picture to start with.', 'It is only for practice right now. Games still use heel-to-toe steps.'] },
         { v: '2027.1.2.8', d: '2027-01-02', t: 'How handicaps work', n: ['Curious where your handicap comes from? Go to Scores and tap the three dots on the handicap card.', 'It shows which of your rounds are being used and explains the rest.'] },
         { v: '2027.1.2.7', d: '2027-01-02', t: 'Fairer handicaps', n: ['One blow-up hole no longer pushes your handicap way up. For handicaps only, a hole counts as no more than double bogey plus the strokes you get on it.', 'This is the official rule. Your scores do not change, but your handicap may drop a little.'] },
         { v: '2027.1.2.6', d: '2027-01-02', t: 'Net scores fixed', n: ['Net scores on the leaderboard were wrong after people saved their rounds. Your score that day was changing your own handicap strokes.', 'Net now uses the handicap you had when you teed off.', 'Games now give you strokes for the tees you are playing, even when someone else sets up the game.'] },
@@ -10633,6 +10650,7 @@
           <p><strong class="text-fairway-900">${g.goal}</strong><br>Players: ${g.players}.</p>
           <div>${head('How to play')}${list(g.steps, 'ol')}</div>
           ${k === 'poker' ? '<button type="button" data-pt-try class="touch-target w-full flex items-center justify-center rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Play a practice hand</button>' : ''}
+          ${k === 'ctp' ? '<button type="button" data-ms-open class="touch-target w-full flex items-center justify-center rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Try the photo measure</button>' : ''}
           ${g.strokes ? `<div>${head('Strokes keep it even')}${list(['The lowest handicap in the game gets <strong>no strokes</strong>.', 'Everyone else gets the difference. An 18 playing a 10 gets <strong>8 strokes</strong>.', 'They go on the hardest holes first, one per hole. With more than 18, the hardest holes get a second one.', k === 'stableford' ? 'Take the stroke off your score, then count your points.' : 'Take the stroke off your score, then compare.'], 'ul')}${k === 'stableford' ? '<p class="mt-1">Winning a hole does not matter here. Only total points count.</p>' : ''}</div>` : ''}
           <div>${head(k === 'poker' ? 'Earning cards' : k === 'bestball' || k === 'ctp' ? 'Winning' : 'Points')}${list(g.win, 'ul')}</div>
           <div class="rounded-xl bg-gold-50 border border-gold-300/60 px-3 py-2">${head('Example')}<p class="mt-0.5">${g.example}</p></div>
@@ -12910,6 +12928,241 @@
         const n = Math.max(0, Math.round(Number(total) || 0)), w = Math.floor(n / 12), q = { 3: '¼', 6: '½', 9: '¾' }[n % 12] || '';
         return `${w || !q ? w : ''}${q} ${n > 12 || n === 0 ? 'steps' : 'step'}`;
       }
+      // ----- Photo measure (practice). A golf hole is 4.25 inches wide, so its size in a photo gives the scale. Photos stay on this phone. -----
+      const FL_MS_KEY = 'friday_links_photo_tests_v1', FL_MS_HOLE = 4.25, FL_MS_BALL = 1.68;
+      let flMs = null;
+      // Marks are in photo dots: x, y is the middle and w is the width. f is the camera's focal length in the same dots.
+      function flMsSolve(ph, hole, ball, o) {
+        const f = ph.f, H = o && o.H || 60, r = o && o.roll || 0, cx = ph.W / 2, cy = ph.H / 2;
+        const hx = (hole.x - cx) / f, hy = (hole.y - cy) / f, bx = (ball.x - cx) / f, by = (ball.y - cy) / f;
+        // How far down the camera was pointing, from a phone held about five feet up. A hole near the side of a photo looks a little wider than it is, so allow for that.
+        let zh = FL_MS_HOLE / (hole.w / f), pitch = 0;
+        for (let i = 0; i < 4; i++) {
+          const k = (H / zh - hx * Math.sin(r)) / (Math.cos(r) * Math.hypot(1, hy));
+          pitch = Math.asin(Math.max(-1, Math.min(1, k))) - Math.atan(hy);
+          zh = FL_MS_HOLE * Math.hypot(1, hx * Math.cos(pitch)) / (hole.w / f);
+        }
+        // How far away the ball is, judged two ways: from its size, and from where it sits on a flat green
+        const wide = Math.hypot(1, Math.hypot(bx, by)), zs = FL_MS_BALL * (1 + wide) / 2 / (ball.w / f);
+        const drop = bx * Math.sin(r) + Math.cos(r) * (by * Math.cos(pitch) + Math.sin(pitch)), zp = drop > 0.02 ? (H - FL_MS_BALL / 2) / drop : 0;
+        const es = 1.5 * ph.blur / ball.w, ep = zp ? 0.05 + 0.5 * Math.abs(Math.log(zp / zh)) : 9;
+        const a = 1 / (es * es), b = 1 / (ep * ep), zb = zp ? Math.exp((a * Math.log(zs) + b * Math.log(zp)) / (a + b)) : zs;
+        const side = Math.hypot(bx * zb - hx * zh, 0), deep = Math.hypot(by * zb - hy * zh, zb - zh), mid = Math.hypot(side, deep);
+        // Measured from the edge of the hole to the front of the ball
+        return { inches: Math.max(0, mid - FL_MS_HOLE / 2 - FL_MS_BALL / 2), side, deep, zh, odd: zp ? Math.abs(Math.log(zs / zp)) > 3 * Math.hypot(es, 0.06) + 0.1 : true };
+      }
+      function flMsMeasure(ph, hole, ball) {
+        const at = (h, b, o) => flMsSolve(ph, h, b, o).inches, m = flMsSolve(ph, hole, ball), n = 1.5 * ph.blur;
+        const grow = (x, d) => ({ ...x, w: x.w + d }), gap = (p, q) => (p - q) / 2;
+        const off = Math.hypot(gap(at(grow(hole, n), ball), at(grow(hole, -n), ball)), gap(at(hole, grow(ball, n)), at(hole, grow(ball, -n))), gap(at(hole, ball, { H: 68 }), at(hole, ball, { H: 52 })), gap(at(hole, ball, { roll: 0.045 }), at(hole, ball, { roll: -0.045 })));
+        return { ...m, off: Math.max(2, Math.ceil(off)) };
+      }
+      // Cameras note their lens in the photo. Without it, use a normal phone lens.
+      function flMsLens(buf) {
+        try {
+          const d = new DataView(buf);
+          if (d.getUint16(0) !== 0xffd8) return 0;
+          for (let i = 2; i + 4 < d.byteLength;) {
+            const m = d.getUint16(i), len = d.getUint16(i + 2);
+            if (m === 0xffe1 && d.getUint32(i + 4) === 0x45786966) {
+              const t = i + 10, le = d.getUint16(t) === 0x4949, u2 = x => d.getUint16(x, le), u4 = x => d.getUint32(x, le);
+              const find = (dir, tag) => { for (let n = u2(dir), j = 0; j < n; j++) if (u2(dir + 2 + j * 12) === tag) return dir + 2 + j * 12; return 0; };
+              const sub = find(t + u4(t + 4), 0x8769), e = sub && find(t + u4(sub + 8), 0xa405), mm = e ? (u2(e + 2) === 4 ? u4(e + 8) : u2(e + 8)) : 0;
+              return mm >= 10 && mm <= 300 ? mm : 0;
+            }
+            if ((m & 0xff00) !== 0xff00 || m === 0xffda) return 0;
+            i += 2 + len;
+          }
+        } catch (_) {}
+        return 0;
+      }
+      function flMsPhoto(img, W, H, mm) { const diag = Math.hypot(W, H); return { img, W, H, mm, f: (mm || 26) / 43.27 * diag, blur: Math.max(1, diag / 5000) }; }
+      // A made-up green with a known distance, so anyone can practice the marking at home
+      function flMsSample() {
+        const W = 3200, H = 2400, c = document.createElement('canvas'); c.width = W; c.height = H;
+        const g = c.getContext('2d'), ph = flMsPhoto(c, W, H, 26), f = ph.f, pit = 0.3, up = 60, len = 100 + Math.floor(Math.random() * 90);
+        const at = (X, D, y) => { const z = D * Math.cos(pit) + (up - y) * Math.sin(pit), v = (up - y) * Math.cos(pit) - D * Math.sin(pit); return [W / 2 + X * f / z, H / 2 + v * f / z, f / z]; };
+        const sky = at(0, 1e6, 0)[1], far = at(0, 520, 0)[1];
+        g.fillStyle = '#9cc3dc'; g.fillRect(0, 0, W, H); g.fillStyle = '#2c4a2c'; g.fillRect(0, sky - 90, W, H); g.fillStyle = '#47793a'; g.fillRect(0, sky + 30, W, H);
+        g.fillStyle = '#6fa552'; g.fillRect(0, far, W, H);
+        for (let i = -12; i < 12; i++) { const p = [at(i * 44, 520, 0), at(i * 44 + 22, 520, 0), at(i * 44 + 22, 70, 0), at(i * 44, 70, 0)]; g.fillStyle = '#7ab05b'; g.beginPath(); p.forEach(q => g.lineTo(q[0], q[1])); g.fill(); }
+        for (let i = 0; i < 9000; i++) { const y = far + Math.random() * (H - far); g.fillStyle = i % 2 ? '#0000000f' : '#ffffff14'; g.fillRect(Math.random() * W, y, 3 + 9 * (y - far) / H, 3); }
+        const turn = Math.random() < .5 ? -1 : 1, D1 = 165, mid = len + FL_MS_HOLE / 2 + FL_MS_BALL / 2, dep = 14, X = Math.sqrt(mid * mid - dep * dep), h = at(-turn * X / 2, D1, 0), b = at(turn * X / 2, D1 + dep, FL_MS_BALL / 2);
+        const ring = (r, col, dy) => { g.fillStyle = col; g.beginPath(); for (let a = 0; a < 6.3; a += .1) { const q = at(-turn * X / 2 + r * Math.cos(a), D1 + r * Math.sin(a), dy); g.lineTo(q[0], q[1]); } g.fill(); };
+        ring(FL_MS_HOLE / 2, '#e9ece6', 0); g.save(); g.clip(); ring(FL_MS_HOLE / 2, '#10130f', -0.22); g.restore();
+        const br = b[2] * FL_MS_BALL / 2; g.fillStyle = '#0003'; g.beginPath(); g.ellipse(b[0] + br * .5, b[1] + br * .85, br * 1.3, br * .4, 0, 0, 7); g.fill();
+        const s = g.createRadialGradient(b[0] - br * .3, b[1] - br * .4, br * .1, b[0], b[1], br); s.addColorStop(0, '#fff'); s.addColorStop(.75, '#eceeea'); s.addColorStop(1, '#b9bfb6'); g.fillStyle = s; g.beginPath(); g.arc(b[0], b[1], br, 0, 7); g.fill();
+        return { ...ph, real: len };
+      }
+      function flMsOpen() {
+        flMsClose();
+        const el = document.createElement('div');
+        el.id = 'fl-ms'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Photo measure');
+        document.body.appendChild(el); document.body.style.overflow = 'hidden';
+        flMs = { el, step: 'start', balls: [], pts: new Map() };
+        el.addEventListener('click', flMsTap); el.addEventListener('change', flMsPick);
+        window.addEventListener('resize', flMsDraw); document.addEventListener('keydown', flMsEsc);
+        flMsPaint();
+      }
+      function flMsClose() {
+        if (!flMs) return;
+        clearInterval(flMs.hold); if (flMs.url) URL.revokeObjectURL(flMs.url);
+        window.removeEventListener('resize', flMsDraw); document.removeEventListener('keydown', flMsEsc);
+        flMs.el.remove(); flMs = null; document.body.style.overflow = '';
+      }
+      function flMsEsc(e) { if (e.key === 'Escape') flMsClose(); }
+      async function flMsPick(e) {
+        const file = e.target.files && e.target.files[0], m = flMs;
+        if (!file) return;
+        const url = URL.createObjectURL(file), img = new Image();
+        try {
+          const mm = flMsLens(await file.slice(0, 262144).arrayBuffer());
+          img.src = url; await img.decode();
+          if (flMs !== m) { URL.revokeObjectURL(url); return; }
+          if (m.url) URL.revokeObjectURL(m.url);
+          Object.assign(m, { url, err: '', ph: flMsPhoto(img, img.naturalWidth, img.naturalHeight, mm), hole: null, balls: [], step: 'findHole' });
+        } catch (_) { URL.revokeObjectURL(url); if (flMs !== m) return; m.err = 'That photo could not be opened. Try another one.'; }
+        flMsPaint();
+      }
+      const flMsFeet = n => { const t = Math.round(n), a = Math.floor(t / 12), b = t % 12; return a ? `${a} ft${b ? ` ${b} in` : ''}` : `${b} in`; };
+      function flMsTests() { try { const a = JSON.parse(storageGet(FL_MS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; } }
+      function flMsPaint() {
+        const m = flMs; if (!m) return;
+        const x = '<button type="button" class="ms-x" data-ms="close" aria-label="Close">×</button>';
+        const shot = (t, go, cam) => `<label class="ms-b ${go ? 'go' : ''}">${t}<input type="file" accept="image/*" ${cam ? 'capture="environment"' : ''} class="sr-only"></label>`;
+        if (m.step === 'start') {
+          const tests = flMsTests();
+          m.el.innerHTML = `<div class="ms-pan ms-full">${x}<h2>Photo measure</h2><p>This is for practice. It does not change any game, and your photo stays on your phone.</p>
+            <svg viewBox="0 0 320 128" role="img" aria-label="Stand to the side, with the hole and ball both in view" style="display:block;width:100%;margin-top:12px"><rect width="320" height="128" rx="12" fill="#dcebd3"/><path d="M160 108 52 30M160 108 268 30" stroke="#0c2f22" stroke-width="1.5" stroke-dasharray="4 4"/><path d="M66 28H256" stroke="#b45309" stroke-width="3"/><circle cx="55" cy="28" r="9" fill="#111a16"/><circle cx="265" cy="28" r="6" fill="#fff" stroke="#111a16" stroke-width="1.5"/><circle cx="160" cy="110" r="8" fill="#0c2f22"/><g font-size="15" font-weight="700" fill="#111a16"><text x="55" y="58" text-anchor="middle">Hole</text><text x="265" y="58" text-anchor="middle">Ball</text><text x="176" y="115">You</text></g></svg>
+            <ol><li>Take the flag out.</li><li>Stand off to the side, about as far back as the shot is long.</li><li>Turn your phone sideways and hold it at eye level. Get the hole and the ball in the picture.</li></ol>
+            ${m.err ? `<p class="ms-warn" role="alert">${m.err}</p>` : ''}
+            <div class="ms-row">${shot('Take a photo', true, true)}</div><div class="ms-row">${shot('Choose a photo')}<button type="button" class="ms-b" data-ms="sample">Try a sample</button></div>
+            ${tests.length ? `<h2 style="margin-top:22px">Your tape checks</h2><ul>${tests.slice(0, 8).map(t => `<li style="list-style:none;padding:0;font-size:17px">Photo ${flMsFeet(t.p)}, tape ${flMsFeet(t.t)}. <strong>${Math.round(Math.abs(t.p - t.t)) ? flMsFeet(Math.abs(t.p - t.t)) + (t.p > t.t ? ' long' : ' short') : 'Right on'}</strong></li>`).join('')}</ul>` : ''}</div>`;
+          return;
+        }
+        if (!m.el.querySelector('canvas')) {
+          m.el.innerHTML = `<div class="ms-view">${x}<canvas aria-label="Your photo"></canvas></div><div class="ms-pan" aria-live="polite"></div>`;
+          flMsTouch(m.el.querySelector('canvas'));
+        }
+        const pan = m.el.querySelector('.ms-pan'), what = m.step.endsWith('Hole') ? 'hole' : 'ball', n = m.balls.length + 1;
+        if (m.step.startsWith('find')) {
+          m.view = null;
+          pan.innerHTML = `<h2>Tap the ${what}${what === 'ball' && n > 1 ? ' you want to add' : ''}</h2><p>Close is fine. It zooms in so you can see it better.</p>${what === 'hole' ? '<div class="ms-row"><button type="button" class="ms-b" data-ms="start">Use a different photo</button></div>' : ''}`;
+        } else if (m.step.startsWith('fit')) {
+          pan.innerHTML = `<h2>${what === 'hole' ? 'Line up the hole' : 'Line up the ball'}</h2><p>${what === 'hole' ? 'Drag and pinch the photo until the two lines touch the left and right edges of the hole.' : 'Drag and pinch the photo until the ball just fills the circle.'}</p>
+            <div class="ms-row"><button type="button" class="ms-b z" data-ms-z="-1">Smaller</button><button type="button" class="ms-b z" data-ms-z="1">Bigger</button></div>
+            <div class="ms-row"><button type="button" class="ms-b" data-ms="back">Tap again</button><button type="button" class="ms-b go" data-ms="ok">Looks good</button></div>`;
+        } else {
+          const res = m.balls.map(b => flMsMeasure(m.ph, m.hole, b)), one = res.length === 1, near = res.reduce((a, r, i) => r.inches < res[a].inches ? i : a, 0), r = res[res.length - 1];
+          const order = res.map((q, i) => i).sort((a, b) => res[a].inches - res[b].inches), tight = !one && res[order[1]].inches - res[order[0]].inches < Math.max(12, Math.hypot(res[order[0]].off, res[order[1]].off));
+          m.last = r;
+          const warn = r.deep > r.side ? 'You were standing too much in line with the shot. Move to the side and take another photo.' : r.odd ? 'The ball looks like the wrong size next to the hole. Check both marks.' : m.hole.w < 24 * m.ph.blur ? 'The hole is very small in this photo. Stand a little closer.' : '';
+          pan.innerHTML = `${one ? `<div class="ms-num">${flMsFeet(r.inches)}</div><p>Give or take ${flMsFeet(r.off)}, from the edge of the hole to the front of the ball.</p>`
+            : `<h2>${tight ? 'Too close to call' : `Ball ${near + 1} is closest`}</h2>${tight ? '<p>Walk those two off heel to toe.</p>' : ''}<ul style="margin-top:4px">${order.map(i => `<li style="list-style:none;padding:0;font-size:19px"><strong>Ball ${i + 1}: ${flMsFeet(res[i].inches)}</strong>, give or take ${flMsFeet(res[i].off)}</li>`).join('')}</ul>`}
+            ${warn ? `<p class="ms-warn" role="alert">${warn}</p>` : ''}
+            ${m.ph.real ? (one ? `<p><strong>The real answer is ${flMsFeet(m.ph.real)}.</strong></p>` : '') : one ? `<form data-ms-tape style="margin-top:12px"><p style="font-weight:700">What does a tape measure say?</p><div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:17px"><input type="number" inputmode="numeric" min="0" max="200" name="ft" aria-label="Feet"> ft <input type="number" inputmode="decimal" min="0" max="11.9" step="any" name="in" aria-label="Inches"> in <button type="submit" class="ms-b" style="min-height:48px">Check</button></div><p data-ms-said role="status"></p></form>` : ''}
+            <div class="ms-row"><button type="button" class="ms-b" data-ms="redo">Fix the marks</button>${m.ph.real ? '' : '<button type="button" class="ms-b" data-ms="more">Add a ball</button>'}</div><div class="ms-row"><button type="button" class="ms-b go" data-ms="start">New photo</button></div>`;
+          const form = pan.querySelector('[data-ms-tape]');
+          if (form) form.addEventListener('submit', e => {
+            e.preventDefault();
+            const t = (Number(form.elements.ft.value) || 0) * 12 + (Number(form.elements.in.value) || 0), say = form.querySelector('[data-ms-said]');
+            if (!t) { say.textContent = 'Type the feet and inches first.'; return; }
+            const gap = Math.round(Math.abs(r.inches - t));
+            say.innerHTML = `<strong>${gap ? `The photo was ${flMsFeet(gap)} ${r.inches > t ? 'long' : 'short'}.` : 'Right on.'}</strong> Saved to your tape checks.`;
+            const rest = flMsTests().filter(q => q.id !== m.testId); m.testId = m.testId || Date.now();
+            storageSet(FL_MS_KEY, JSON.stringify([{ id: m.testId, p: +r.inches.toFixed(1), t, mm: m.ph.mm, w: m.ph.W }, ...rest].slice(0, 30)));
+            form.querySelectorAll('input').forEach(i => i.blur());
+          });
+          pan.scrollTop = 0;
+        }
+        flMsDraw();
+      }
+      const flMsRing = (w, h) => Math.min(w, h) * 0.27;
+      function flMsDraw() {
+        const m = flMs, c = m && m.el.querySelector('canvas');
+        if (!c || !m.ph) return;
+        const box = c.parentNode.getBoundingClientRect(), dpr = Math.min(3, window.devicePixelRatio || 1), w = box.width, h = box.height, ph = m.ph;
+        if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+        const fit = m.step.startsWith('fit'), R = flMsRing(w, h);
+        let v;
+        if (fit) { v = m.view; v.s = 2 * R / v.w; }
+        else if (m.step === 'done') {
+          const all = [m.hole, ...m.balls], xs = all.map(a => a.x), ys = all.map(a => a.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+          v = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s: Math.min((w - 90) / Math.max(1, x1 - x0), (h - 130) / Math.max(1, y1 - y0), 3) };
+        } else v = { x: ph.W / 2, y: ph.H / 2, s: Math.min(w / ph.W, h / ph.H) };
+        m.now = { ...v, cw: w, ch: h };
+        const g = c.getContext('2d'), X = x => (x - v.x) * v.s + w / 2, Y = y => (y - v.y) * v.s + h / 2;
+        g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.imageSmoothingQuality = 'high';
+        // Draw only the part that shows, so a big photo stays quick when zoomed in
+        const l = Math.max(0, v.x - w / 2 / v.s), t = Math.max(0, v.y - h / 2 / v.s), r = Math.min(ph.W, v.x + w / 2 / v.s), b = Math.min(ph.H, v.y + h / 2 / v.s);
+        if (r > l && b > t) g.drawImage(ph.img, l, t, r - l, b - t, X(l), Y(t), (r - l) * v.s, (b - t) * v.s);
+        const line = (pts, wd = 3, col = '#ffd34d') => [['#000a', wd + 3], [col, wd]].forEach(([cl, lw]) => { g.strokeStyle = cl; g.lineWidth = lw; g.beginPath(); pts.forEach((q, i) => i ? g.lineTo(...q) : g.moveTo(...q)); g.stroke(); });
+        const circle = (x, y, rr, wd = 2.5) => [['#000a', wd + 3], ['#ffd34d', wd]].forEach(([cl, lw]) => { g.strokeStyle = cl; g.lineWidth = lw; g.beginPath(); g.arc(x, y, rr, 0, 7); g.stroke(); });
+        if (fit) {
+          if (m.step === 'fitHole') [-1, 1].forEach(k => line([[w / 2 + k * R, h / 2 - R * 1.1], [w / 2 + k * R, h / 2 + R * 1.1]], 2.5));
+          else circle(w / 2, h / 2, R);
+        } else if (m.hole) {
+          const mark = (p, tag) => { const rr = Math.max(9, p.w * v.s / 2 + 4); circle(X(p.x), Y(p.y), rr); g.font = '800 17px Inter,system-ui,sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#000c'; g.fillStyle = '#fff'; g.strokeText(tag, X(p.x), Y(p.y) - rr - 9); g.fillText(tag, X(p.x), Y(p.y) - rr - 9); };
+          if (m.step === 'done') m.balls.forEach(p => line([[X(m.hole.x), Y(m.hole.y)], [X(p.x), Y(p.y)]]));
+          mark(m.hole, 'Hole'); m.balls.forEach((p, i) => mark(p, m.balls.length > 1 ? 'Ball ' + (i + 1) : 'Ball'));
+        }
+      }
+      function flMsZoom(k) { const m = flMs; if (!m || !m.view) return; m.view.w = Math.max(6, Math.min(m.ph.W, m.view.w / k)); flMsDraw(); }
+      function flMsTouch(c) {
+        const m = flMs, pts = m.pts;
+        c.addEventListener('pointerdown', e => { pts.set(e.pointerId, [e.clientX, e.clientY]); m.moved = pts.size > 1 ? 99 : 0; try { c.setPointerCapture(e.pointerId); } catch (_) {} });
+        c.addEventListener('pointermove', e => {
+          const old = pts.get(e.pointerId); if (!old) return;
+          const mid = () => { const a = [...pts.values()]; return [a.reduce((s, q) => s + q[0], 0) / a.length, a.reduce((s, q) => s + q[1], 0) / a.length, a.length > 1 ? Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) : 0]; };
+          const was = mid(); pts.set(e.pointerId, [e.clientX, e.clientY]); const is = mid();
+          m.moved += Math.hypot(e.clientX - old[0], e.clientY - old[1]);
+          if (!m.step.startsWith('fit') || !m.view) return;
+          const b = c.getBoundingClientRect(), v = m.view, s0 = v.s, fx = was[0] - b.left - b.width / 2, fy = was[1] - b.top - b.height / 2, px = v.x + fx / s0, py = v.y + fy / s0;
+          if (was[2] > 10 && is[2] > 10) v.w = Math.max(6, Math.min(m.ph.W, v.w * was[2] / is[2]));
+          const s1 = 2 * flMsRing(b.width, b.height) / v.w;
+          v.x = Math.max(0, Math.min(m.ph.W, px - (is[0] - b.left - b.width / 2) / s1)); v.y = Math.max(0, Math.min(m.ph.H, py - (is[1] - b.top - b.height / 2) / s1));
+          flMsDraw();
+        });
+        const up = e => {
+          const had = pts.delete(e.pointerId);
+          if (!had || e.type !== 'pointerup' || pts.size || m.moved > 12 || !m.step.startsWith('find')) return;
+          const b = c.getBoundingClientRect(), n = m.now, slip = 24 / n.s;
+          let x = n.x + (e.clientX - b.left - b.width / 2) / n.s, y = n.y + (e.clientY - b.top - b.height / 2) / n.s;
+          // A tap just past the edge of the photo still counts
+          if (x < -slip || y < -slip || x > m.ph.W + slip || y > m.ph.H + slip) return;
+          x = Math.max(0, Math.min(m.ph.W, x)); y = Math.max(0, Math.min(m.ph.H, y));
+          const hole = m.step === 'findHole';
+          m.view = { x, y, w: hole ? m.ph.f * FL_MS_HOLE / 170 * 3 : m.hole.w * FL_MS_BALL / FL_MS_HOLE * 6 };
+          m.step = hole ? 'fitHole' : 'fitBall'; flMsPaint();
+        };
+        c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+        c.addEventListener('wheel', e => { if (m.step.startsWith('fit')) { e.preventDefault(); flMsZoom(Math.exp(-e.deltaY / 500)); } }, { passive: false });
+        // Hold Bigger or Smaller to keep going
+        m.el.addEventListener('pointerdown', e => {
+          const z = e.target.closest('[data-ms-z]'); if (!z) return;
+          const up = z.dataset.msZ === '1', k = up ? 1.02 : 1 / 1.02, t0 = Date.now(); clearInterval(m.hold); flMsZoom(k); m.hold = setInterval(() => { if (Date.now() - t0 > 300) flMsZoom(up ? 1.04 : 1 / 1.04); }, 60);
+        });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => m.el.addEventListener(n, () => clearInterval(m.hold)));
+      }
+      function flMsTap(e) {
+        const m = flMs;
+        const z = e.target.closest('[data-ms-z]');
+        if (z && e.detail === 0) { flMsZoom(z.dataset.msZ === '1' ? 1.02 : 1 / 1.02); return; }
+        const b = e.target.closest('[data-ms]'), act = b && b.dataset.ms;
+        if (!act) return;
+        if (act === 'close') { flMsClose(); return; }
+        if (act === 'start') { m.step = 'start'; m.err = ''; }
+        if (act === 'sample') Object.assign(m, { ph: flMsSample(), hole: null, balls: [], step: 'findHole' });
+        if (act === 'back') m.step = m.step.replace('fit', 'find');
+        if (act === 'redo') { m.hole = null; m.balls = []; m.step = 'findHole'; }
+        if (act === 'more') m.step = 'findBall';
+        if (act === 'ok') {
+          const mark = { x: m.view.x, y: m.view.y, w: m.view.w };
+          if (m.step === 'fitHole') { m.hole = mark; m.step = 'findBall'; m.testId = null; } else { m.balls.push(mark); m.step = 'done'; }
+        }
+        flMsPaint();
+      }
+      document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-ms-open]')) flMsOpen(); });
       const flCtpDist = e => e.unit === 'steps' ? flSteps(e.totalInches) : formatFeetInches(e.totalInches);
       function computeCtpHoleStandings(hole) {
         const entries = Array.isArray(hole && hole.entries) ? hole.entries : [];
@@ -14356,7 +14609,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2027.1.2.8';
+      var VERSION = '2027.1.2.9';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
