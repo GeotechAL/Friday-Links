@@ -293,7 +293,12 @@
     .pt-felt::before { content:""; position:absolute; inset:9% 7%; border:1.5px solid #ffffff2e; border-radius:inherit; pointer-events:none; }
     .pt-x { position:absolute; z-index:5; top:10px; left:calc(10px + env(safe-area-inset-left,0px)); width:48px; height:48px; border-radius:50%; background:#000a; border:1px solid #fff6; font-size:26px; line-height:1; font-weight:700; }
     .pt-seat { position:absolute; transform:translateX(-50%); width:118px; text-align:center; }
-    .pt-many { position:absolute; top:4px; left:60px; right:60px; display:flex; gap:6px; overflow-x:auto; padding:4px 4px 8px; } .pt-many .pt-seat { position:static; transform:none; flex:0 0 106px; } .pt-many .pt-seat:first-child { margin-left:auto; } .pt-many .pt-seat:last-child { margin-right:auto; } .pt-many .ptc.back { --w:20px; } .pt-many .ptc.up { --w:26px !important; } .pt-many + .pt-mid { top:52%; }
+    .pt-many { position:absolute; top:2px; left:44px; right:16px; display:flex; gap:4px; overflow-x:auto; padding:4px 2px 6px; }
+    .pt-many .pt-seat { position:static; transform:none; flex:1 1 0; min-width:74px; width:auto; }
+    .pt-many .pt-who { display:flex; flex-direction:column; gap:1px; padding:3px 2px 2px; border-radius:10px; font-size:13px; line-height:1.15; } .pt-many .pt-who i { width:26px; height:26px; } .pt-many .pt-who b { max-width:100%; }
+    .pt-many .pt-note { font-size:12px; margin-top:2px; } .pt-many .pt-row { margin-top:3px; }
+    .pt-many .ptc.back { --w:18px; } .pt-many .ptc.back + .ptc.back { margin-left:-9px; } .pt-many .ptc.up { --w:clamp(19px,2.9vmax,26px) !important; } .pt-many .ptc.up + .ptc.up { margin-left:-5px !important; }
+    .pt-many + .pt-mid { top:55%; } .pt-many + .pt-mid h2 { margin-top:2px; }
     .pt-who { display:inline-flex; align-items:center; gap:6px; max-width:100%; background:#08150ecc; border-radius:999px; padding:3px 11px 3px 3px; font-size:15px; font-weight:700; }
     .pt-who i { flex:none; width:28px; height:28px; border-radius:50%; overflow:hidden; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:11px; } .pt-who b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .pt-on .pt-who { background:#fff; color:#10291d; box-shadow:0 0 0 3px #ffe08a; }
@@ -4021,6 +4026,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.2.4', d: '2027-01-02', t: 'Room for eight at the poker table', n: ['Eight players now fit on the Putting Poker table without sliding.'] },
         { v: '2027.1.2.3', d: '2027-01-02', t: 'Practice poker', n: ['Want to see the new poker table? Go to Games, How to play, Putting Poker, and tap Play a practice hand.', 'You play against three pretend players. Nothing is saved.'] },
         { v: '2027.1.2.2', d: '2027-01-02', t: 'Small fixes', n: ['The date and tee times on the Times screen are bigger.', 'Games from earlier days no longer say In play.', 'Before you remove a player, the app now tells you how many rounds are saved under that name.'] },
         { v: '2027.1.2.1', d: '2027-01-02', t: 'Putting Poker has a table', n: ['Putting Poker now plays like a real card table. Deal, tap Go to the table and turn your phone sideways.', 'Play goes around the table one person at a time. On your turn, trade up to 2 cards or keep them all.', 'After the last player, all the hands turn over and the table shows who won.'] },
@@ -14295,7 +14301,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2027.1.2.3';
+      var VERSION = '2027.1.2.4';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
