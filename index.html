@@ -184,6 +184,8 @@
     .qs-mk { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; font-size: 22px; font-weight: 800; } .qs-mk.b1, .qs-mk.b2 { border: 2px solid; border-radius: 50%; } .qs-mk.o1, .qs-mk.o2 { border: 2px solid; border-radius: 3px; } .qs-mk.b2, .qs-mk.o2 { outline: 1.5px solid; outline-offset: 2px; transform: scale(.88); }
     .qs-end { position: sticky; bottom: 0; margin: auto -12px 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px)); background: #fff; border-top: 1px solid #c9d1cc; display: flex; gap: 8px; } .qs-end button { min-height: 58px; border-radius: 12px; font-size: 20px; font-weight: 800; } .qs-end [type=submit] { flex: 1 1 0; background: #0c2f22; color: #fff; } .qs-end #qs-open-full-btn { padding: 0 16px; border: 1.5px solid #0c2f22; background: #fff; color: #0c2f22; font-size: 17px; }
     .fl-mapback { position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); min-height: 50px; padding: 0 22px; border-radius: 999px; background: #fff; color: #0c2f22; font-size: 18px; font-weight: 800; box-shadow: 0 2px 10px #0008; white-space: nowrap; } .fl-mapback[hidden] { display: none; }
+    .fl-mapnote { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); bottom: 22px; width: max-content; max-width: calc(100% - 20px); padding: 9px 16px; border-radius: 12px; background: #0b1a13e6; color: #fff; font-size: 16px; line-height: 1.25; font-weight: 700; text-align: center; pointer-events: none; } .fl-mapnote[hidden] { display: none; }
+    .fl-full .fl-mapnote { bottom: calc(78px + env(safe-area-inset-bottom, 0px)); } .fl-mapnote:not([hidden]) ~ .fl-mapback { bottom: calc(148px + env(safe-area-inset-bottom, 0px)); }
     .fl-hzd { position: absolute; transform: translate(-50%,-50%) rotate(var(--turn, 0deg)); width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid #10291d; background: #fff; pointer-events: none; }
     .fl-hzd b { position: absolute; top: 50%; right: 14px; transform: translateY(-50%); font-size: 17px; font-weight: 700; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 5px #000; font-variant-numeric: tabular-nums; } .fl-hzd.r:not(.flip) b, .fl-hzd.flip:not(.r) b { right: auto; left: 14px; }
     /* Full screen: the map fills the phone */
@@ -4132,6 +4134,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.2.11', d: '2027-01-02', t: 'Look at a hole from home', n: ['If you are more than 1,000 yards from the hole, the map now measures from the tee box. A note at the bottom tells you so.', 'When you get to the hole, it switches to your own location by itself.'] },
         { v: '2027.1.2.10', d: '2027-01-02', t: 'The hole map fills your phone', n: ['During a round, the Caddy screen is now one big map of your hole. The tee is at the bottom and the green is at the top, every time.', 'Drag the gold target to see the yards to it and the yards left to the pin. White dots show the yards to bunkers and water.', 'Slide or pinch to look around, then tap Back to the hole. Tap More for everything else that was on this screen.', 'Enter score opens a new full page with big buttons, then takes you back to the map. Pocket Mode works the same as before.'] },
         { v: '2027.1.2.9', d: '2027-01-02', t: 'Measure with a photo', n: ['There is a new way to practice measuring closest to the pin. Take a photo of the hole and the ball, line up two marks, and the app estimates the distance.', 'Go to Games, How to play, Closest to the Pin, and tap Try the photo measure. There is a sample picture to start with.', 'It is only for practice right now. Games still use heel-to-toe steps.'] },
         { v: '2027.1.2.8', d: '2027-01-02', t: 'How handicaps work', n: ['Curious where your handicap comes from? Go to Scores and tap the three dots on the handicap card.', 'It shows which of your rounds are being used and explains the rest.'] },
@@ -8423,7 +8426,16 @@
       }
 
       // ----- The hole map. Locked, it is turned so the tee is at the bottom and the green is at the top. -----
-      let flMapKey = '', flMapView = 'hole', flMapSpot = null, flMapNow = null, flMapFull = false, flMapOff = false, flMapForce = false, flMapRound = null, flMapAdj = { k: 1, x: 0, y: 0 };
+      let flMapKey = '', flMapView = 'hole', flMapSpot = null, flMapNow = null, flMapFull = false, flMapOff = false, flMapForce = false, flMapRound = null, flMapFar = false, flMapAdj = { k: 1, x: 0, y: 0 };
+      // More than 1,000 yards from both the tee and the green: measure from the tee box instead
+      function flAway(course, num, at) {
+        const g = flGreen(course, num);
+        return !!g && Math.min(flDistYds(at, g.pin), g.tee ? flDistYds(at, g.tee) : Infinity) > (flMapFar ? 950 : 1000);
+      }
+      function flFarNote() {
+        const n = document.querySelector('[data-map-far]');
+        if (n && n.hidden === flMapFar) { n.hidden = !flMapFar; flMapFit(); }
+      }
       function flMapFit() {
         const m = flMapNow, c = state.caddy;
         if (!m || !caddyMapInstance || !m.box.isConnected || m.view === 'free') return;
@@ -8440,7 +8452,7 @@
         const xy = pts.map(spin), xs = xy.map(a => a[0]), ys = xy.map(a => a[1]);
         (m.path || []).forEach(a => { if (m.view === 'hole') { const q = spin(a); xs.push(q[0]); ys.push(q[1]); } });
         const x0 = Math.min(...xs) - grow * dot, x1 = Math.max(...xs) + grow * dot, y0 = Math.min(...ys) - grow * dot, y1 = Math.max(...ys) + grow * dot;
-        const pad = !flMapFull ? { l: 14, r: 14, t: 26, b: 24 } : h < 500 ? { l: 14, r: 14, t: 92, b: 24 } : { l: 14, r: 14, t: 126, b: 118 }, adj = flMapAdj, size = adj.k * Math.min((w - pad.l - pad.r) / (x1 - x0), (h - pad.t - pad.b) / (y1 - y0), Math.pow(2, 20.5));
+        const pad = !flMapFull ? { l: 14, r: 14, t: 26, b: flMapFar ? 84 : 24 } : h < 500 ? { l: 14, r: 14, t: 92, b: 24 } : { l: 14, r: 14, t: 126, b: flMapFar ? 176 : 118 }, adj = flMapAdj, size = adj.k * Math.min((w - pad.l - pad.r) / (x1 - x0), (h - pad.t - pad.b) / (y1 - y0), Math.pow(2, 20.5));
         const mx = (x0 + x1) / 2 - ((pad.l - pad.r) / 2 * adj.k + adj.x) / size, my = (y0 + y1) / 2 - ((pad.t - pad.b) / 2 * adj.k + adj.y) / size;
         const side = Math.ceil(Math.hypot(w, h)) + 2, el = m.el;
         Object.assign(el.style, { width: side + 'px', height: side + 'px', left: (w - side) / 2 + 'px', top: (h - side) / 2 + 'px', transform: `rotate(${turn}deg)` });
@@ -8601,6 +8613,7 @@
           if (!caddy.gpsBall || !caddy.gpsBall.isLive) caddy.gpsBall = null;
         }
         const defaults = getDefaultHolePins(course, hole.yards, hole.num);
+        if (caddy.gpsBall && caddy.gpsBall.isLive && flAway(course, hole.num, caddy.gpsBall)) { flMapFar = true; caddy.gpsBall = caddy.gpsTarget = null; }
         if (!caddy.gpsBall) caddy.gpsBall = defaults.ball;
         if (!caddy.gpsPin) caddy.gpsPin = defaults.pin;
         if (!caddy.gpsTarget) caddy.gpsTarget = flFairwayAim(course, hole, caddy.gpsBall, caddy.gpsPin, me) || (caddy.gpsBall.isLive ? { lat: (caddy.gpsBall.lat + caddy.gpsPin.lat) / 2, lng: (caddy.gpsBall.lng + caddy.gpsPin.lng) / 2 } : defaults.target);
@@ -8854,6 +8867,7 @@
                   <div id="caddy-leaflet-map"></div>
                   <div class="fl-mapyd"><div><span>Back</span><b data-yd="fl-yd-back">${fcb.back}</b></div><div><span>Middle</span><b class="mid" data-yd="fl-yd-center">${ballToPin}</b></div><div><span>Front</span><b data-yd="fl-yd-front">${fcb.front}</b></div><div class="xt"><span>Plays like</span><b data-fl="plays">${playsLike}</b></div><div class="xt"><span>Club</span><b data-fl="club">${escapeHtml(rec.primary.club)}</b></div>${usingLiveWx ? `<div class="xt"><span>Wind</span><b><i data-wind-to="${(Number(liveWx.windDirDeg) + 180) % 360}">↑</i>${activeWindMph}</b></div>` : ''}</div>
                   <div class="fl-full-bar top"><button type="button" class="alt" data-map-full>More</button><div class="what">Hole ${hole.num}, par ${hole.par}</div>${mapKnown ? `<button type="button" class="alt" data-map-view="${mapView === 'green' ? 'hole' : 'green'}">${mapView === 'green' ? 'Whole hole' : 'Green'}</button>` : ''}</div>
+                  <p class="fl-mapnote" role="status" data-map-far ${flMapFar && !(caddy.gpsBall && caddy.gpsBall.isLive) ? '' : 'hidden'}>You are not near this hole.<br>Yards are from the tee.</p>
                   <button type="button" class="fl-mapback" data-map-reset hidden>Back to the hole</button>
                   <div class="fl-full-bar low"><button type="button" class="sq" data-map-go="hud-prev-hole" aria-label="Previous hole">‹</button><button type="button" class="go" data-map-score>Enter score</button><button type="button" class="sq" data-map-go="hud-next-hole" aria-label="Next hole">›</button></div>
                 </div>
@@ -9330,7 +9344,7 @@
               state.caddy.followGps = true;
               saveState();
               renderCaddyTab(container);
-              showToast('Ball pin updated to your live GPS!');
+              showToast(state.caddy.gpsBall && state.caddy.gpsBall.isLive ? 'Now measuring from where you are.' : 'You are not near this hole, so yards are from the tee.');
             },
             (err) => {
               showToast(`GPS unavailable (${err.message || 'permission denied'}). Tap the satellite map to drop your ball pin.`, 'error');
@@ -12317,7 +12331,7 @@
         let msg = '', col = '#34d399';
         if (flPocket.noGreen) { msg = 'From the tee. Not live, so it does not change as you walk.'; col = '#fbbf24'; }
         else if (fix.denied) { msg = 'Location is off. Allow it for Friday Links.'; col = '#fbbf24'; }
-        else if (fix.far && !old) { msg = 'Too far from the course'; col = '#fbbf24'; }
+        else if (fix.far && !old) { msg = 'You are not near this hole'; col = '#fbbf24'; }
         else if (old) { msg = 'Looking for GPS…'; col = '#fbbf24'; }
         else if (!awake && now - flPocket.opened > 3000) { msg = flPhoneKind() === 'android' ? 'Your screen may turn off. Turn off Battery Saver, or set Screen Timeout to a longer time.' : 'Your screen may lock. Turn off Low Power Mode, or set Auto-Lock to Never.'; col = '#fbbf24'; }
         else msg = `Live GPS, within ${Math.round(fix.acc * 1.094)} yds`;
@@ -12386,7 +12400,12 @@
           if (state.activeTab !== 'caddy' || !document.getElementById('fl-yd-center')) { flStopRange(); return; }
           const tooFar = flDistYds(here, { lat: Number(course.lat), lng: Number(course.lng) }) > 5500;
           flPocketFix = { at: Date.now(), acc: here.acc, far: tooFar };
-          if (tooFar) return;
+          const fromTee = () => {
+            flPocketFix.far = true; flMapFar = true;
+            if (state.caddy.gpsBall && state.caddy.gpsBall.isLive) { state.caddy.gpsBall = state.caddy.gpsTarget = null; if (!caddyQuickScoreOpen) { renderCaddyTab(container); return; } }
+            flFarNote(); flPocketPaint(course, hole);
+          };
+          if (tooFar) { fromTee(); return; }
           const ar = state.activeRound;
           if (state.caddy.autoHole !== false && ar && ar.started && ar.courseId === course.id && Date.now() > flHoleHold && !caddyQuickScoreOpen && document.getElementById('modal-root').classList.contains('hidden')) {
             const b = getRoundHoleBounds(ar);
@@ -12404,6 +12423,8 @@
               return;
             }
           }
+          if (flAway(course, hole.num, here)) { fromTee(); return; }
+          flMapFar = false;
           const wasLive = state.caddy.gpsBall && state.caddy.gpsBall.isLive;
           state.caddy.gpsBall = here;
           if (!wasLive && !caddyQuickScoreOpen) { renderCaddyTab(container); return; }
@@ -14692,7 +14713,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2027.1.2.10';
+      var VERSION = '2027.1.2.11';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
