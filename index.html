@@ -4021,6 +4021,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.2.3', d: '2027-01-02', t: 'Practice poker', n: ['Want to see the new poker table? Go to Games, How to play, Putting Poker, and tap Play a practice hand.', 'You play against three pretend players. Nothing is saved.'] },
         { v: '2027.1.2.2', d: '2027-01-02', t: 'Small fixes', n: ['The date and tee times on the Times screen are bigger.', 'Games from earlier days no longer say In play.', 'Before you remove a player, the app now tells you how many rounds are saved under that name.'] },
         { v: '2027.1.2.1', d: '2027-01-02', t: 'Putting Poker has a table', n: ['Putting Poker now plays like a real card table. Deal, tap Go to the table and turn your phone sideways.', 'Play goes around the table one person at a time. On your turn, trade up to 2 cards or keep them all.', 'After the last player, all the hands turn over and the table shows who won.'] },
         { v: '2027.1.1.2', d: '2027-01-01', t: 'The next round comes up sooner', n: ['Once the last group has teed off, Times shows the next round. Today\'s round moves to Past rounds overnight.', 'Your groups stay in Caddy until everyone is done.'] },
@@ -10576,7 +10577,7 @@
         return `<div class="space-y-3 text-[13px] text-stone-700 leading-relaxed">
           <p><strong class="text-fairway-900">${g.goal}</strong><br>Players: ${g.players}.</p>
           <div>${head('How to play')}${list(g.steps, 'ol')}</div>
-          ${k === 'poker' ? '<a href="poker.html" class="touch-target flex items-center justify-center rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Try a sample hand</a>' : ''}
+          ${k === 'poker' ? '<button type="button" data-pt-try class="touch-target w-full flex items-center justify-center rounded-xl bg-gold-400 text-fairway-900 text-sm font-extrabold">Play a practice hand</button>' : ''}
           ${g.strokes ? `<div>${head('Strokes keep it even')}${list(['The lowest handicap in the game gets <strong>no strokes</strong>.', 'Everyone else gets the difference. An 18 playing a 10 gets <strong>8 strokes</strong>.', 'They go on the hardest holes first, one per hole. With more than 18, the hardest holes get a second one.', k === 'stableford' ? 'Take the stroke off your score, then count your points.' : 'Take the stroke off your score, then compare.'], 'ul')}${k === 'stableford' ? '<p class="mt-1">Winning a hole does not matter here. Only total points count.</p>' : ''}</div>` : ''}
           <div>${head(k === 'poker' ? 'Earning cards' : k === 'bestball' || k === 'ctp' ? 'Winning' : 'Points')}${list(g.win, 'ul')}</div>
           <div class="rounded-xl bg-gold-50 border border-gold-300/60 px-3 py-2">${head('Example')}<p class="mt-0.5">${g.example}</p></div>
@@ -13343,8 +13344,8 @@
       // Each nine has its own Final Call. Until then nobody's cards, hand or winnings are shown to the others.
       function flPokerUp(poker, nine) { const f = nine === 'front' ? poker.revealedFront : poker.revealedBack; return f === undefined ? !!poker.revealed : !!f; }
       function flPokerNine(poker, nine) {
-        const K = nine === 'front' ? 'Front' : 'Back', ids = flPool(poker), dealtMap = poker['dealt' + K] || {};
-        const rows = state.players.filter(p => ids.includes(p.id)).map(p => { const cards = Array.isArray(dealtMap[p.id]) ? dealtMap[p.id] : []; return { player: p, playerId: p.id, cards, traded: !!(poker['traded' + K] || {})[p.id], hand: evaluateBestPokerHand(cards) }; });
+        const K = nine === 'front' ? 'Front' : 'Back', ids = poker.people ? poker.people.map(p => p.id) : flPool(poker), dealtMap = poker['dealt' + K] || {};
+        const rows = (poker.people || state.players).filter(p => ids.includes(p.id)).map(p => { const cards = Array.isArray(dealtMap[p.id]) ? dealtMap[p.id] : []; return { player: p, playerId: p.id, cards, traded: !!(poker['traded' + K] || {})[p.id], hand: evaluateBestPokerHand(cards) }; });
         const dealt = Object.keys(dealtMap).length > 0, up = dealt && flPokerUp(poker, nine);
         return { nine, K, rows, dealt, up, winners: up ? getPokerWinners(rows) : [] };
       }
@@ -13373,18 +13374,45 @@
       // ----- The card table. Players go one at a time. Whose turn it is comes from who has played, so every phone agrees. -----
       let flPt = null, flPtTimer = null;
       function flPtTurn(n) { return n.rows.find(r => r.cards.length && !r.traded) || null; }
-      function flPtOpen(nine) {
-        if (!flPokerNine(state.poker, nine).dealt) return;
+      // A practice hand: the same table with pretend players. It lives only on this screen and is never saved.
+      const FL_PT_BOTS = [{ id: 'bot-1', name: 'Bogey', nickname: 'Bogey', color: '#7c2d12', initials: 'Bo' }, { id: 'bot-2', name: 'Sandy', nickname: 'Sandy', color: '#1e3a8a', initials: 'Sa' }, { id: 'bot-3', name: 'Mulligan', nickname: 'Mulligan', color: '#4c1d95', initials: 'Mu' }];
+      function flPtTry() {
+        const me = getCurrentPlayer(), people = [FL_PT_BOTS[0], me, FL_PT_BOTS[1], FL_PT_BOTS[2]], need = {};
+        people.forEach(p => { need[p.id] = 6 + Math.floor(Math.random() * 5); });
+        const { dealtNow, spare } = flPokerDeal(need, {});
+        const mock = { people, buyInFront: 5, buyInBack: 5, dealtFront: dealtNow, spareFront: spare, tradedFront: {}, revealedFront: false, dealIdFront: 'try' + Date.now() };
+        if (window._pokerTradeSel) window._pokerTradeSel.front = {};
+        if (flPt && flPt.mock) { flPt.mock = mock; flPtPaint(); } else flPtOpen('front', mock);
+      }
+      // A pretend player thinks for a moment, then trades its two lowest cards that are not helping
+      function flPtBot() {
+        if (!flPt || !flPt.mock) return;
+        clearTimeout(flPt.bot);
+        const mock = flPt.mock, t = flPtTurn(flPokerNine(mock, 'front'));
+        if (!t || !t.playerId.startsWith('bot-')) return;
+        flPt.bot = setTimeout(() => {
+          // Wait until the phone has been turned, so nobody misses the first turns
+          if (!flPt || flPt.mock !== mock) return;
+          if (flPt.el.classList.contains('pt-wait') && getComputedStyle(flPt.el.querySelector('.pt-in')).display === 'none') { flPtBot(); return; }
+          const low = t.cards.filter(c => !t.hand.winIds.includes(c.id)).sort((a, b) => a.rank - b.rank).slice(0, 2).map(c => c.id);
+          flPokerPlay('front', t.playerId, low);
+          flPtPaint();
+        }, 2200);
+      }
+      document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-pt-try]')) flPtTry(); });
+      const flPtPoker = () => flPt && flPt.mock || state.poker;
+      function flPtOpen(nine, mock) {
+        if (!flPokerNine(mock || state.poker, nine).dealt) return;
         flPtClose();
         const el = document.createElement('div');
         el.id = 'fl-pt'; el.className = 'pt-wait'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Putting Poker table');
         document.body.appendChild(el); document.body.style.overflow = 'hidden';
-        flPt = { el, nine, pid: null, ask: '', sig: '', phase: '' };
+        flPt = { el, nine, mock: mock || null, pid: null, ask: '', sig: '', phase: '' };
         el.addEventListener('click', flPtTap);
         document.addEventListener('keydown', flPtKey);
         // At the table a move should reach the others quickly
         flPtTimer = setInterval(async () => {
-          if (!flPt || flPt.busy || !supaClient || supaApplyingRemote || document.visibilityState !== 'visible') return;
+          if (!flPt || flPt.mock || flPt.busy || !supaClient || supaApplyingRemote || document.visibilityState !== 'visible') return;
           flPt.busy = true;
           try {
             const g = await supaClient.from('group_state').select('updated_at').eq('group_slug', getSupabaseConfig().groupSlug).maybeSingle();
@@ -13395,19 +13423,20 @@
       }
       function flPtClose() {
         if (!flPt) return;
-        clearInterval(flPtTimer); document.removeEventListener('keydown', flPtKey);
+        clearInterval(flPtTimer); clearTimeout(flPt.bot); document.removeEventListener('keydown', flPtKey);
+        if (flPt.mock && window._pokerTradeSel) window._pokerTradeSel.front = {};
         flPt.el.remove(); flPt = null; document.body.style.overflow = '';
       }
       function flPtKey(e) { if (e.key === 'Escape') flPtClose(); }
       function flPtCard(c, i, cls, attrs) { return attrs ? `<button type="button" class="ptc ${c.suit === 'H' || c.suit === 'D' ? 'red' : ''} ${cls}" style="--i:${i}" ${attrs}><u>${escapeHtml(c.label)}</u><s>${escapeHtml(c.sym)}</s></button>` : `<span class="ptc ${c.suit === 'H' || c.suit === 'D' ? 'red' : ''} ${cls}" style="--i:${i}"><u>${escapeHtml(c.label)}</u><s>${escapeHtml(c.sym)}</s></span>`; }
       function flPtPaint() {
         if (!flPt) return;
-        const poker = state.poker, n = flPokerNine(poker, flPt.nine), me = getCurrentPlayer();
-        if (!n.dealt || poker.gameDate !== flToday()) { flPtClose(); return; }
-        const turn = n.up ? null : flPtTurn(n), viewer = flPt.pid || me.id, mine = n.rows.find(r => r.playerId === viewer), nm = id => escapeHtml(flNick(id));
+        const poker = flPtPoker(), mock = !!flPt.mock, n = flPokerNine(poker, flPt.nine), me = getCurrentPlayer();
+        if (!n.dealt || (!mock && poker.gameDate !== flToday())) { flPtClose(); return; }
+        const turn = n.up ? null : flPtTurn(n), viewer = flPt.pid || me.id, mine = n.rows.find(r => r.playerId === viewer), nm = id => { const r = mock && n.rows.find(x => x.playerId === id); return escapeHtml(r && r.playerId !== me.id ? r.player.nickname : flNick(id)); };
         if (flPt.pid && !flPt.passed && (n.up || !turn || turn.playerId !== flPt.pid)) { flPt.pid = null; flPtPaint(); return; }
         const all = (window._pokerTradeSel = window._pokerTradeSel || { front: {}, back: {} })[n.nine], sel = (all[viewer] = (all[viewer] || []).filter(id => mine && mine.cards.some(c => c.id === id)));
-        const ids = flPool(poker), price = Number(n.nine === 'front' ? poker.buyInFront : poker.buyInBack) || 0, won = n.winners, pot = price * ids.length;
+        const ids = mock ? poker.people : flPool(poker), price = Number(n.nine === 'front' ? poker.buyInFront : poker.buyInBack) || 0, won = n.winners, pot = price * ids.length;
         const deal = poker['dealId' + n.K] || '', phase = deal + (n.up ? 'up' : ''), sig = JSON.stringify([n.rows.map(r => [r.playerId, r.traded, r.cards.map(c => c.id)]), n.up, sel, flPt.ask, flPt.pid, flPt.passed, poker.locked, price]);
         if (sig === flPt.sig) return;
         const fresh = phase !== flPt.phase ? (n.up ? 'pt-show' : flPt.phase ? 'pt-deal' : 'pt-deal') : '';
@@ -13428,9 +13457,10 @@
           const each = won.length ? pot / won.length : 0, top = won.length && n.rows.find(r => r.playerId === won[0]);
           title = won.length ? `${flJoin(won.map(nm))} ${won.length > 1 ? 'tie' : 'wins'}${pot ? ` $${each.toFixed(2).replace(/\.00$/, '')}${won.length > 1 ? ' each' : ''}` : ''}` : 'Nobody had any cards';
           text = top ? escapeHtml(top.hand.name) : '';
+          if (mock) stuck = '<button type="button" class="pt-b" data-pt="again">Deal again</button>';
         } else if (!turn) { title = 'Everyone has played'; btn = '<button type="button" class="pt-b" data-pt="call">Final Call: show the hands</button>'; }
         else if (my) { title = pass ? `${nm(viewer)}, your turn` : 'Your turn'; text = 'Tap up to 2 cards to trade, or keep them all.'; }
-        else { title = `${nm(turn.playerId)}’s turn`; text = at < 0 ? 'You are watching this one.' : k && !mine.traded ? 'You can look at your cards while you wait.' : 'Waiting for the others.'; stuck = `<button type="button" class="pt-b alt" data-pt="stuck">${nm(turn.playerId)} not here?</button>`; }
+        else { title = `${nm(turn.playerId)}’s turn`; text = at < 0 ? 'You are watching this one.' : k && !mine.traded ? 'You can look at your cards while you wait.' : 'Waiting for the others.'; stuck = mock ? '' : `<button type="button" class="pt-b alt" data-pt="stuck">${nm(turn.playerId)} not here?</button>`; }
         const canPick = mine && k && !mine.traded && !n.up && !poker.locked, show = (Math.min(760, Math.max(window.innerWidth, window.innerHeight) - 64) - 240) / Math.max(1, k - 1), lap = show < 58 ? `--lap:${Math.round(show - 54)}px` : ''; // overlap just enough to fit
         const hand = mine && k ? `<div class="pt-hand ${show < 42 ? 'tight' : ''}" style="${lap}" data-pt-hand="${viewer}">${by(mine.cards).map((c, i) => flPtCard(c, i, (sel.includes(c.id) ? 'pick ' : '') + (n.up ? (mine.hand.winIds.includes(c.id) ? 'up' + (won.includes(viewer) ? ' win' : '') : 'dim') : ''), canPick ? `data-pt-card="${escapeHtml(c.id)}" aria-pressed="${sel.includes(c.id)}" aria-label="${escapeHtml(c.label + ' ' + ({ H: 'hearts', D: 'diamonds', C: 'clubs', S: 'spades' })[c.suit])}"` : '')).join('')}</div>` : mine ? '<p class="pt-note" style="padding-bottom:22px">You have no cards this nine.</p>' : '';
         const best = mine && k ? `<small>${escapeHtml(mine.hand.name)}</small>` : '';
@@ -13440,14 +13470,15 @@
         flPt.el.innerHTML = `<div class="pt-turn"><svg viewBox="0 0 150 150" fill="none" aria-hidden="true"><g class="ph"><rect x="48" y="25" width="54" height="100" rx="10" fill="#0c2a1c" stroke="#fff" stroke-width="5"/><path d="M68 35h14" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M62 92l12-34 12 34z" fill="#fff" opacity=".25"/></g><path d="M20 62A58 58 0 0 1 58 20" stroke="#ffe08a" stroke-width="5" stroke-linecap="round"/><path d="M12 50l8 14 13-9" stroke="#ffe08a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>Turn your phone sideways</h2><p>The table opens when your screen turns.</p><button type="button" class="pt-b" data-pt="turned">My screen did not turn</button><button type="button" class="pt-b alt" data-pt="close">Not now</button></div>
           <div class="pt-in ${fresh}"><button type="button" class="pt-x" data-pt="close" aria-label="Leave the table">×</button><div class="pt-felt">
             ${many ? `<div class="pt-many">${others.map(seat).join('')}</div>` : others.map(seat).join('')}
-            <div class="pt-mid" aria-live="polite">${pot && !n.up ? `<p><span class="pt-chips" aria-hidden="true"><i></i><i></i><i></i></span>${n.nine === 'front' ? 'Front 9' : 'Back 9'}, $${pot} pot</p>` : `<p>${n.nine === 'front' ? 'Front 9' : 'Back 9'}</p>`}<h2>${title}</h2>${text ? `<p>${text}</p>` : ''}${btn}</div>
+            <div class="pt-mid" aria-live="polite">${pot && !n.up ? `<p><span class="pt-chips" aria-hidden="true"><i></i><i></i><i></i></span>${mock ? 'Practice hand' : n.nine === 'front' ? 'Front 9' : 'Back 9'}, $${pot} pot</p>` : `<p>${mock ? 'Practice hand' : n.nine === 'front' ? 'Front 9' : 'Back 9'}</p>`}<h2>${title}</h2>${text ? `<p>${text}</p>` : ''}${btn}</div>
             <div class="pt-me">${hand}${acts}</div></div>${ask}</div>`;
         const row = flPt.el.querySelector('.pt-many'), on = row && row.querySelector('.pt-on');
+        if (mock) flPtBot();
         if (on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
       }
       // Play one hand: swap the picked cards for the two set aside at the deal, and mark it done
       function flPokerPlay(nine, pid, selIds) {
-        const poker = state.poker, K = nine === 'front' ? 'Front' : 'Back', hand = (poker['dealt' + K] || {})[pid];
+        const poker = flPtPoker(), K = nine === 'front' ? 'Front' : 'Back', hand = (poker['dealt' + K] || {})[pid];
         if (!Array.isArray(hand) || poker.locked || flPokerUp(poker, nine) || (poker['traded' + K] || {})[pid]) return false;
         const out = selIds.filter(id => hand.some(c => c.id === id)).slice(0, 2);
         if (out.length) {
@@ -13463,13 +13494,14 @@
       function flPtTap(e) {
         const b = e.target.closest('[data-pt],[data-pt-card]');
         if (!b || !flPt) return;
-        const nine = flPt.nine, n = flPokerNine(state.poker, nine), turn = n.up ? null : flPtTurn(n), viewer = flPt.pid || getCurrentPlayer().id, sel = window._pokerTradeSel[nine][viewer] || [];
+        const nine = flPt.nine, n = flPokerNine(flPtPoker(), nine), turn = n.up ? null : flPtTurn(n), viewer = flPt.pid || getCurrentPlayer().id, sel = window._pokerTradeSel[nine][viewer] || [];
         if (b.dataset.ptCard) {
           const id = b.dataset.ptCard, i = sel.indexOf(id);
           if (i >= 0) sel.splice(i, 1); else { if (sel.length > 1) sel.shift(); sel.push(id); }
           flPtPaint(); return;
         }
-        const act = b.dataset.pt, save = () => { saveState(); renderAll(); flPtPaint(); };
+        const act = b.dataset.pt, save = () => { if (!flPt.mock) { saveState(); renderAll(); } flPtPaint(); };
+        if (act === 'again' && flPt.mock) { flPtTry(); return; }
         if (act === 'close') { flPtClose(); return; }
         if (act === 'turned') { flPt.el.classList.remove('pt-wait'); return; }
         if (act === 'stuck') flPt.ask = turn ? turn.playerId : '';
@@ -13479,7 +13511,7 @@
         // Only the player the question was about, in case he played while it was open
         if (act === 'skip') { const was = flPt.ask; flPt.ask = ''; if (turn && turn.playerId === was && flPokerPlay(nine, was, [])) { save(); return; } }
         if (act === 'play' && turn && turn.playerId === viewer) { if (flPokerPlay(nine, viewer, sel.slice())) { window._pokerTradeSel[nine][viewer] = []; save(); return; } }
-        if (act === 'call' && !n.up && !turn) { state.poker[nine === 'front' ? 'revealedFront' : 'revealedBack'] = true; save(); return; }
+        if (act === 'call' && !n.up && !turn) { flPtPoker()[nine === 'front' ? 'revealedFront' : 'revealedBack'] = true; save(); return; }
         flPtPaint();
       }
       function flPokerNineHtml(n, poker, me, canManage, pay) {
@@ -13575,6 +13607,7 @@
             ${shown.includes('ctp') ? `<div id="fl-sec-ctp" class="scroll-mt-20">${flFold('ctp', 'ctp', 'In play', ctpLine, renderCtpSectionHtml(canManage, ctpPay), only)}</div>` : ''}
             <div id="fl-done-games" class="space-y-3 empty:hidden">${done.map(g => flGameCardHtml(g, canManage, false)).join('')}</div>
             ${money.length ? `<section class="card-club rounded-2xl px-4 py-3"><h2 class="text-[13px] font-bold text-fairway-900">Money so far</h2><div class="mt-1 divide-y divide-cream-200">${money.map(p => { const v = combinedTotals[p.id].totalNet; return `<div class="flex justify-between py-1.5 text-sm"><span>${escapeHtml(flNick(p.id))}</span><strong class="tabular-nums ${v > 0 ? 'text-emerald-700' : 'text-red-700'}">${flMoney(v)}</strong></div>`; }).join('')}</div></section>` : ''}
+            ${shown.includes('poker') ? '<button type="button" data-pt-try class="touch-target w-full rounded-xl border border-fairway-300 bg-white text-fairway-800 text-sm font-bold">Play a practice poker hand</button>' : ''}
             <button type="button" id="flg-add" class="touch-target w-full rounded-xl border border-fairway-300 bg-white text-fairway-800 text-sm font-bold">+ Add a game</button>
             ${flMoreHtml(canManage)}
           </div>
@@ -14262,7 +14295,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2027.1.2.2';
+      var VERSION = '2027.1.2.3';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
