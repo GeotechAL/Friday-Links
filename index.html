@@ -155,7 +155,48 @@
       touch-action: manipulation;
       user-select: none;
     }
-    #caddy-leaflet-map { height: 460px; width: 100%; z-index: 1; }
+    #caddy-leaflet-map { position: relative; height: clamp(440px, 72vh, 760px); width: 100%; z-index: 1; overflow: hidden; background: #0f2e20; }
+    #caddy-leaflet-map > .fl-mapin { position: absolute; inset: 0; }
+    /* Locked view: the map is turned so the hole plays up the screen. A finger on it scrolls the page. */
+    #caddy-leaflet-map > .fl-spin { inset: auto; cursor: pointer; }
+    .fl-spin .fl-pin-badge { transform: rotate(var(--turn, 0deg)); } .fl-spin .leaflet-tooltip { display: none; }
+    .fl-spin .leaflet-tile { width: 128.6px !important; height: 128.6px !important; mix-blend-mode: normal !important; } .fl-spin .leaflet-tile[src*="mapbox"] { width: 256.6px !important; height: 256.6px !important; mix-blend-mode: normal !important; }
+    .fl-big { position: absolute; left: 0; top: 0; white-space: nowrap; text-align: center; color: #fff; line-height: 1; pointer-events: none; transform: translate(-50%,-50%) rotate(var(--turn, 0deg)) translate(var(--nudge, 0px), var(--lift, 0px)); text-shadow: 0 0 3px #000, 0 1px 6px #000, 0 0 14px #000a; }
+    .fl-big b { display: block; font-size: 38px; font-weight: 800; letter-spacing: -.5px; font-variant-numeric: tabular-nums; } .fl-big i { display: block; margin-top: 3px; font-size: 17px; font-weight: 700; font-style: normal; }
+    .fl-full .fl-big b { font-size: 48px; } .fl-full .fl-big i { font-size: 20px; }
+    .fl-aim { width: 34px; height: 34px; border-radius: 50%; border: 5px solid #fff; background: #dba93a; box-shadow: 0 0 0 9px #ffffff4d, 0 1px 8px #000a; }
+    .fl-me { width: 22px; height: 22px; border-radius: 50%; border: 4px solid #fff; background: #0284c7; box-shadow: 0 1px 6px #000c; }
+    .fl-flag { transform-origin: 6px 36px; transform: rotate(var(--turn, 0deg)); filter: drop-shadow(0 1px 2px #000c); }
+    .fl-haz { position: absolute; transform: translate(-50%,-50%) rotate(var(--turn, 0deg)); }
+    .fl-mapyd { position: absolute; z-index: 3; right: 0; top: 12px; width: 84px; padding: 8px 4px; border-radius: 12px 0 0 12px; background: #fff; color: #33423a; text-align: center; font-variant-numeric: tabular-nums; line-height: 1.1; box-shadow: 0 1px 8px #0006; pointer-events: none; }
+    .fl-mapyd span { display: block; font-size: 13px; font-weight: 600; } .fl-mapyd b { display: block; font-size: 22px; font-weight: 800; } .fl-mapyd b.mid { font-size: 36px; color: #0c2f22; } .fl-mapyd div + div { margin-top: 7px; }
+    .fl-mapyd .xt { display: none; } .fl-full .fl-mapyd .xt { display: block; } .fl-mapyd .xt b { font-size: 19px; } .fl-mapyd .xt:nth-child(4) { border-top: 1.5px solid #c9d1cc; padding-top: 7px; } .fl-mapyd i { display: inline-block; font-style: normal; margin-right: 4px; transform: rotate(var(--wind, 0deg)); }
+    @media (max-height: 620px) { .fl-full .fl-mapyd .xt { display: none; } }
+    .fl-full-bar { display: none; }
+    /* One hole's score on one page, one tap for each answer */
+    .qs-page { position: fixed; inset: 0; margin: 0 !important; z-index: 46; background: #f1f3f1; overflow-y: auto; overscroll-behavior: contain; color: #111a16; } .qs-page.hidden { display: none; }
+    .qs-page form { max-width: 560px; min-height: 100%; margin: 0 auto; display: flex; flex-direction: column; padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 0; }
+    .qs-top { display: flex; align-items: center; gap: 8px; } .qs-top button { flex: none; width: 50px; height: 50px; border-radius: 12px; border: 1.5px solid #c9d1cc; background: #fff; font-size: 28px; line-height: 1; color: #0c2f22; } .qs-top #qs-close-btn { border: 0; background: none; font-size: 34px; }
+    .qs-top label { flex: 1 1 0; min-width: 0; position: relative; display: block; text-align: center; line-height: 1.15; } .qs-top label b { display: block; font-size: 24px; font-weight: 800; color: #0c2f22; } .qs-top label span { font-size: 15px; font-weight: 600; color: #47544c; } .qs-top select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+    .qs-row { background: #fff; border-top: 1px solid #c9d1cc; margin: 0 -12px; padding: 9px 12px 11px; } .qs-row:first-of-type { margin-top: 8px; } .qs-row h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 7px; font-size: 18px; font-weight: 800; color: #0c2f22; } .qs-row h4 small { font-size: 14px; font-weight: 500; color: #47544c; }
+    .qs-set { display: grid; gap: 7px; } .qs-set button { min-width: 0; min-height: 50px; border-radius: 10px; border: 1.5px solid #c9d1cc; background: #fff; color: #111a16; font-size: 19px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; } .qs-set button[aria-pressed="true"] { background: #0c2f22; border-color: #0c2f22; color: #fff; }
+    .qs-set.sc button { min-height: 66px; padding: 5px 2px; } .qs-set.sc em { display: block; font-size: 13px; font-weight: 600; font-style: normal; margin-top: 2px; }
+    .qs-mk { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; font-size: 22px; font-weight: 800; } .qs-mk.b1, .qs-mk.b2 { border: 2px solid; border-radius: 50%; } .qs-mk.o1, .qs-mk.o2 { border: 2px solid; border-radius: 3px; } .qs-mk.b2, .qs-mk.o2 { outline: 1.5px solid; outline-offset: 2px; transform: scale(.88); }
+    .qs-end { position: sticky; bottom: 0; margin: auto -12px 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px)); background: #fff; border-top: 1px solid #c9d1cc; display: flex; gap: 8px; } .qs-end button { min-height: 58px; border-radius: 12px; font-size: 20px; font-weight: 800; } .qs-end [type=submit] { flex: 1 1 0; background: #0c2f22; color: #fff; } .qs-end #qs-open-full-btn { padding: 0 16px; border: 1.5px solid #0c2f22; background: #fff; color: #0c2f22; font-size: 17px; }
+    .fl-mapback { position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); min-height: 50px; padding: 0 22px; border-radius: 999px; background: #fff; color: #0c2f22; font-size: 18px; font-weight: 800; box-shadow: 0 2px 10px #0008; white-space: nowrap; } .fl-mapback[hidden] { display: none; }
+    .fl-hzd { position: absolute; transform: translate(-50%,-50%) rotate(var(--turn, 0deg)); width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid #10291d; background: #fff; pointer-events: none; }
+    .fl-hzd b { position: absolute; top: 50%; right: 14px; transform: translateY(-50%); font-size: 17px; font-weight: 700; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 5px #000; font-variant-numeric: tabular-nums; } .fl-hzd.r:not(.flip) b, .fl-hzd.flip:not(.r) b { right: auto; left: 14px; }
+    /* Full screen: the map fills the phone */
+    #fl-mapcard.fl-full { position: fixed; inset: 0; z-index: 45; margin: 0 !important; border: 0 !important; border-radius: 0 !important; background: #0f2e20; }
+    .fl-full > *:not(.fl-mapwrap) { display: none !important; } .fl-full .fl-mapwrap { flex: 1 1 auto; height: 100%; } #fl-mapcard.fl-full #caddy-leaflet-map { height: 100%; }
+    .fl-full .fl-mapyd { top: calc(64px + env(safe-area-inset-top, 0px)); }
+    .fl-full .fl-full-bar { display: flex; position: absolute; z-index: 4; left: calc(10px + env(safe-area-inset-left, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); gap: 8px; }
+    .fl-full-bar.top { top: calc(10px + env(safe-area-inset-top, 0px)); align-items: center; } .fl-full-bar.low { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); align-items: stretch; }
+    .fl-full-bar button { min-height: 52px; border-radius: 12px; background: #0b1a13e6; color: #fff; font-size: 17px; font-weight: 800; } .fl-full-bar .sq { width: 56px; flex: none; font-size: 28px; line-height: 1; } .fl-full-bar .go { flex: 1 1 0; background: #dba93a; color: #10291d; font-size: 20px; }
+    .fl-full-bar .what { flex: 1 1 0; text-align: center; color: #fff; min-height: 52px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #0b1a13e6; font-size: 19px; font-weight: 800; } .fl-full-bar.top .alt { padding: 0 14px; }
+    @media (max-height: 500px) { .fl-full .fl-big b { font-size: 32px; } .fl-full .fl-mapyd { top: 70px; } .fl-full .fl-mapyd b.mid { font-size: 28px; } .fl-full-bar.low { left: auto; width: 340px; } }
+    .fl-mapseg { display: flex; width: 100%; border: 1.5px solid #0c2f22; border-radius: 12px; overflow: hidden; }
+    .fl-mapseg button { flex: 1 1 0; min-height: 46px; background: #fff; color: #0c2f22; font-size: 16px; font-weight: 700; } .fl-mapseg button + button { border-left: 1.5px solid #0c2f22; } .fl-mapseg button[aria-pressed="true"] { background: #0c2f22; color: #fff; }
     .leaflet-container { font-family: "Inter", system-ui, sans-serif; background: #0f2e20; }
     .fl-pin-badge { display:flex; align-items:center; justify-content:center; border-radius:9999px; font-weight:700; font-size:10px; box-shadow:0 2px 8px rgba(0,0,0,0.45); border:2px solid #fff; }
     .fl-dist-label { background: rgba(15,46,32,0.92); color:#f5ecd7; border:1px solid rgba(197,162,88,0.65); border-radius:999px; padding:1px 7px; font-size:11px; font-weight:700; white-space:nowrap; box-shadow:0 2px 6px rgba(0,0,0,0.35); }
@@ -163,12 +204,14 @@
     #mobile-nav-wrap { padding-bottom: env(safe-area-inset-bottom, 0px); }
     .hud-fcb { background: linear-gradient(135deg, #0b2419 0%, #143d2b 60%, #1d5139 100%); box-shadow: 0 8px 24px -6px rgba(11,36,25,0.45); }
     @media (max-width: 768px) {
-      #caddy-leaflet-map { height: 340px; }
+      #caddy-leaflet-map { height: clamp(360px, calc(100vh - 235px), 680px); height: clamp(360px, calc(100dvh - 235px), 680px); }
+      #fl-mapcard { margin-left: -1rem; margin-right: -1rem; border-radius: 0 !important; border-left: 0; border-right: 0; }
       input, select, textarea { font-size: 16px !important; }
       #mobile-nav button { min-height: 48px; }
       .touch-target { min-height: 44px; min-width: 44px; }
       main { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important; }
     }
+    @media (max-height: 500px) { #caddy-leaflet-map { height: max(240px, calc(100vh - 90px)); } }
     details > summary { list-style: none; cursor: pointer; }
     details > summary::-webkit-details-marker { display: none; }
     .poker-card {
@@ -4089,6 +4132,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.2.10', d: '2027-01-02', t: 'The hole map fills your phone', n: ['During a round, the Caddy screen is now one big map of your hole. The tee is at the bottom and the green is at the top, every time.', 'Drag the gold target to see the yards to it and the yards left to the pin. White dots show the yards to bunkers and water.', 'Slide or pinch to look around, then tap Back to the hole. Tap More for everything else that was on this screen.', 'Enter score opens a new full page with big buttons, then takes you back to the map. Pocket Mode works the same as before.'] },
         { v: '2027.1.2.9', d: '2027-01-02', t: 'Measure with a photo', n: ['There is a new way to practice measuring closest to the pin. Take a photo of the hole and the ball, line up two marks, and the app estimates the distance.', 'Go to Games, How to play, Closest to the Pin, and tap Try the photo measure. There is a sample picture to start with.', 'It is only for practice right now. Games still use heel-to-toe steps.'] },
         { v: '2027.1.2.8', d: '2027-01-02', t: 'How handicaps work', n: ['Curious where your handicap comes from? Go to Scores and tap the three dots on the handicap card.', 'It shows which of your rounds are being used and explains the rest.'] },
         { v: '2027.1.2.7', d: '2027-01-02', t: 'Fairer handicaps', n: ['One blow-up hole no longer pushes your handicap way up. For handicaps only, a hole counts as no more than double bogey plus the strokes you get on it.', 'This is the official rule. Your scores do not change, but your handicap may drop a little.'] },
@@ -6290,11 +6334,11 @@
         if (bar) bar.after(tabs); else root.prepend(tabs);
         tabs.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { if (b.dataset.caddyView !== flCaddyView) flSetCaddyView(b.dataset.caddyView); }));
         if (flCaddyView === 'groups') {
-          for (let e = tabs.nextElementSibling; e; e = e.nextElementSibling) e.style.display = 'none';
+          for (let e = tabs.nextElementSibling; e; e = e.nextElementSibling) if (e.id !== 'quick-score-dropdown') e.style.display = 'none';
           const box = document.createElement('section'); box.id = 'fl-groups'; box.setAttribute('aria-label', 'Groups'); tabs.after(box);
           renderPairingsTab(box);
         } else if (board) {
-          for (let e = tabs.nextElementSibling; e; e = e.nextElementSibling) e.style.display = 'none';
+          for (let e = tabs.nextElementSibling; e; e = e.nextElementSibling) if (e.id !== 'quick-score-dropdown') e.style.display = 'none';
           const box = document.createElement('section'); box.id = 'fl-board'; box.setAttribute('aria-label', 'Leaderboard'); tabs.after(box);
           // The main score button sits with the distances, which are hidden here
           const main = root.querySelector('#hud-jump-tracker');
@@ -8378,6 +8422,157 @@
         });
       }
 
+      // ----- The hole map. Locked, it is turned so the tee is at the bottom and the green is at the top. -----
+      let flMapKey = '', flMapView = 'hole', flMapSpot = null, flMapNow = null, flMapFull = false, flMapOff = false, flMapForce = false, flMapRound = null, flMapAdj = { k: 1, x: 0, y: 0 };
+      function flMapFit() {
+        const m = flMapNow, c = state.caddy;
+        if (!m || !caddyMapInstance || !m.box.isConnected || m.view === 'free') return;
+        const w = m.box.clientWidth, h = m.box.clientHeight;
+        if (!w || !h) return;
+        const g = m.green || {}, pin = c.gpsPin, ball = c.gpsBall, tee = g.tee || (ball && !ball.isLive ? ball : m.start);
+        const off = ball && ball.isLive ? flDistYds(ball, pin) : 0, near = off > 0 && off <= flDistYds(tee, pin) + 150;
+        const from = m.view === 'green' && near && off > 25 ? ball : tee, turn = -computeBearingDeg(from, pin), t = turn * Math.PI / 180, cos = Math.cos(t), sin = Math.sin(t);
+        const crs = L.CRS.EPSG3857, spin = p => { const q = crs.latLngToPoint(L.latLng(p.lat, p.lng), 0); return [q.x * cos - q.y * sin, q.x * sin + q.y * cos]; };
+        const dot = 256 / 40075016.7 / Math.cos(pin.lat * Math.PI / 180) * 0.9144; // one yard at the widest zoom
+        let pts, grow;
+        if (m.view === 'green') { pts = (g.poly && !c.pinMoved ? g.poly.map(a => ({ lat: a[0], lng: a[1] })) : [pin]).concat(pin); grow = pts.length > 2 ? 9 : 25; }
+        else { pts = [tee, pin].concat(near ? [ball] : []); grow = 12; }
+        const xy = pts.map(spin), xs = xy.map(a => a[0]), ys = xy.map(a => a[1]);
+        (m.path || []).forEach(a => { if (m.view === 'hole') { const q = spin(a); xs.push(q[0]); ys.push(q[1]); } });
+        const x0 = Math.min(...xs) - grow * dot, x1 = Math.max(...xs) + grow * dot, y0 = Math.min(...ys) - grow * dot, y1 = Math.max(...ys) + grow * dot;
+        const pad = !flMapFull ? { l: 14, r: 14, t: 26, b: 24 } : h < 500 ? { l: 14, r: 14, t: 92, b: 24 } : { l: 14, r: 14, t: 126, b: 118 }, adj = flMapAdj, size = adj.k * Math.min((w - pad.l - pad.r) / (x1 - x0), (h - pad.t - pad.b) / (y1 - y0), Math.pow(2, 20.5));
+        const mx = (x0 + x1) / 2 - ((pad.l - pad.r) / 2 * adj.k + adj.x) / size, my = (y0 + y1) / 2 - ((pad.t - pad.b) / 2 * adj.k + adj.y) / size;
+        const side = Math.ceil(Math.hypot(w, h)) + 2, el = m.el;
+        Object.assign(el.style, { width: side + 'px', height: side + 'px', left: (w - side) / 2 + 'px', top: (h - side) / 2 + 'px', transform: `rotate(${turn}deg)` });
+        el.style.setProperty('--turn', -turn + 'deg'); m.turn = t; m.deg = turn; m.side = side;
+        caddyMapInstance.invalidateSize({ animate: false, pan: false });
+        caddyMapInstance.setView(crs.pointToLatLng(L.point(mx * cos + my * sin, -mx * sin + my * cos), 0), Math.log2(size), { animate: false });
+        flMapLines();
+        m.box.parentNode.querySelectorAll('[data-wind-to]').forEach(w => w.style.setProperty('--wind', Number(w.dataset.windTo) + turn + 'deg'));
+        const back = m.box.parentNode.querySelector('[data-map-reset]');
+        if (back) back.hidden = !flMapFull || (adj.k < 1.02 && Math.hypot(adj.x, adj.y) < 6);
+      }
+      // The near edge of each bunker and pond still ahead, with the yards to reach it
+      function flHazDots(course, num, pos, yards) {
+        const H = course && course.haz && course.haz.holes && course.haz.holes[num];
+        if (!H || !H.h) return [];
+        const xy = flHazXY(H.o), un = a => { const r = []; for (let i = 0; i + 1 < a.length; i += 2) r.push({ lat: H.o[0] + a[i] / 1e5, lng: H.o[1] + a[i + 1] / 1e5 }); return r; };
+        const L = un(H.l).map(p => xy(p.lat, p.lng)), total = flAlong(L, L[0]).total;
+        let me = pos ? xy(pos.lat, pos.lng) : null, at = me && flAlong(L, me);
+        if (!(at && at.off < 130 && at.a > -120 && at.a < total + 60)) { me = flLinePoint(L, 0); at = flAlong(L, me); }
+        const out = [];
+        H.h.forEach(([t, , , pts]) => {
+          const near = un(pts).map(p => { const q = xy(p.lat, p.lng); return { ...p, q, n: Math.round(Math.hypot(q[0] - me[0], q[1] - me[1])), d: flAlong(L, q).d }; }).filter(p => flAlong(L, p.q).a > at.a + 4).sort((a, b) => a.n - b.n)[0];
+          if (near && near.n >= 30 && near.n <= 330) out.push({ ...near, t });
+        });
+        return out.sort((a, b) => a.n - b.n).filter((p, i, all) => !all.slice(0, i).some(o => Math.hypot(o.q[0] - p.q[0], o.q[1] - p.q[1]) < 16)).slice(0, 6);
+      }
+      // The middle of the fairway, as far out as his longest club. Falls back to null where the hole's line is not known.
+      function flHolePath(course, num) {
+        const H = course && course.haz && course.haz.holes && course.haz.holes[num], out = [];
+        if (H && H.o && H.l) for (let i = 0; i + 1 < H.l.length; i += 2) out.push({ lat: H.o[0] + H.l[i] / 1e5, lng: H.o[1] + H.l[i + 1] / 1e5 });
+        return out.length > 1 ? out : null;
+      }
+      function flFairwayAim(course, hole, ball, pin, me) {
+        const path = flHolePath(course, hole.num);
+        if (!path || flPar(course, hole.num) === 3) return null;
+        const o = [pin.lat, pin.lng], xy = flHazXY(o), L = path.map(p => xy(p.lat, p.lng)), at = flAlong(L, xy(ball.lat, ball.lng));
+        if (at.off > 90) return null;
+        const long = Math.max(...normalizeBag(me.bag || DEFAULT_BAG).map(c => Number(c.carry) || 0)), left = at.total - Math.max(0, at.a);
+        if (left < 60) return null;
+        const q = flLinePoint(L, Math.max(0, at.a) + (long >= left - 30 ? left / 2 : long));
+        return { lat: o[0] + q[1] / FL_YPD, lng: o[1] + q[0] / (Math.cos(o[0] * Math.PI / 180) * FL_YPD) };
+      }
+      window.addEventListener('resize', () => { clearTimeout(window._flMapT); window._flMapT = setTimeout(flMapFit, 120); });
+      // Where a spot on the turned map is on the ground, and the other way round. Screen spots are measured from the middle of the map.
+      function flMapAt(x, y) {
+        const m = flMapNow, c = Math.cos(m.turn), s = Math.sin(m.turn);
+        return caddyMapInstance.containerPointToLatLng([x * c + y * s + m.side / 2, -x * s + y * c + m.side / 2]);
+      }
+      function flMapXY(p) {
+        const m = flMapNow, q = caddyMapInstance.latLngToContainerPoint([p.lat, p.lng]);
+        if (m.view === 'free') return [q.x - m.box.clientWidth / 2, q.y - m.box.clientHeight / 2];
+        const x = q.x - m.side / 2, y = q.y - m.side / 2, c = Math.cos(m.turn), s = Math.sin(m.turn);
+        return [x * c - y * s, x * s + y * c];
+      }
+      // Move the lines and numbers without rebuilding the map
+      function flMapLines() {
+        const m = flMapNow, c = state.caddy;
+        if (!m || !caddyMapInstance || !m.target || !c.gpsBall || !c.gpsTarget || !c.gpsPin) return;
+        const at = p => [p.lat, p.lng], mid = (a, b) => ({ lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 }), bag = getCurrentPlayer().bag || DEFAULT_BAG;
+        m.ball.setLatLng(at(c.gpsBall)); m.target.setLatLng(at(c.gpsTarget));
+        m.lines.forEach(l => l[0].setLatLngs([at(l[1] ? c.gpsTarget : c.gpsBall), at(l[1] ? c.gpsPin : c.gpsTarget)]));
+        // Yards to the bunkers and water follow the player
+        if (m.dots && m.dots.length && m.from && flDistYds(m.from, c.gpsBall) >= 2) {
+          const now = flHazDots(m.course, m.num, c.gpsBall, m.yards);
+          m.dots.forEach((k, i) => { const z = now[i], el = k.getElement(), tag = el && el.firstElementChild; if (!tag) return; tag.style.display = z ? '' : 'none'; if (z) { k.setLatLng([z.lat, z.lng]); tag.firstElementChild.textContent = z.n; tag.classList.toggle('r', z.d > 0); } });
+        }
+        m.from = { lat: c.gpsBall.lat, lng: c.gpsBall.lng };
+        const half = m.box.clientWidth / 2, bigs = [];
+        [[c.gpsBall, c.gpsTarget], [c.gpsTarget, c.gpsPin]].forEach(([a, b], i) => {
+          const n = haversineYards(a, b), A = flMapXY(a), B = flMapXY(b), spot = mid(a, b), k = m.labels[i], el = k.getElement(), big = el && el.querySelector('.fl-big');
+          k.setLatLng(at(spot));
+          if (!big) return;
+          const rec = recommendClub(bag, n).primary, x = (A[0] + B[0]) / 2, reach = flMapFull ? 82 : 68;
+          // Keep the number beside the line, on the side with more room. The top one also stays clear of the yardage panel.
+          const side = i && x > half - 210 ? -1 : x > 0 ? -1 : 1;
+          const flat = Math.abs(A[0] - B[0]) > Math.abs(A[1] - B[1]);
+          big.style.setProperty('--nudge', (flat ? 0 : side * reach) + 'px'); big.style.setProperty('--lift', (flat ? (i ? -38 : 38) : 0) + 'px');
+          bigs.push([x + (flat ? 0 : side * reach), (A[1] + B[1]) / 2 + (flat ? (i ? -38 : 38) : 0), Math.hypot(A[0] - B[0], A[1] - B[1]) >= 44]);
+          big.style.display = Math.hypot(A[0] - B[0], A[1] - B[1]) < 44 ? 'none' : '';
+          big.firstElementChild.textContent = n; big.lastElementChild.textContent = n >= 20 && n <= rec.carry + 15 ? rec.club : '';
+        });
+        // A hazard number that would sit under a big number goes to the other side of its dot, or away
+        (m.dots || []).forEach(k => {
+          const el = k.getElement(), tag = el && el.firstElementChild; if (!tag) return;
+          const q = flMapXY(k.getLatLng()), r = tag.classList.contains('r'), hits = right => bigs.some(b => b[2] && Math.abs(q[0] + (right ? 30 : -30) - b[0]) < 78 && Math.abs(q[1] - b[1]) < 42);
+          tag.classList.toggle('flip', hits(r) && !hits(!r)); tag.style.visibility = hits(r) && hits(!r) ? 'hidden' : '';
+        });
+      }
+      // Fingers on the map. The target drags anywhere. In full screen the map also slides and zooms, gently, and never leaves the hole.
+      function flMapTouch(box) {
+        let g = null, raf = 0;
+        const spot = t => { const r = box.getBoundingClientRect(); return [t.clientX - r.left - r.width / 2, t.clientY - r.top - r.height / 2]; };
+        const aim = p => { const q = flMapAt(p[0], p[1]); state.caddy.gpsTarget = { lat: q.lat, lng: q.lng }; if (!raf) raf = requestAnimationFrame(() => { raf = 0; flMapLines(); }); };
+        const near = p => { const t = flMapXY(state.caddy.gpsTarget); return Math.hypot(t[0] - p[0], t[1] - p[1]) < 40 ? t : null; };
+        const held = a => { const w = box.clientWidth, h = box.clientHeight, k = Math.max(1, Math.min(4, a.k)), mx = w * ((k - 1) / 2 + .22), my = h * ((k - 1) / 2 + .15); return { k, x: Math.max(-mx, Math.min(mx, a.x)), y: Math.max(-my, Math.min(my, a.y)) }; };
+        const live = a => { const r = a.k / g.was.k; g.now = a; flMapNow.el.style.transform = `translate(${a.x - g.was.x * r}px,${a.y - g.was.y * r}px) scale(${r}) rotate(${flMapNow.deg}deg)`; };
+        const settle = () => { if (g && g.now) { flMapAdj = g.now; flMapFit(); } };
+        const begin = pts => {
+          settle(); const p = pts[0];
+          if (pts.length > 1) { const q = pts[1]; g = { kind: 'pinch', was: { ...flMapAdj }, d: Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, c: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], moved: 99 }; return true; }
+          const t = near(p);
+          if (t) { g = { kind: 'aim', p, off: [t[0] - p[0], t[1] - p[1]], moved: 0 }; return true; }
+          g = flMapFull ? { kind: 'slide', p, was: { ...flMapAdj }, moved: g && g.kind === 'pinch' ? 99 : 0 } : null;
+          return !!g;
+        };
+        const move = pts => {
+          const p = pts[0];
+          if (g.kind === 'pinch') {
+            if (pts.length < 2) return;
+            const q = pts[1], k = Math.max(1, Math.min(4, g.was.k * Math.pow(Math.hypot(p[0] - q[0], p[1] - q[1]) / g.d, .7))), r = k / g.was.k, c = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+            live(held({ k, x: c[0] - (g.c[0] - g.was.x) * r, y: c[1] - (g.c[1] - g.was.y) * r })); return;
+          }
+          g.moved = Math.max(g.moved, Math.hypot(p[0] - g.p[0], p[1] - g.p[1]));
+          if (g.moved < 8) return;
+          if (g.kind === 'aim') aim([p[0] + g.off[0], p[1] + g.off[1]]);
+          else live(held({ k: g.was.k, x: g.was.x + (p[0] - g.p[0]) * .6, y: g.was.y + (p[1] - g.p[1]) * .6 }));
+        };
+        const end = tap => { if (!g) return; const d = g; if (d.kind === 'slide' && d.moved < 8 && tap) aim(d.p); settle(); g = null; if (d.kind === 'aim' || (d.kind === 'slide' && d.moved < 8)) saveState(); };
+        const ok = () => flMapNow && flMapNow.box === box && caddyMapInstance, two = e => [...e.touches].slice(0, 2).map(spot);
+        box.addEventListener('touchstart', e => { if (!ok()) return; if (e.touches.length > 1 && !flMapFull) { end(false); return; } if (begin(two(e))) e.preventDefault(); }, { passive: false });
+        box.addEventListener('touchmove', e => { if (!g || !ok()) return; e.preventDefault(); move(two(e)); }, { passive: false });
+        box.addEventListener('touchend', e => { if (!g || !ok()) return; e.preventDefault(); if (e.touches.length) { begin(two(e)); if (g) g.moved = 99; } else end(true); });
+        box.addEventListener('touchcancel', () => { if (g && ok()) end(false); });
+        // Mouse, and a plain tap while the map sits in the page
+        let mouse = false;
+        box.addEventListener('mousedown', e => { if (!ok() || e.button) return; mouse = begin([spot(e)]); if (mouse) e.preventDefault(); });
+        box.addEventListener('mousemove', e => { if (mouse && g && ok()) move([spot(e)]); });
+        ['mouseup', 'mouseleave'].forEach(n => box.addEventListener(n, () => { if (mouse && ok()) end(n === 'mouseup'); }));
+        box.addEventListener('click', e => { if (mouse) { mouse = false; return; } if (!ok()) return; aim(spot(e)); saveState(); });
+        box.addEventListener('wheel', e => { if (!flMapFull || !ok()) return; e.preventDefault(); const k = Math.exp(-e.deltaY / 900), p = spot(e), a = flMapAdj, n = Math.max(1, Math.min(4, a.k * k)), r = n / a.k; flMapAdj = held({ k: n, x: p[0] - (p[0] - a.x) * r, y: p[1] - (p[1] - a.y) * r }); if (!raf) raf = requestAnimationFrame(() => { raf = 0; flMapFit(); }); }, { passive: false });
+      }
+
       function renderCaddyTab(container) {
         const me = getCurrentPlayer();
         const caddy = state.caddy;
@@ -8408,7 +8603,17 @@
         const defaults = getDefaultHolePins(course, hole.yards, hole.num);
         if (!caddy.gpsBall) caddy.gpsBall = defaults.ball;
         if (!caddy.gpsPin) caddy.gpsPin = defaults.pin;
-        if (!caddy.gpsTarget) caddy.gpsTarget = caddy.gpsBall.isLive ? { lat: (caddy.gpsBall.lat + caddy.gpsPin.lat) / 2, lng: (caddy.gpsBall.lng + caddy.gpsPin.lng) / 2 } : defaults.target;
+        if (!caddy.gpsTarget) caddy.gpsTarget = flFairwayAim(course, hole, caddy.gpsBall, caddy.gpsPin, me) || (caddy.gpsBall.isLive ? { lat: (caddy.gpsBall.lat + caddy.gpsPin.lat) / 2, lng: (caddy.gpsBall.lng + caddy.gpsPin.lng) / 2 } : defaults.target);
+
+        // The map stays locked on the hole unless he picks Move map. Each new hole locks it again.
+        if (flMapKey !== pinKey) { flMapKey = pinKey; flMapView = 'hole'; flMapSpot = null; flMapAdj = { k: 1, x: 0, y: 0 }; }
+        // In a round this screen is the full-size map. More shows everything else, until he leaves this tab or taps Full screen.
+        const roundId = isRoundActive() ? state.activeRound.startedAt || state.activeRound.date : null;
+        if (roundId !== flMapRound) { flMapRound = roundId; flMapOff = flMapForce = false; }
+        const mapCan = inRound && !caddy.editMap && !caddyQuickScoreOpen && !flDonePending && (flCaddyView === 'play' || roundId !== flSeenRound);
+        flMapFull = mapCan && (flMapForce || (caddy.mapAuto !== false && !flMapOff && !!flGreen(course, hole.num)));
+        document.documentElement.style.overflow = flMapFull || (caddyQuickScoreOpen && isRoundActive()) ? 'hidden' : '';
+        const mapKnown = !!flGreen(course, hole.num) || !!caddy.pinMoved, mapView = mapKnown && !caddy.editMap ? flMapView : 'free';
 
         const range = flRange(course, hole, caddy);
         const ballToPin = range.center != null ? range.center : (Number(hole.yards) || 0);
@@ -8575,12 +8780,9 @@
                     End
                   </button>
 
-                  <!-- Anchored Quick Hole Score Dropdown -->
-                  <div id="quick-score-dropdown" class="${caddyQuickScoreOpen ? '' : 'hidden'} fixed left-3 right-3 top-28 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 z-30 rounded-2xl border-2 border-gold-400/70 bg-white shadow-2xl overflow-hidden text-stone-800">
-                    ${renderQuickScoreDropdownHtml(course)}
-                  </div>
                 </div>
               </div>
+              <div id="quick-score-dropdown" class="qs-page ${caddyQuickScoreOpen ? '' : 'hidden'}" role="dialog" aria-modal="true" aria-label="Score for this hole">${caddyQuickScoreOpen ? renderQuickScoreDropdownHtml(course) : ''}</div>
             ` : `
               <!-- Pre-Round: ONE Single Start Round CTA (zero duplicates) -->
               <section class="ph-sun rounded-2xl p-5 bg-gradient-to-br from-fairway-900 via-fairway-800 to-fairway-700 text-cream-50 border border-gold-400/50 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -8621,8 +8823,8 @@
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
               ${roundActive ? `
               <!-- Live Satellite Map Column (shown only after round starts) -->
-              <section class="lg:col-span-7 card-club rounded-2xl overflow-hidden flex flex-col">
-                <div class="px-4 py-3 bg-white border-b border-cream-200 flex flex-wrap items-center justify-between gap-2">
+              <section id="fl-mapcard" class="${flMapFull ? 'fl-full ' : ''}lg:col-span-7 card-club rounded-2xl overflow-hidden flex flex-col">
+                <div class="px-3 py-2 bg-white border-b border-cream-200 flex flex-wrap items-center justify-between gap-2">
                   <div class="${caddy.editMap ? 'flex' : 'hidden'} items-center gap-1.5 flex-wrap">
                     <span class="text-[11px] font-semibold uppercase tracking-wider text-stone-500 mr-1">Tap sets:</span>
                     ${[
@@ -8644,46 +8846,32 @@
                       </button>
                     `).join('')}
                   </div>
-                  <div class="flex items-center gap-1.5">
-                    <button type="button" id="fl-edit-map" aria-pressed="${!!caddy.editMap}" class="touch-target px-3 py-1.5 rounded-lg border border-cream-300 text-xs font-semibold ${caddy.editMap ? 'bg-fairway-800 text-white' : 'bg-white text-fairway-800'}">${caddy.editMap ? 'Done editing' : 'Edit map'}</button>
-                    <button id="use-gps-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-fairway-700 hover:bg-fairway-600 text-white text-xs font-semibold transition">
-                      <i data-lucide="locate-fixed" class="w-3.5 h-3.5"></i> Use My GPS
-                    </button>
-                    <button id="reset-pins-btn" class="px-2.5 py-1.5 rounded-lg border border-cream-300 text-xs font-semibold text-stone-600 hover:bg-cream-100" title="Reset pins to hole">Reset</button>
-                  </div>
+                  ${caddy.editMap ? '<button type="button" id="fl-edit-map" aria-pressed="true" class="touch-target px-4 py-2 rounded-xl bg-fairway-800 text-white text-sm font-bold">Done editing</button>'
+                    : `<div class="fl-mapseg" role="group" aria-label="Map view">${(mapKnown ? [['hole', 'Whole hole'], ['green', 'Green']] : []).map(v => `<button type="button" data-map-view="${v[0]}" aria-pressed="${mapView === v[0]}">${v[1]}</button>`).join('')}<button type="button" data-map-full>Full screen</button></div>`}
                 </div>
 
-                <div class="relative">
+                <div class="relative fl-mapwrap">
                   <div id="caddy-leaflet-map"></div>
-                  <!-- Live Haversine Distance Overlay -->
-                  <div class="absolute bottom-3 left-3 right-3 z-[400] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-                    <div class="flex flex-wrap gap-1.5 pointer-events-auto">
-                      <div class="bg-fairway-900/92 backdrop-blur border border-gold-400/50 rounded-xl px-3 py-1.5 text-cream-50">
-                        <div class="text-[9px] uppercase tracking-wider text-gold-300 font-semibold">Ball → Pin</div>
-                        <div class="text-lg font-bold tabular-nums leading-tight"><span id="fl-yd-ballpin">${ballToPin}</span> <span class="text-[11px] font-normal">yds</span></div>
-                      </div>
-                      <div class="bg-fairway-900/88 backdrop-blur border border-cream-300/40 rounded-xl px-3 py-1.5 text-cream-50">
-                        <div class="text-[9px] uppercase tracking-wider text-sky-300 font-semibold">Ball → Target</div>
-                        <div class="text-base font-bold tabular-nums leading-tight"><span id="fl-yd-target">${ballToTarget}</span> <span class="text-[10px] font-normal">yds</span></div>
-                      </div>
-                      <div class="bg-fairway-900/88 backdrop-blur border border-cream-300/40 rounded-xl px-3 py-1.5 text-cream-50">
-                        <div class="text-[9px] uppercase tracking-wider text-amber-300 font-semibold">Target → Pin</div>
-                        <div class="text-base font-bold tabular-nums leading-tight">${targetToPin} <span class="text-[10px] font-normal">yds</span></div>
-                      </div>
-                    </div>
-                  </div>
+                  <div class="fl-mapyd"><div><span>Back</span><b data-yd="fl-yd-back">${fcb.back}</b></div><div><span>Middle</span><b class="mid" data-yd="fl-yd-center">${ballToPin}</b></div><div><span>Front</span><b data-yd="fl-yd-front">${fcb.front}</b></div><div class="xt"><span>Plays like</span><b data-fl="plays">${playsLike}</b></div><div class="xt"><span>Club</span><b data-fl="club">${escapeHtml(rec.primary.club)}</b></div>${usingLiveWx ? `<div class="xt"><span>Wind</span><b><i data-wind-to="${(Number(liveWx.windDirDeg) + 180) % 360}">↑</i>${activeWindMph}</b></div>` : ''}</div>
+                  <div class="fl-full-bar top"><button type="button" class="alt" data-map-full>More</button><div class="what">Hole ${hole.num}, par ${hole.par}</div>${mapKnown ? `<button type="button" class="alt" data-map-view="${mapView === 'green' ? 'hole' : 'green'}">${mapView === 'green' ? 'Whole hole' : 'Green'}</button>` : ''}</div>
+                  <button type="button" class="fl-mapback" data-map-reset hidden>Back to the hole</button>
+                  <div class="fl-full-bar low"><button type="button" class="sq" data-map-go="hud-prev-hole" aria-label="Previous hole">‹</button><button type="button" class="go" data-map-score>Enter score</button><button type="button" class="sq" data-map-go="hud-next-hole" aria-label="Next hole">›</button></div>
                 </div>
 
                 <div class="px-4 py-2.5 bg-white border-t border-cream-200 flex flex-wrap items-center gap-2">
                   ${caddy.pinMoved ? `<button type="button" id="fl-save-green" class="touch-target px-3 py-2 rounded-xl bg-gold-400 text-fairway-900 text-xs font-bold">Save green for everyone</button>` : ''}
+                  <button type="button" id="use-gps-btn" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Use my GPS</button>
+                  ${caddy.editMap ? '' : '<button type="button" id="fl-edit-map" aria-pressed="false" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Edit map</button>'}
+                  <button type="button" id="reset-pins-btn" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Reset</button>
                   <button type="button" id="fl-stand-green" class="${caddy.editMap ? '' : 'hidden '}touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">I'm in the middle of this green</button>
                   <button type="button" id="fl-awake" aria-pressed="${!!caddy.keepAwake}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Keep screen on for watch: ${caddy.keepAwake ? 'On' : 'Off'}</button>
+                  <button type="button" id="fl-map-auto" aria-pressed="${caddy.mapAuto !== false}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Open with full-screen map: ${caddy.mapAuto !== false ? 'On' : 'Off'}</button>
                   <button type="button" id="fl-auto-hole" aria-pressed="${caddy.autoHole !== false}" class="touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Auto hole change: ${caddy.autoHole !== false ? 'On' : 'Off'}</button>
                   <button type="button" id="fl-course-setup" class="${caddy.editMap ? '' : 'hidden '}touch-target px-3 py-2 rounded-xl border border-cream-300 bg-white text-fairway-800 text-xs font-bold">Course setup</button>
                 </div>
                 <div class="px-4 py-2.5 bg-cream-50 border-t border-cream-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
                   <span class="tabular-nums">Course GPS: ${Number(course.lat).toFixed(5)}, ${Number(course.lng).toFixed(5)}</span>
-                  <span>${caddy.gpsBall && caddy.gpsBall.isLive ? '<strong class="text-emerald-700">● Live GPS active</strong>' : 'Tap map to drop pins or hazards'}</span>
+                  <span>${caddy.gpsBall && caddy.gpsBall.isLive ? '<strong class="text-emerald-700">● Live GPS active</strong>' : caddy.editMap ? 'Tap the map to place pins or hazards' : mapKnown ? 'Drag the gold target, or tap to move it' : 'Mark the green to lock the map on this hole'}</span>
                 </div>
                 ${holeHazards.length ? `
                   <div class="px-4 py-3 bg-white border-t border-cream-200 space-y-1.5">
@@ -8838,6 +9026,7 @@
           caddyMapInstance = null;
           caddyLayerGroup = null;
         }
+        flMapNow = null;
         if (mapEl && !window.L) {
           mapEl.innerHTML = `<div class="h-full w-full flex flex-col items-center justify-center p-6 text-center bg-fairway-900 text-cream-100">
             <div class="text-sm font-bold text-gold-300 mb-1">Satellite map library still loading</div>
@@ -8850,21 +9039,36 @@
           try {
           const centerLat = (caddy.gpsBall.lat + caddy.gpsPin.lat) / 2;
           const centerLng = (caddy.gpsBall.lng + caddy.gpsPin.lng) / 2;
-          caddyMapInstance = L.map(mapEl, { zoomControl: true, attributionControl: true }).setView([centerLat, centerLng], 17);
+          const lockMap = mapView !== 'free', mapIn = document.createElement('div');
+          mapIn.className = 'fl-mapin' + (lockMap ? ' fl-spin' : '');
+          mapEl.appendChild(mapIn);
+          if (lockMap) { mapIn.style.width = mapIn.style.height = Math.ceil(Math.hypot(mapEl.clientWidth, mapEl.clientHeight)) + 'px'; mapEl.insertAdjacentHTML('beforeend', `<span style="position:absolute;right:0;bottom:0;z-index:2;padding:0 4px;background:#ffffffb3;color:#333;font-size:10px">${usingMapbox ? '© Mapbox © OpenStreetMap' : 'Esri, Maxar, Earthstar Geographics'}</span>`); }
+          const still = lockMap ? { dragging: false, touchZoom: false, doubleClickZoom: false, scrollWheelZoom: false, boxZoom: false, keyboard: false, tap: false, maxZoom: 24, zoomSnap: 0, fadeAnimation: false } : {};
+          caddyMapInstance = L.map(mapIn, { zoomControl: !lockMap, attributionControl: !lockMap, ...still });
+          flMapNow = { box: mapEl, el: mapIn, view: mapView, green: flGreen(course, hole.num), start: defaults.ball, path: flHolePath(course, hole.num) };
+          if (lockMap) flMapFit();
+          else if (flMapSpot) caddyMapInstance.setView(flMapSpot.at, flMapSpot.zoom, { animate: false });
+          else { caddyMapInstance.setView([centerLat, centerLng], 17);
           try {
             const fitPts = [[caddy.gpsBall.lat, caddy.gpsBall.lng], [caddy.gpsPin.lat, caddy.gpsPin.lng]];
             if (caddy.gpsTarget) fitPts.push([caddy.gpsTarget.lat, caddy.gpsTarget.lng]);
             caddyMapInstance.fitBounds(L.latLngBounds(fitPts), { paddingTopLeft: [36, 36], paddingBottomRight: [36, 96], maxZoom: 17, animate: false });
-          } catch (_) {}
+          } catch (_) {} }
+          // Moved by hand: keep that spot when the screen refreshes
+          if (!lockMap) caddyMapInstance.on('moveend', () => { if (caddyMapInstance) flMapSpot = { at: caddyMapInstance.getCenter(), zoom: caddyMapInstance.getZoom() }; });
 
-          const esriLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-            maxZoom: 19,
+          const esriLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false', {
+            maxZoom: 24, maxNativeZoom: lockMap ? 18 : 19,
+            ...(lockMap ? { tileSize: 128, zoomOffset: 1 } : {}),
             attribution: 'Esri, Maxar, Earthstar Geographics'
           });
+          // Where the sharpest pictures do not exist, step back to the next ones
+          let missed = 0;
+          esriLayer.on('tileerror', () => { if (navigator.onLine !== false && ++missed % 4 === 0 && esriLayer.options.maxNativeZoom > 16) { esriLayer.options.maxNativeZoom--; if (caddyMapInstance && caddyMapInstance.hasLayer(esriLayer)) { const l = esriLayer, m = caddyMapInstance; setTimeout(() => { if (m === caddyMapInstance) { m.removeLayer(l); l.addTo(m); } }, 0); } } });
           if (usingMapbox) {
             let fellBackToEsri = false;
             const mbLayer = L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/256/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(api.mapboxToken)}`, {
-              maxZoom: 20,
+              maxZoom: 24, maxNativeZoom: 20,
               tileSize: 256,
               attribution: '&copy; Mapbox &copy; OpenStreetMap'
             });
@@ -8883,37 +9087,25 @@
 
           caddyLayerGroup = L.layerGroup().addTo(caddyMapInstance);
 
-          // Draw shot lines
-          L.polyline([[caddy.gpsBall.lat, caddy.gpsBall.lng], [caddy.gpsTarget.lat, caddy.gpsTarget.lng]], {
-            color: '#f5ecd7', weight: 2.5, dashArray: '6,5', opacity: 0.95
-          }).addTo(caddyLayerGroup);
-          L.polyline([[caddy.gpsTarget.lat, caddy.gpsTarget.lng], [caddy.gpsPin.lat, caddy.gpsPin.lng]], {
-            color: '#c5a258', weight: 2.5, dashArray: '6,5', opacity: 0.95
-          }).addTo(caddyLayerGroup);
-
-          // Midpoint yardage labels
-          function addMidLabel(p1, p2, text) {
-            L.marker([(p1.lat + p2.lat) / 2, (p1.lng + p2.lng) / 2], {
-              interactive: false,
-              icon: L.divIcon({ className: '', html: `<div class="fl-dist-label">${text}</div>`, iconSize: [60, 20], iconAnchor: [30, 10] })
-            }).addTo(caddyLayerGroup);
-          }
-          addMidLabel(caddy.gpsBall, caddy.gpsTarget, `${ballToTarget}y`);
-          addMidLabel(caddy.gpsTarget, caddy.gpsPin, `${targetToPin}y`);
+          // Draw shot lines: white with a dark edge, so they show on any picture
+          const ends = [[caddy.gpsBall, caddy.gpsTarget], [caddy.gpsTarget, caddy.gpsPin]].map(e => e.map(q => [q.lat, q.lng]));
+          const shotLines = [];
+          [['#000', 8, .35], ['#fff', 4.5, 1]].forEach(([color, weight, opacity]) => ends.forEach((e, i) => shotLines.push([L.polyline(e, { color, weight, opacity, interactive: false }).addTo(caddyLayerGroup), i])));
+          const midLabels = ends.map(e => L.marker([(e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2], { interactive: false, zIndexOffset: 500, icon: L.divIcon({ className: '', html: '<div class="fl-big"><b></b><i></i></div>', iconSize: [0, 0] }) }).addTo(caddyLayerGroup));
 
           // Markers
           window._flBallMarker = L.marker([caddy.gpsBall.lat, caddy.gpsBall.lng], {
-            icon: L.divIcon({ className: '', html: `<div class="fl-pin-badge" style="width:24px;height:24px;background:#0ea5e9;color:#fff;">B</div>`, iconSize: [24, 24], iconAnchor: [12, 12] })
+            icon: L.divIcon({ className: '', html: '<div class="fl-me"></div>', iconSize: [22, 22], iconAnchor: [11, 11] })
           }).addTo(caddyLayerGroup).bindTooltip(caddy.gpsBall.isLive ? 'Your Live GPS Ball' : 'Ball Location');
           const flG = flGreen(course, hole.num);
           if (flG && flG.poly) L.polygon(flG.poly, { color: '#34d399', weight: 2, fillOpacity: 0.18, interactive: false }).addTo(caddyLayerGroup);
 
-          L.marker([caddy.gpsTarget.lat, caddy.gpsTarget.lng], {
-            icon: L.divIcon({ className: '', html: `<div class="fl-pin-badge" style="width:22px;height:22px;background:#c5a258;color:#143d2b;">T</div>`, iconSize: [22, 22], iconAnchor: [11, 11] })
+          const targetMark = L.marker([caddy.gpsTarget.lat, caddy.gpsTarget.lng], {
+            icon: L.divIcon({ className: '', html: '<div class="fl-aim"></div>', iconSize: [34, 34], iconAnchor: [17, 17] })
           }).addTo(caddyLayerGroup).bindTooltip('Target / Landing');
 
           L.marker([caddy.gpsPin.lat, caddy.gpsPin.lng], {
-            icon: L.divIcon({ className: '', html: `<div class="fl-pin-badge" style="width:24px;height:24px;background:#dc2626;color:#fff;">P</div>`, iconSize: [24, 24], iconAnchor: [12, 12] })
+            icon: L.divIcon({ className: '', html: '<svg class="fl-flag" width="30" height="38" viewBox="0 0 30 38"><ellipse cx="6" cy="36" rx="5" ry="2" fill="#111a16"/><path d="M6 36V3" stroke="#fff" stroke-width="3"/><path d="M7.5 3 27 9.5 7.5 16z" fill="#d11f35" stroke="#fff" stroke-width="1.5"/></svg>', iconSize: [30, 38], iconAnchor: [6, 36] })
           }).addTo(caddyLayerGroup).bindTooltip('Pin / Flag');
 
           // Custom Front / Back green edge markers
@@ -8934,8 +9126,12 @@
             }).addTo(caddyLayerGroup).bindTooltip(`${hz.meta.label}: ${hz.carry}y${hz.clear ? ' / clear ' + hz.clear + 'y' : ''}`);
           });
 
+          const hzDots = lockMap && mapView === 'hole' ? flHazDots(course, hole.num, caddy.gpsBall, hole.yards).map(z => L.marker([z.lat, z.lng], { interactive: false, zIndexOffset: -100, icon: L.divIcon({ className: '', html: `<div class="fl-hzd ${z.d > 0 ? 'r' : ''}"><b>${z.n}</b></div>`, iconSize: [0, 0] }) }).addTo(caddyLayerGroup)) : [];
+          Object.assign(flMapNow, { course, num: hole.num, yards: hole.yards, dots: hzDots, ball: window._flBallMarker, target: targetMark, lines: shotLines, labels: midLabels });
+          flMapLines();
+          if (lockMap) flMapTouch(mapEl);
           // Tap map to drop active pin or hazard
-          caddyMapInstance.on('click', (e) => {
+          else caddyMapInstance.on('click', (e) => {
             const { lat, lng } = e.latlng;
             if (!caddy.editMap) caddy.tapMode = 'target';
             if (caddy.tapMode === 'ball') { caddy.gpsBall = { lat, lng, isLive: false }; caddy.followGps = false; }
@@ -8955,7 +9151,7 @@
             renderCaddyTab(container);
           });
 
-          setTimeout(() => { if (caddyMapInstance) caddyMapInstance.invalidateSize(); }, 150);
+          setTimeout(() => { if (!caddyMapInstance) return; if (lockMap) flMapFit(); else caddyMapInstance.invalidateSize(); }, 150);
           } catch (mapErr) {
             console.warn('Leaflet map init error:', mapErr);
             mapEl.innerHTML = `<div class="h-full w-full flex items-center justify-center p-6 text-center bg-fairway-900 text-cream-100 text-xs">Unable to initialize map view. Use the yardage &amp; club controls on the right, or click Reset pins.</div>`;
@@ -9017,9 +9213,16 @@
         if (roundActive) flAutoGreens(course, container);
         container.querySelector('#fl-course-setup')?.addEventListener('click', () => openCourseSetupModal(course.id));
         container.querySelector('#fl-more')?.addEventListener('toggle', e => { window._flMore = e.target.open; });
+        container.querySelectorAll('[data-map-view]').forEach(b => b.addEventListener('click', () => { if (flMapView !== b.dataset.mapView) flMapSpot = null; flMapView = b.dataset.mapView; flMapAdj = { k: 1, x: 0, y: 0 }; renderCaddyTab(container); }));
+        container.querySelectorAll('[data-map-full]').forEach(b => b.addEventListener('click', () => { flMapForce = !flMapFull; flMapOff = flMapFull; flMapAdj = { k: 1, x: 0, y: 0 }; renderCaddyTab(container); }));
+        container.querySelector('[data-map-reset]')?.addEventListener('click', () => { flMapAdj = { k: 1, x: 0, y: 0 }; flMapFit(); });
+        container.querySelectorAll('[data-map-go]').forEach(b => b.addEventListener('click', () => container.querySelector('#' + b.dataset.mapGo)?.click()));
+        // Score, then come straight back to the full-screen map
+        container.querySelector('[data-map-score]')?.addEventListener('click', () => { caddyQuickScoreOpen = true; renderCaddyTab(container); window.scrollTo(0, 0); });
         container.querySelector('#fl-edit-map')?.addEventListener('click', () => { caddy.editMap = !caddy.editMap; caddy.tapMode = caddy.editMap ? 'pin' : 'target'; saveState(); renderCaddyTab(container); });
         container.querySelector('#fl-restore')?.addEventListener('click', flRestoreDropped);
         container.querySelector('#fl-awake')?.addEventListener('click', () => { caddy.keepAwake = !caddy.keepAwake; saveState(); renderCaddyTab(container); showToast(caddy.keepAwake ? 'Screen stays on here and sends distances to your watch.' : 'Screen can sleep again.'); });
+        container.querySelector('#fl-map-auto')?.addEventListener('click', () => { caddy.mapAuto = caddy.mapAuto === false; saveState(); renderCaddyTab(container); });
         container.querySelector('#fl-auto-hole')?.addEventListener('click', () => { caddy.autoHole = caddy.autoHole === false; saveState(); renderCaddyTab(container); });
         container.querySelector('#fl-save-green')?.addEventListener('click', () => {
           const keep = flGreen(course, hole.num);
@@ -9516,109 +9719,27 @@
         const hData = ensureActiveHole(curNum, course);
         const sum = getActiveRoundSummary(course);
         const isPar3 = meta.par === 3;
-        const quickScores = [
-          { label: 'Birdie', val: Math.max(1, meta.par - 1), tone: 'border-red-300 bg-red-50 text-red-700' },
-          { label: 'Par', val: meta.par, tone: 'border-fairway-300 bg-fairway-50 text-fairway-900' },
-          { label: 'Bogey', val: meta.par + 1, tone: 'border-slate-300 bg-slate-50 text-slate-800' },
-          { label: 'Dbl', val: meta.par + 2, tone: 'border-stone-300 bg-stone-100 text-stone-800' }
-        ];
-        const toParTxt = sum.loggedCount ? (sum.toPar === 0 ? 'E' : (sum.toPar > 0 ? `+${sum.toPar}` : String(sum.toPar))) : '—';
+        const now = Math.max(1, Number(hData.score) || meta.par), low = Math.max(1, meta.par - 2), word = d => d <= -3 ? 'Albatross' : d === -2 ? (meta.par === 3 ? 'Ace' : 'Eagle') : d === -1 ? 'Birdie' : d === 0 ? 'Par' : d === 1 ? 'Bogey' : d === 2 ? 'Double' : d === 3 ? 'Triple' : '+' + d;
+        const mark = n => { const d = n - meta.par; return `<span class="qs-mk ${d <= -2 ? 'b2' : d === -1 ? 'b1' : d === 1 ? 'o1' : d >= 2 ? 'o2' : ''}">${n}</span><em>${word(d)}</em>`; };
+        const top = low + 7, set = (key, list, on, cols) => `<div class="qs-set" style="grid-template-columns:repeat(${cols || list.length},minmax(0,1fr))">${list.map(([v, l]) => `<button type="button" data-qs-${key}="${v}" aria-pressed="${on === v}">${l}</button>`).join('')}</div>`;
+        const toParTxt = sum.loggedCount ? (sum.toPar === 0 ? 'Even' : (sum.toPar > 0 ? `+${sum.toPar}` : String(sum.toPar))) + ` after ${sum.loggedCount}` : '';
+        const sand = Math.min(3, Number(hData.sandShots) || 0), pen = Math.min(3, Number(hData.penalties) || 0);
         return `
-          <form id="qs-form" class="text-fairway-900">
-            <!-- Header: Hole Switcher + Live Round Badge + Close -->
-            <div class="px-3.5 py-2.5 bg-fairway-800 text-cream-50 flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <button type="button" id="qs-prev-hole" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold flex items-center justify-center shrink-0" aria-label="Previous hole">◀</button>
-                <select id="qs-hole-select" class="px-2 py-1.5 rounded-lg bg-fairway-900/80 border border-gold-400/50 text-xs font-bold text-cream-50 min-w-0">
-                  ${Array.from({ length: 18 }, (_, i) => {
-                    const n = i + 1;
-                    const hm = getHoleMeta(course, n);
-                    const done = state.activeRound && state.activeRound.holes && state.activeRound.holes[n] && state.activeRound.holes[n].logged;
-                    return `<option value="${n}" ${n === curNum ? 'selected' : ''}>H${n} · Par ${hm.par} (${hm.yards}y)${done ? ' ✓' : ''}</option>`;
-                  }).join('')}
-                </select>
-                <button type="button" id="qs-next-hole" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold flex items-center justify-center shrink-0" aria-label="Next hole">▶</button>
-              </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <span class="px-2 py-0.5 rounded-full bg-gold-400/20 border border-gold-400/40 text-[10px] font-bold text-gold-200 tabular-nums">${sum.loggedCount}/18 · ${toParTxt}</span>
-                <button type="button" id="qs-close-btn" class="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center text-cream-100 text-base leading-none" aria-label="Close quick score dropdown">×</button>
-              </div>
-            </div>
-
-            <div class="p-3.5 space-y-3 bg-cream-50/70">
-              <!-- Score Stepper & Par-Relative Quick Pills -->
-              <div class="flex items-center justify-between gap-2">
-                <div>
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500">Hole ${curNum} Score ${hData.logged ? '<span class="ml-1 text-emerald-700">● Saved</span>' : ''}</div>
-                  <div class="mt-1 flex items-center gap-1.5">
-                    <button type="button" id="qs-score-minus" class="w-9 h-9 rounded-xl border border-cream-300 bg-white hover:bg-cream-100 text-lg font-bold text-fairway-900 flex items-center justify-center shadow-sm">−</button>
-                    <input id="qs-score-val" name="score" type="number" min="1" max="15" value="${hData.score}" class="w-12 h-9 text-center rounded-xl border border-gold-300 bg-white text-lg font-extrabold text-fairway-900 tabular-nums" />
-                    <button type="button" id="qs-score-plus" class="w-9 h-9 rounded-xl border border-cream-300 bg-white hover:bg-cream-100 text-lg font-bold text-fairway-900 flex items-center justify-center shadow-sm">+</button>
-                  </div>
-                </div>
-                <div class="grid grid-cols-2 gap-1.5 shrink-0">
-                  ${quickScores.map(qs => `
-                    <button type="button" data-qs-pick-score="${qs.val}" class="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition tabular-nums ${Number(hData.score) === qs.val ? 'bg-fairway-800 text-gold-200 border-fairway-900 shadow-sm' : qs.tone + ' hover:opacity-85'}">
-                      ${qs.label} ${qs.val}
-                    </button>
-                  `).join('')}
-                </div>
-              </div>
-
-              <!-- Putts Quick Tap -->
-              <div>
-                <div class="flex items-center justify-between mb-1">
-                  <span class="text-[10px] font-bold uppercase tracking-wider text-stone-500">Putts</span>
-                  <span class="text-[11px] font-bold text-fairway-800 tabular-nums" id="qs-putts-readout">${hData.putts}</span>
-                </div>
-                <input type="hidden" name="putts" id="qs-putts-val" value="${hData.putts}" />
-                <div class="grid grid-cols-5 gap-1.5">
-                  ${[0, 1, 2, 3, 4].map(n => `
-                    <button type="button" data-qs-putt="${n}" class="py-2 rounded-xl border text-xs font-bold tabular-nums transition ${Number(hData.putts) === n ? 'bg-fairway-700 text-white border-fairway-800 shadow-sm' : 'bg-white text-stone-700 border-cream-300 hover:bg-cream-100'}">${n === 4 ? '4+' : n}</button>
-                  `).join('')}
-                </div>
-              </div>
-
-              <!-- Penalty strokes -->
-              <div>
-                <div class="mb-1 text-[10px] font-bold uppercase tracking-wider text-stone-500">Penalty strokes</div>
-                <input type="hidden" name="penalties" id="qs-pen-val" value="${Number(hData.penalties) || 0}" />
-                <div class="grid grid-cols-4 gap-1.5">
-                  ${[0, 1, 2, 3].map(n => `<button type="button" data-qs-pen="${n}" aria-pressed="${Math.min(3, Number(hData.penalties) || 0) === n}" class="${flPenCls(Math.min(3, Number(hData.penalties) || 0) === n)}">${n === 0 ? 'None' : n === 3 ? '3+' : n}</button>`).join('')}
-                </div>
-                <p class="mt-1 text-xs text-stone-600">Count these in your score above too.</p>
-              </div>
-
-              <!-- Fairway -->
-              <div class="${isPar3 ? 'hidden' : ''}">
-                <div>
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">Fairway (optional)</div>
-                  <input type="hidden" name="fairway" id="qs-fir-val" value="${isPar3 ? 'na' : (hData.fairway || '')}" />
-                  ${isPar3 ? `
-                    <div class="py-1.5 px-2 rounded-lg bg-cream-100 border border-cream-200 text-center text-[11px] font-semibold text-stone-400">N/A (Par 3)</div>
-                  ` : `
-                    <div class="grid grid-cols-3 gap-1">
-                      ${[['left', 'L'], ['hit', 'Hit'], ['right', 'R']].map(([k, lbl]) => `
-                        <button type="button" data-qs-fir="${k}" class="py-1.5 rounded-lg border text-[11px] font-bold transition ${(hData.fairway || '') === k ? (k === 'hit' ? 'bg-emerald-700 text-white border-emerald-800' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-stone-600 border-cream-300 hover:bg-cream-100'}">${lbl}</button>
-                      `).join('')}
-                    </div>
-                  `}
-                </div>
-              </div>
-
-              <!-- Actions -->
-              <div class="pt-2 border-t border-cream-200 flex items-center justify-between gap-2">
-                <button type="button" id="qs-open-full-btn" class="touch-target px-4 rounded-xl border border-fairway-300 bg-white text-sm font-bold text-fairway-800 whitespace-nowrap">Full tracker</button>
-                <div class="flex items-center gap-1.5">
-                  <button type="submit" data-qs-action="save" class="touch-target px-6 py-3 rounded-xl bg-gold-400 hover:bg-gold-500 text-fairway-900 text-sm font-extrabold shadow-sm transition whitespace-nowrap">Save hole ${curNum}</button>
-                </div>
-              </div>
-            </div>
+          <form id="qs-form">
+            <div class="qs-top"><button type="button" id="qs-close-btn" aria-label="Close without saving">×</button><button type="button" id="qs-prev-hole" aria-label="Previous hole">‹</button>
+              <label><b>Hole ${curNum}</b><span>Par ${meta.par}, ${meta.yards} yards${hData.logged ? ', saved' : toParTxt ? '. ' + toParTxt : ''}</span><select id="qs-hole-select" aria-label="Choose a hole">${Array.from({ length: 18 }, (_, i) => { const n = i + 1, hm = getHoleMeta(course, n), h = state.activeRound && state.activeRound.holes && state.activeRound.holes[n]; return `<option value="${n}" ${n === curNum ? 'selected' : ''}>Hole ${n}, par ${hm.par}${h && h.logged ? `, shot ${h.score}` : ''}</option>`; }).join('')}</select></label>
+              <button type="button" id="qs-next-hole" aria-label="Next hole">›</button></div>
+            <input type="hidden" id="qs-score-val" name="score" value="${now}"><input type="hidden" name="putts" id="qs-putts-val" value="${hData.putts}"><input type="hidden" name="penalties" id="qs-pen-val" value="${Number(hData.penalties) || 0}"><input type="hidden" name="fairway" id="qs-fir-val" value="${isPar3 ? 'na' : (hData.fairway || '')}">
+            <section class="qs-row"><h4>Score</h4><div class="qs-set sc" style="grid-template-columns:repeat(4,minmax(0,1fr))">${Array.from({ length: 7 }, (_, i) => low + i).map(n => `<button type="button" data-qs-pick-score="${n}" aria-pressed="${n === now}" aria-label="${n}, ${word(n - meta.par)}">${mark(n)}</button>`).join('')}<button type="button" id="qs-score-plus" data-top="${top}" aria-pressed="${now >= top}" aria-label="${top} or more. Tap again to add one."><span class="qs-mk">${now >= top ? now : top + '+'}</span><em>Tap to add</em></button></div></section>
+            <section class="qs-row"><h4>Putts</h4>${set('putt', [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4+']], Math.min(4, Number(hData.putts) || 0))}</section>
+            ${isPar3 ? '' : `<section class="qs-row"><h4>Fairway</h4>${set('fir', [['left', '‹ Left'], ['hit', 'Hit'], ['right', 'Right ›']], hData.fairway || '')}</section>`}
+            <section class="qs-row"><h4>Bunker shots</h4>${set('sand', [[0, 'None'], [1, '1'], [2, '2'], [3, '3+']], sand)}</section>
+            <section class="qs-row"><h4>Penalty strokes <small>Count them in your score too</small></h4>${set('pen', [[0, 'None'], [1, '1'], [2, '2'], [3, '3+']], pen)}</section>
+            <div class="qs-end"><button type="button" id="qs-open-full-btn">More</button><button type="submit" data-qs-action="save">Save hole ${curNum}</button></div>
           </form>
         `;
       }
 
-      function flPenCls(on) { return `py-2 rounded-xl border text-xs font-bold tabular-nums transition ${on ? 'bg-fairway-700 text-white border-fairway-800 shadow-sm' : 'bg-white text-stone-700 border-cream-300 hover:bg-cream-100'}`; }
       function bindQuickScoreDropdownEvents(container, course) {
         const dd = container.querySelector('#quick-score-dropdown');
         if (!dd || !caddyQuickScoreOpen) return;
@@ -9655,64 +9776,22 @@
         });
 
         const scoreInp = dd.querySelector('#qs-score-val');
+        const light = (key, v) => dd.querySelectorAll(`[data-qs-${key}]`).forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute(`data-qs-${key}`) === String(v))));
+        const plusBtn = dd.querySelector('#qs-score-plus'), topScore = Number(plusBtn.dataset.top);
         const syncQuickScoreHighlight = () => {
           const v = parseInt(scoreInp.value, 10) || hData.par;
-          dd.querySelectorAll('[data-qs-pick-score]').forEach(btn => {
-            const match = parseInt(btn.dataset.qsPickScore, 10) === v;
-            btn.classList.toggle('bg-fairway-800', match);
-            btn.classList.toggle('text-gold-200', match);
-            btn.classList.toggle('border-fairway-900', match);
-          });
+          light('pick-score', v);
+          plusBtn.setAttribute('aria-pressed', String(v >= topScore)); plusBtn.firstElementChild.textContent = v >= topScore ? v : topScore + '+';
         };
-        const minusBtn = dd.querySelector('#qs-score-minus');
-        const plusBtn = dd.querySelector('#qs-score-plus');
-        if (minusBtn && scoreInp) minusBtn.addEventListener('click', () => {
-          scoreInp.value = Math.max(1, (parseInt(scoreInp.value, 10) || hData.par) - 1);
-          syncQuickScoreHighlight();
-        });
-        if (plusBtn && scoreInp) plusBtn.addEventListener('click', () => {
-          scoreInp.value = Math.min(15, (parseInt(scoreInp.value, 10) || hData.par) + 1);
-          syncQuickScoreHighlight();
-        });
-        dd.querySelectorAll('[data-qs-pick-score]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            if (scoreInp) scoreInp.value = parseInt(btn.dataset.qsPickScore, 10);
-            syncQuickScoreHighlight();
-          });
-        });
-
-        const puttsInp = dd.querySelector('#qs-putts-val');
-        const puttsReadout = dd.querySelector('#qs-putts-readout');
-        dd.querySelectorAll('[data-qs-putt]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const val = parseInt(btn.dataset.qsPutt, 10);
-            if (puttsInp) puttsInp.value = val;
-            if (puttsReadout) puttsReadout.textContent = val === 4 ? '4+' : String(val);
-            dd.querySelectorAll('[data-qs-putt]').forEach(b => {
-              const active = parseInt(b.dataset.qsPutt, 10) === val;
-              b.className = `py-2 rounded-xl border text-xs font-bold tabular-nums transition ${active ? 'bg-fairway-700 text-white border-fairway-800 shadow-sm' : 'bg-white text-stone-700 border-cream-300 hover:bg-cream-100'}`;
-            });
-          });
-        });
-
-        const penInp = dd.querySelector('#qs-pen-val');
-        dd.querySelectorAll('[data-qs-pen]').forEach(btn => btn.addEventListener('click', () => {
-          penInp.value = btn.dataset.qsPen;
-          dd.querySelectorAll('[data-qs-pen]').forEach(b => { b.className = flPenCls(b === btn); b.setAttribute('aria-pressed', String(b === btn)); });
-        }));
-
-        const firInp = dd.querySelector('#qs-fir-val');
-        dd.querySelectorAll('[data-qs-fir]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const k = firInp && firInp.value === btn.dataset.qsFir ? '' : btn.dataset.qsFir; // tap again to clear
-            if (firInp) firInp.value = k;
-            dd.querySelectorAll('[data-qs-fir]').forEach(b => {
-              const bk = b.dataset.qsFir;
-              const active = bk === k;
-              b.className = `py-1.5 rounded-lg border text-[11px] font-bold transition ${active ? (bk === 'hit' ? 'bg-emerald-700 text-white border-emerald-800' : 'bg-amber-500 text-white border-amber-600') : 'bg-white text-stone-600 border-cream-300 hover:bg-cream-100'}`;
-            });
-          });
-        });
+        plusBtn.addEventListener('click', () => { const v = parseInt(scoreInp.value, 10) || 0; scoreInp.value = v < topScore ? topScore : Math.min(15, v + 1); syncQuickScoreHighlight(); });
+        dd.querySelectorAll('[data-qs-pick-score]').forEach(b => b.addEventListener('click', () => { scoreInp.value = b.dataset.qsPickScore; syncQuickScoreHighlight(); }));
+        const puttsInp = dd.querySelector('#qs-putts-val'), penInp = dd.querySelector('#qs-pen-val'), firInp = dd.querySelector('#qs-fir-val');
+        dd.querySelectorAll('[data-qs-putt]').forEach(b => b.addEventListener('click', () => { puttsInp.value = b.dataset.qsPutt; light('putt', puttsInp.value); }));
+        dd.querySelectorAll('[data-qs-pen]').forEach(b => b.addEventListener('click', () => { penInp.value = b.dataset.qsPen; light('pen', penInp.value); }));
+        // Tap a fairway choice again to clear it
+        dd.querySelectorAll('[data-qs-fir]').forEach(b => b.addEventListener('click', () => { firInp.value = firInp.value === b.dataset.qsFir ? '' : b.dataset.qsFir; light('fir', firInp.value); }));
+        let sandPick = null;
+        dd.querySelectorAll('[data-qs-sand]').forEach(b => b.addEventListener('click', () => { sandPick = Number(b.dataset.qsSand); light('sand', sandPick); }));
 
         // Saving always closes the box and shows the next hole's distances and club
         const commitQuickScore = (keepOpenAfterAdvance) => {
@@ -9721,6 +9800,7 @@
           hData.score = Math.max(1, Math.min(15, parseInt(scoreInp ? scoreInp.value : hData.score, 10) || hData.par));
           hData.putts = Math.max(0, Math.min(8, parseInt(puttsInp ? puttsInp.value : hData.putts, 10) || 0));
           hData.penalties = Math.max(0, parseInt(penInp ? penInp.value : hData.penalties, 10) || 0);
+          if (sandPick !== null) hData.sandShots = sandPick;
           hData.fairway = String(firInp ? firInp.value : (hData.par === 3 ? 'na' : ''));
           if (['hit', 'left', 'right'].includes(hData.fairway)) hData.fwSet = true;
           hData.gir = flGir(hData);
@@ -9757,7 +9837,7 @@
 
 
         const fullBtn = dd.querySelector('#qs-open-full-btn');
-        if (fullBtn) fullBtn.addEventListener('click', () => flOpenFullTracker(course, curNum, {
+        if (fullBtn) fullBtn.addEventListener('click', () => { if (sandPick !== null) { hData.sandShots = sandPick; sandPick = null; } flOpenFullTracker(course, curNum, {
           score: parseInt(scoreInp.value, 10) || hData.par, putts: parseInt(puttsInp.value, 10) || 0, penalties: parseInt(penInp.value, 10) || 0, fairway: firInp ? firInp.value : ''
         }, d => {
           // Carry the picks back to the score box, so there is only one way to save a hole
@@ -9765,7 +9845,8 @@
           dd.querySelector(`[data-qs-putt="${Math.min(4, d.putts)}"]`)?.click(); puttsInp.value = d.putts;
           dd.querySelector(`[data-qs-pen="${Math.min(3, d.penalties)}"]`)?.click(); penInp.value = d.penalties;
           if (firInp && firInp.value !== d.fairway) dd.querySelector(`[data-qs-fir="${d.fairway || firInp.value}"]`)?.click();
-        }, () => commitQuickScore(false)));
+          light('sand', Math.min(3, Number(hData.sandShots) || 0));
+        }, () => commitQuickScore(false)); });
       }
 
       // Everything about one hole on one screen. Extras are kept as they are tapped; the score is saved by Save hole.
@@ -12327,15 +12408,16 @@
           state.caddy.gpsBall = here;
           if (!wasLive && !caddyQuickScoreOpen) { renderCaddyTab(container); return; }
           const r = flRange(course, hole, state.caddy);
-          const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v == null ? '—' : v; };
+          const set = (id, v) => { const el = document.getElementById(id); v = v == null ? '—' : v; if (el) el.textContent = v; document.querySelectorAll(`[data-yd="${id}"]`).forEach(x => { x.textContent = v; }); };
           set('fl-yd-center', r.center); set('fl-yd-front', r.front); set('fl-yd-back', r.back); set('fl-yd-ballpin', r.center);
           flPocketPaint(course, hole);
           if (here.acc <= 40) flRelayYards(hole.num, r);
           if (flLiveClub && r.center != null) flLiveClub(r.center);
-          const tgt = document.getElementById('fl-yd-target');
-          if (tgt && state.caddy.gpsTarget) tgt.textContent = Math.round(flDistYds(here, state.caddy.gpsTarget));
+          // Once he walks past the target, put it halfway to the pin again
+          const sc = state.caddy;
+          if (sc.gpsTarget && sc.gpsPin && flDistYds(here, sc.gpsPin) < flDistYds(sc.gpsTarget, sc.gpsPin) + 10) sc.gpsTarget = { lat: (here.lat + sc.gpsPin.lat) / 2, lng: (here.lng + sc.gpsPin.lng) / 2 };
+          try { flMapLines(); } catch (_) {}
           if (r.known) set('fl-yd-acc', `Live GPS, within ${Math.round(here.acc * 1.094)} yds`);
-          if (window._flBallMarker && caddyMapInstance) { try { window._flBallMarker.setLatLng([here.lat, here.lng]); } catch (_) {} }
         }, err => { if (err && err.code === 1) flPocketFix = { at: 0, denied: true }; }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
       }
 
@@ -14185,6 +14267,7 @@
         flDrawnSig = flScreenSig();
 
         if (state.activeTab !== 'caddy') { flPocketClose(); flStopRange(); flKeepAwake(false); }
+        if (state.activeTab !== 'caddy') { flMapFull = flMapForce = flMapOff = false; document.documentElement.style.overflow = ''; }
         if (state.activeTab !== 'caddy' && caddyMapInstance) { caddyMapInstance.remove(); caddyMapInstance = null; caddyLayerGroup = null; }
         if (state.activeTab === 'outing') renderOutingTab(main);
         else if (state.activeTab === 'scores') renderScoresTab(main);
@@ -14609,11 +14692,11 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2027.1.2.9';
+      var VERSION = '2027.1.2.10';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
-        return !!document.getElementById('welcome-setup-overlay') || !!document.getElementById('fl-key-panel') || !!document.getElementById('fl-home') || !!document.getElementById('fl-pocket') || !!document.getElementById('fl-rulebook') || (m && !m.classList.contains('hidden')) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+        return !!document.getElementById('welcome-setup-overlay') || !!document.getElementById('fl-key-panel') || !!document.getElementById('fl-home') || !!document.getElementById('fl-pocket') || !!document.getElementById('fl-rulebook') || !!document.querySelector('.fl-full') || (m && !m.classList.contains('hidden')) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
       }
       function check() {
         if (Date.now() - last < 60000 || !window.fetch) return;
