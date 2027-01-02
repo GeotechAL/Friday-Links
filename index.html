@@ -2260,6 +2260,13 @@
         return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       }
 
+      // Strokes over net double bogey in one round
+      function flOverCap(round, before) {
+        const course = getCourse(round.courseId), holes = flRoundHoles(round);
+        if (!holes) return 0;
+        const ch = getCourseHandicap(before, course, round.tee);
+        return holes.reduce((s, h) => { const n = Number(h.hole); return s + Math.max(0, Number(h.score) - (flPar(course, n) + 2 + flStrokesOnHole(course, ch, n))); }, 0);
+      }
       // Simplified USGA-style differential & rolling Handicap Index
       // before = the handicap he had going into that round
       function calcDifferential(round, before) {
@@ -2271,7 +2278,7 @@
         let gross = Number(round.gross);
         const ch = holes ? getCourseHandicap(before, course, round.tee) : 0;
         // Net double bogey: for the handicap only, no hole counts more than double bogey plus the strokes he gets on it
-        if (holes) holes.forEach(h => { const n = Number(h.hole); gross -= Math.max(0, Number(h.score) - (flPar(course, n) + 2 + flStrokesOnHole(course, ch, n))); });
+        gross -= flOverCap(round, before);
         if (holes && holes.length < 18) {
           // Under 9 holes never counts. For 9 to 17, unplayed holes are filled in at net par.
           if (holes.length < 9) return null;
@@ -2289,34 +2296,28 @@
       }
 
       function calcIndexFromRounds(rounds, startIndex) {
-        // Oldest first, so each round is measured with the handicap he had before that day
+        return flIndexFromDiffs(flHcpRounds(rounds, startIndex).map(x => x.d), startIndex);
+      }
+      // Each round that counts, oldest first, measured with the handicap he had before that day
+      function flHcpRounds(rounds, startIndex) {
         const all = [];
         let day = null, before = Number(startIndex ?? 18.0);
         rounds.filter(r => !flShortRound(r)).slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(r => {
-          if (r.date !== day) { before = flIndexFromDiffs(all, startIndex); day = r.date; }
+          if (r.date !== day) { before = flIndexFromDiffs(all.map(x => x.d), startIndex); day = r.date; }
           const d = calcDifferential(r, before);
-          if (d !== null) all.push(d);
+          if (d !== null) all.push({ r, d, before });
         });
-        return flIndexFromDiffs(all, startIndex);
+        return all;
+      }
+      // World Handicap System table: how many of the best rounds are averaged, and what is taken off
+      function flHcpUse(n) {
+        return n >= 20 ? [8, 0] : n === 19 ? [7, 0] : n >= 17 ? [6, 0] : n >= 15 ? [5, 0] : n >= 12 ? [4, 0] : n >= 9 ? [3, 0] : n >= 7 ? [2, 0] : n === 6 ? [2, -1] : n === 5 ? [1, 0] : n === 4 ? [1, -1] : [1, -2];
       }
       function flIndexFromDiffs(all, startIndex) {
         const diffs = all.slice(-20).sort((a, b) => a - b);
         const n = diffs.length;
         if (!n) return Number(startIndex ?? 18.0);
-        let used = 1;
-        let adj = 0;
-        // World Handicap System table for fewer than 20 rounds
-        if (n >= 20) used = 8;
-        else if (n === 19) used = 7;
-        else if (n >= 17) used = 6;
-        else if (n >= 15) used = 5;
-        else if (n >= 12) used = 4;
-        else if (n >= 9) used = 3;
-        else if (n >= 7) used = 2;
-        else if (n === 6) { used = 2; adj = -1.0; }
-        else if (n === 5) used = 1;
-        else if (n === 4) { used = 1; adj = -1.0; }
-        else { used = 1; adj = -2.0; }
+        const [used, adj] = flHcpUse(n);
         const avg = diffs.slice(0, used).reduce((s, v) => s + v, 0) / used;
         let raw = avg + adj;
         // Blend slightly with starting index for very small sample sizes (1-2 rounds)
@@ -2325,6 +2326,26 @@
         }
         return Math.max(0, Math.min(54.0, Math.round(raw * 10) / 10));
       }
+
+      function openHandicapHow(pid) {
+        const p = getPlayer(pid), mine = pid === state.currentPlayerId, your = mine ? 'your' : 'his', You = mine ? 'You' : escapeHtml(flNick(pid));
+        const start = Number(p.startIndex ?? 18), list = flHcpRounds(getPlayerRounds(pid), p.startIndex).slice(-20), n = list.length, [used, adj] = flHcpUse(n);
+        const best = new Set(list.slice().sort((a, b) => a.d - b.d).slice(0, used)), one = v => (Math.round(v * 10) / 10).toFixed(1);
+        const sum = !n ? `No rounds count yet, so this is the starting handicap ${mine ? 'you' : 'he'} gave.` : `With ${n} round${n === 1 ? '' : 's'}, the app uses ${your} best ${used === 1 ? 'one' : used}${adj ? ` and takes off ${-adj}` : ''}${n < 3 ? `. Until there are 3 rounds, that is blended with ${your} starting handicap of ${one(start)}` : ''}.`;
+        const h = t => `<h3 class="text-lg font-bold text-fairway-900">${t}</h3>`, para = t => `<p class="text-base leading-relaxed text-stone-700">${t}</p>`;
+        openModal('How handicaps work', `<div class="space-y-5" data-hcp-how>
+          <section class="space-y-1.5"><div class="flex items-baseline justify-between gap-3">${h(mine ? 'Your handicap' : You + '’s handicap')}<span class="text-3xl font-bold tabular-nums text-fairway-900">${getPlayerIndex(pid).toFixed(1)}</span></div>${para(sum)}
+            ${n ? `<ul class="divide-y divide-cream-200 border-y border-cream-200">${list.slice().reverse().map(x => { const cut = flOverCap(x.r, x.before); return `<li class="flex items-center justify-between gap-3 py-2"><span class="min-w-0"><span class="block text-base font-bold text-fairway-900 truncate">${escapeHtml(getCourse(x.r.courseId).name)}</span><span class="block text-sm text-stone-600">${escapeHtml(flTripDates(x.r.date))}. Shot ${escapeHtml(x.r.gross)}${cut ? `, counted as ${Number(x.r.gross) - cut}` : ''}</span></span><span class="text-right shrink-0"><span class="block text-xl font-bold tabular-nums text-fairway-900">${one(x.d)}</span><span class="block text-sm ${best.has(x) ? 'font-bold text-emerald-700' : 'text-stone-500'}">${best.has(x) ? 'Used' : 'Not used'}</span></span></li>`; }).join('')}</ul>` : ''}</section>
+          <section class="space-y-1.5">${h('What the number means')}${para('It is about how many strokes over par you shoot on a good day, not an average day. Lower is better.')}</section>
+          <section class="space-y-1.5">${h('How a round is measured')}${para('Each round gets its own number. Take your score, subtract the course rating, then adjust for the slope. The rating is what a very good player would shoot. The slope is how much harder the course is for everyone else. That way, a 90 on a hard course gets a lower, better number than a 90 on an easy one.')}</section>
+          <section class="space-y-1.5">${h('Blow-up holes')}${para('For handicaps only, a hole counts as no more than double bogey plus the strokes you get there. Your real score never changes.')}</section>
+          <section class="space-y-1.5">${h('Which rounds are used')}${para('Only your best rounds from the last 20. With 20 rounds, that is your best 8. With fewer, it uses fewer. A bad day will not move you much once you have played a while.')}</section>
+          <section class="space-y-1.5">${h('Strokes on the course')}${para('Your handicap turns into strokes for the tees you play that day. You may get more on a hard course and fewer on an easy one. The strokes go to the hardest holes first. Net scores use the handicap you had when you teed off.')}</section>
+          <section class="space-y-1.5">${h('What does not count')}${para('Par 3 courses, and rounds with fewer than 9 holes.')}</section>
+          <section class="space-y-1.5">${h('Is it official?')}${para('No. It follows the World Handicap System, but leaves out a few things, like limits on how fast you can go up and changes for bad weather. Some course ratings here are estimates. Use it for games with the group, not for tournaments.')}</section>
+        </div>`);
+      }
+      document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-hcp-open-how]'); if (b) openHandicapHow(b.dataset.hcpOpenHow); });
 
       function flHcp(v) { const n = Number(v) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(1); }
       // An everyday score is a few shots worse than the best rounds a handicap is based on
@@ -4052,6 +4073,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.2.8', d: '2027-01-02', t: 'How handicaps work', n: ['Curious where your handicap comes from? Go to Scores and tap the three dots on the handicap card.', 'It shows which of your rounds are being used and explains the rest.'] },
         { v: '2027.1.2.7', d: '2027-01-02', t: 'Fairer handicaps', n: ['One blow-up hole no longer pushes your handicap way up. For handicaps only, a hole counts as no more than double bogey plus the strokes you get on it.', 'This is the official rule. Your scores do not change, but your handicap may drop a little.'] },
         { v: '2027.1.2.6', d: '2027-01-02', t: 'Net scores fixed', n: ['Net scores on the leaderboard were wrong after people saved their rounds. Your score that day was changing your own handicap strokes.', 'Net now uses the handicap you had when you teed off.', 'Games now give you strokes for the tees you are playing, even when someone else sets up the game.'] },
         { v: '2027.1.2.5', d: '2027-01-02', t: 'The poker table fits your group', n: ['With three or four players, the cards and names on the Putting Poker table are bigger. Your own cards stay big no matter how many play.', 'After a trade, your new cards are marked.'] },
@@ -5565,9 +5587,7 @@
                       <span class="text-xs text-cream-200/80">from your rounds</span>
                     </div>
                   </div>
-                  <div class="w-10 h-10 rounded-xl border ${trendBadgeClass} flex items-center justify-center shrink-0">
-                    <i data-lucide="${trendIcon}" class="w-5 h-5"></i>
-                  </div>
+                  <button type="button" data-hcp-open-how="${escapeHtml(selectedPid)}" aria-label="How handicaps work" class="touch-target w-12 h-12 -mt-2 -mr-2 rounded-full flex items-center justify-center shrink-0 text-white"><svg width="28" height="28" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><circle cx="5" cy="14" r="2.6"/><circle cx="14" cy="14" r="2.6"/><circle cx="23" cy="14" r="2.6"/></svg></button>
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                   <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${trendBadgeClass} tabular-nums">
@@ -14336,7 +14356,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2027.1.2.7';
+      var VERSION = '2027.1.2.8';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
