@@ -1808,7 +1808,7 @@
               started: !!ar.started,
               round_type: ar.roundType || '18',
               current_hole: Number(ar.currentHole) || 1,
-              holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { ...(row && flRowRound(row).wgps ? { wgps: flRowRound(row).wgps } : {}), ...(row && flRowRound(row).startedAt === ar.startedAt ? flKeep(flRowRound(row), ['shot', 'wshots']) : {}), startedAt: ar.startedAt, start: Number(ar.startingHole) || 1, nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 }, hcp: course ? getCourseHandicap(getPlayerIndex(me.id), course, ar.tee) : 0, ...(flRelay && Date.now() - flRelay.t < 30000 ? { gps: Object.assign({}, flRelay, { age: Date.now() - flRelay.t }) } : {}) } } : {}),
+              holes: Object.assign({}, ar.holes, ar.started && ar.startedAt ? { _r: { ...(row && flRowRound(row).wgps ? { wgps: flRowRound(row).wgps } : {}), ...(row && flRowRound(row).startedAt === ar.startedAt ? flKeep(flRowRound(row), ['shot', 'wshots']) : {}), startedAt: ar.startedAt, start: Number(ar.startingHole) || 1, nav: { h: Number(ar.currentHole) || 1, t: ar.navAt || 0 }, hcp: course ? getCourseHandicap(flIndexBefore(me.id, ar.date || flToday()), course, ar.tee) : 0, ...(flRelay && Date.now() - flRelay.t < 30000 ? { gps: Object.assign({}, flRelay, { age: Date.now() - flRelay.t }) } : {}) } } : {}),
               updated_at: new Date().toISOString()
             };
             const res = row
@@ -2340,6 +2340,17 @@
         return calcIndexFromRounds(getPlayerRounds(playerId), p.startIndex);
       }
 
+      // The handicap a player took to the first tee that day. His own score must never change the strokes he gets on it.
+      function flIndexBefore(id, date) {
+        return calcIndexFromRounds(getPlayerRounds(id).filter(r => r.date < date), getPlayer(id).startIndex);
+      }
+      // Strokes for today, from the tees he is really playing when that is known
+      function flDayHcp(id, course, tee) {
+        const row = remoteLiveScores && remoteLiveScores[id], ar = state.activeRound;
+        const own = id === state.currentPlayerId && ar && ar.started && ar.courseId === course.id ? ar.tee : row && row.started && row.course_id === course.id && flRowDay(row) === flToday() ? row.tee : null;
+        return getCourseHandicap(flIndexBefore(id, flToday()), course, own && (course.tees || []).some(t => t.name === own) ? own : tee);
+      }
+
       function getCourseHandicap(index, course, teeName) {
         const tee = getTee(course, teeName);
         return Math.round((flIsNine(course) ? index / 2 : index) * ((Number(tee.slope) || 113) / 113) + (flTeeRating(course, tee) - flCoursePar(course)));
@@ -2365,7 +2376,7 @@
         rds.forEach(r => {
           const c = getCourse(r.courseId);
           if (flIsFullRound(r)) {
-            const net = r.gross - getCourseHandicap(currentIndex, c, r.tee);
+            const net = r.gross - getCourseHandicap(flIndexBefore(r.playerId, r.date), c, r.tee);
             fullRounds++;
             netScores.push(net);
             totalGross += Number(r.gross || 0);
@@ -2496,7 +2507,7 @@
           const g = Number(r.gross || 0);
           grossArr.push(g);
           if (flIsFullRound(r)) {
-            const net = g - getCourseHandicap(currentIndex, c, r.tee);
+            const net = g - getCourseHandicap(flIndexBefore(r.playerId, r.date), c, r.tee);
             fullRounds++;
             grossSum += g;
             netScores.push(net);
@@ -4029,6 +4040,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.2.6', d: '2027-01-02', t: 'Net scores fixed', n: ['Net scores on the leaderboard were wrong after people saved their rounds. Your score that day was changing your own handicap strokes.', 'Net now uses the handicap you had when you teed off.', 'Games now give you strokes for the tees you are playing, even when someone else sets up the game.'] },
         { v: '2027.1.2.5', d: '2027-01-02', t: 'The poker table fits your group', n: ['With three or four players, the cards and names on the Putting Poker table are bigger. Your own cards stay big no matter how many play.', 'After a trade, your new cards are marked.'] },
         { v: '2027.1.2.4', d: '2027-01-02', t: 'Room for eight at the poker table', n: ['Eight players now fit on the Putting Poker table without sliding.'] },
         { v: '2027.1.2.3', d: '2027-01-02', t: 'Practice poker', n: ['Want to see the new poker table? Go to Games, How to play, Putting Poker, and tap Play a practice hand.', 'You play against three pretend players. Nothing is saved.'] },
@@ -5987,7 +5999,7 @@
           const puttsSum = holes.reduce((s, h) => s + (Number(h.putts) || 0), 0);
           const birdies = holes.filter(h => Number(h.score) <= (Number(h.par) || 4) - 1).length;
           const eagles = holes.filter(h => Number(h.score) <= (Number(h.par) || 4) - 2).length;
-          const courseHcp = course ? getCourseHandicap(getPlayerIndex(p.id), course, src.tee) : 0;
+          const courseHcp = course ? getCourseHandicap(flIndexBefore(p.id, flToday()), course, src.tee) : 0;
           const strokesThru = course ? holes.reduce((s, h) => s + flStrokesOnHole(course, courseHcp, Number(h.hole)), 0) : 0;
           const ptsThru = sfRows ? (sfRows[p.id] ? sfRows[p.id].thru : 0) : course ? thru : 0;
           const pts = !ptsThru ? null : sfRows ? sfRows[p.id].value : holes.reduce((s, h) => s + flStablefordPoints(Number(h.score) - flStrokesOnHole(course, courseHcp, Number(h.hole)), Number(h.par) || 4), 0);
@@ -6109,7 +6121,7 @@
           const hs = Array.from({ length: 9 }, (_, i) => i + (nine === 'back' ? 10 : 1)), toPar = mode === 'net' || mode === 'gross';
           const num = (v, k, sign, plain) => `<i class="${plain ? '' : v < 0 ? 'r' : 'g'}${flTile(k, String(v))}">${sign && v > 0 ? '+' : sign && v < 0 ? '−' : ''}${toPar || sign ? Math.abs(v) : v}</i>`;
           const line = r => {
-            const id = r.player.id, src = flScoresFor(id), hcp = getCourseHandicap(getPlayerIndex(id), c, src.tee), k = mode + id + cid, nick = flNick(id);
+            const id = r.player.id, src = flScoresFor(id), hcp = getCourseHandicap(flIndexBefore(id, flToday()), c, src.tee), k = mode + id + cid, nick = flNick(id);
             const got = Object.fromEntries(r.holes.map(h => [Number(h.hole), Number(h.score) - flPar(c, Number(h.hole)) - (mode === 'net' ? flStrokesOnHole(c, hcp, Number(h.hole)) : 0)]));
             const f = Object.keys(got).filter(h => h < 10).length, b = Object.keys(got).length - f, tenFirst = b > 0 && f < 9 && (f === 0 || b === 9);
             const order = Array.from({ length: 18 }, (_, i) => tenFirst ? (i + 9) % 18 + 1 : i + 1);
@@ -8119,7 +8131,7 @@
           inGame.forEach((id, i) => { if (!wizard.teams[id]) wizard.teams[id] = i % 2 ? 'B' : 'A'; });
           // Suggested handicaps for this course and tee. Typed changes are kept until either one changes.
           if (wizard.hcpKey !== wizard.courseId + '|' + wizard.tee) { wizard.hcps = {}; wizard.hcpKey = wizard.courseId + '|' + wizard.tee; }
-          inGame.forEach(id => { if (wizard.hcps[id] == null) wizard.hcps[id] = getCourseHandicap(getPlayerIndex(id), gCourse, wizard.tee); });
+          inGame.forEach(id => { if (wizard.hcps[id] == null) wizard.hcps[id] = id === me.id ? getCourseHandicap(flIndexBefore(id, flToday()), gCourse, wizard.tee) : flDayHcp(id, gCourse, wizard.tee); });
           const already = Object.fromEntries(Object.keys(FL_ALL_GAMES).map(k => [k, !!flGameToday(k, me.id)]));
           const picked = Object.keys(FL_ALL_GAMES).filter(k => wizard.sideGames[k] && !already[k]);
           const anyGameOn = picked.length > 0;
@@ -10765,7 +10777,8 @@
         const day = flToday(), me = state.currentPlayerId;
         const stake = k => Math.max(0, Number(w.stakes[k]) || 0);
         const order = w.order.filter(id => players.includes(id));
-        const made = [];
+        const made = [], auto = (ids, hcps) => Object.fromEntries(ids.filter(id => (parseInt(hcps[id], 10) || 0) === (id === me ? getCourseHandicap(flIndexBefore(id, day), course, w.tee) : flDayHcp(id, course, w.tee))).map(id => [id, parseInt(hcps[id], 10) || 0]));
+        if (w.fromStart) flGames().filter(g => g.date === day && !g.closed && g.courseId === course.id && g.auto && g.hcps && g.auto[me] === g.hcps[me] && g.players.includes(me)).forEach(g => { g.hcps[me] = g.auto[me] = getCourseHandicap(flIndexBefore(me, day), course, w.tee); });
         Object.keys(FL_ALL_GAMES).filter(k => w.sideGames[k] && !flGameToday(k, me)).forEach(k => {
           made.push(k);
           const open = w.fromStart && FL_GAME_META[k] ? flOpenGame(k, course, w.roundType, me) : null;
@@ -10776,7 +10789,7 @@
             flGames().push({
               id: 'g' + Date.now() + Math.random().toString(36).slice(2, 6), type: k, date: day, createdAt: new Date().toISOString(), createdBy: me,
               courseId: course.id, holes: w.roundType === '18' ? '18' : w.roundType, basis: w.basis, stake: stake(k), players: list.slice(),
-              hcps: Object.fromEntries(list.map(id => [id, parseInt(w.hcps[id], 10) || 0])),
+              hcps: Object.fromEntries(list.map(id => [id, parseInt(w.hcps[id], 10) || 0])), auto: auto(list, w.hcps),
               ...(k === 'bestball' ? { teams: Object.fromEntries(list.map(id => [id, w.teams[id] || 'A'])), balls: Number(w.balls) || 1, format: w.format } : {}),
               ...(k === 'skins' ? { unit: w.skinsUnit === 'money' ? 'money' : 'points', stake: w.skinsUnit === 'money' ? stake(k) : 0, startHole: Number(w.startingHole) || 1 } : {}),
               picks: {}, scores: {}, closed: false
@@ -11067,7 +11080,7 @@
               const src = flScoresFor(p.id);
               const own = p.id === state.currentPlayerId && ar.started ? ar.tee : src.tee;
               const tee = c.tees.some(t => t.name === own) ? own : form.tee.value;
-              body.querySelector(`[data-gh="${CSS.escape(p.id)}"]`).value = getCourseHandicap(getPlayerIndex(p.id), c, tee);
+              body.querySelector(`[data-gh="${CSS.escape(p.id)}"]`).value = getCourseHandicap(flIndexBefore(p.id, flToday()), c, tee);
             });
           };
           const setTees = () => {
@@ -11746,7 +11759,7 @@
         const rows = state.players.map(p => {
           const s = flScoresFor(p.id, date);
           if (!s.holes.length) return null;
-          const c = getCourse(s.courseId), ch = getCourseHandicap(getPlayerIndex(p.id), c, s.tee);
+          const c = getCourse(s.courseId), ch = getCourseHandicap(flIndexBefore(p.id, date), c, s.tee);
           const hs = s.holes.map(h => ({ hole: Number(h.hole), score: Number(h.score), par: flPar(c, Number(h.hole)) }));
           const gross = hs.reduce((a, h) => a + h.score, 0), par = hs.reduce((a, h) => a + h.par, 0);
           return { id: p.id, course: c.name, thru: hs.length, gross, net: gross - par - hs.reduce((a, h) => a + flStrokesOnHole(c, ch, h.hole), 0), hs, birdies: hs.filter(h => h.score < h.par).length };
@@ -13041,7 +13054,7 @@
         if (!cid) return null;
         const course = getCourse(cid);
         const give = sx.scoreBasis === 'net'
-          ? flOffLow(ids, Object.fromEntries(ids.map(id => [id, getCourseHandicap(getPlayerIndex(id), course, src[id].tee)])))
+          ? flOffLow(ids, Object.fromEntries(ids.map(id => [id, getCourseHandicap(flIndexBefore(id, flToday()), course, src[id].tee)])))
           : {};
         const s = ids.map(id => {
           if (src[id].courseId !== cid) return null;
@@ -14310,7 +14323,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2027.1.2.5';
+      var VERSION = '2027.1.2.6';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
