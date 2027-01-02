@@ -2261,18 +2261,20 @@
       }
 
       // Simplified USGA-style differential & rolling Handicap Index
-      function calcDifferential(round) {
+      // before = the handicap he had going into that round
+      function calcDifferential(round, before) {
         const course = getCourse(round.courseId);
         const tee = getTee(course, round.tee);
         const slope = Number(tee.slope) || 113;
         const rating = flTeeRating(course, tee) * (flIsNine(course) ? 2 : 1);
         const holes = flRoundHoles(round);
         let gross = Number(round.gross);
+        const ch = holes ? getCourseHandicap(before, course, round.tee) : 0;
+        // Net double bogey: for the handicap only, no hole counts more than double bogey plus the strokes he gets on it
+        if (holes) holes.forEach(h => { const n = Number(h.hole); gross -= Math.max(0, Number(h.score) - (flPar(course, n) + 2 + flStrokesOnHole(course, ch, n))); });
         if (holes && holes.length < 18) {
           // Under 9 holes never counts. For 9 to 17, unplayed holes are filled in at net par.
           if (holes.length < 9) return null;
-          const p = getPlayer(round.playerId);
-          const ch = getCourseHandicap(Number((p && p.startIndex) ?? 18), course, round.tee);
           const played = new Set(holes.map(h => Number(h.hole)));
           for (let h = 1; h <= 18; h++) if (!played.has(h)) gross += flPar(course, h) + flStrokesOnHole(course, ch, h);
         }
@@ -2287,8 +2289,18 @@
       }
 
       function calcIndexFromRounds(rounds, startIndex) {
-        if (!rounds.length) return Number(startIndex ?? 18.0);
-        const diffs = rounds.filter(r => !flShortRound(r)).map(calcDifferential).filter(d => d !== null).slice(-20).sort((a, b) => a - b);
+        // Oldest first, so each round is measured with the handicap he had before that day
+        const all = [];
+        let day = null, before = Number(startIndex ?? 18.0);
+        rounds.filter(r => !flShortRound(r)).slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(r => {
+          if (r.date !== day) { before = flIndexFromDiffs(all, startIndex); day = r.date; }
+          const d = calcDifferential(r, before);
+          if (d !== null) all.push(d);
+        });
+        return flIndexFromDiffs(all, startIndex);
+      }
+      function flIndexFromDiffs(all, startIndex) {
+        const diffs = all.slice(-20).sort((a, b) => a - b);
         const n = diffs.length;
         if (!n) return Number(startIndex ?? 18.0);
         let used = 1;
@@ -4040,6 +4052,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.2.7', d: '2027-01-02', t: 'Fairer handicaps', n: ['One blow-up hole no longer pushes your handicap way up. For handicaps only, a hole counts as no more than double bogey plus the strokes you get on it.', 'This is the official rule. Your scores do not change, but your handicap may drop a little.'] },
         { v: '2027.1.2.6', d: '2027-01-02', t: 'Net scores fixed', n: ['Net scores on the leaderboard were wrong after people saved their rounds. Your score that day was changing your own handicap strokes.', 'Net now uses the handicap you had when you teed off.', 'Games now give you strokes for the tees you are playing, even when someone else sets up the game.'] },
         { v: '2027.1.2.5', d: '2027-01-02', t: 'The poker table fits your group', n: ['With three or four players, the cards and names on the Putting Poker table are bigger. Your own cards stay big no matter how many play.', 'After a trade, your new cards are marked.'] },
         { v: '2027.1.2.4', d: '2027-01-02', t: 'Room for eight at the poker table', n: ['Eight players now fit on the Putting Poker table without sliding.'] },
@@ -14323,7 +14336,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2027.1.2.6';
+      var VERSION = '2027.1.2.7';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
