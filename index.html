@@ -288,32 +288,35 @@
   </style>
   <style id="fl-pt-css">
     #fl-pt { position:fixed; inset:0; z-index:150; overflow:hidden; background:#10120f; color:#fff; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+    .fl-more-open, details[open] > summary .fl-more-closed { display:none; } details[open] > summary .fl-more-open { display:inline; }
     .pt-in { position:absolute; inset:0; padding:8px calc(10px + env(safe-area-inset-right,0px)) 8px calc(10px + env(safe-area-inset-left,0px)); background:radial-gradient(90% 120% at 50% 40%,#2b2a26,#0d0e0c); }
     .pt-felt { position:relative; width:100%; height:100%; border-radius:min(170px,46vmin); border:12px solid #3b2417; outline:1px solid #6d4a33; outline-offset:-2px; background:radial-gradient(70% 90% at 50% 42%,#1f7a4f,#0f5234 62%,#0a3a25); box-shadow:inset 0 0 34px #0009, inset 0 0 0 2px #0006, 0 6px 24px #000a; }
     .pt-felt::before { content:""; position:absolute; inset:9% 7%; border:1.5px solid #ffffff2e; border-radius:inherit; pointer-events:none; }
     .pt-x { position:absolute; z-index:5; top:10px; left:calc(10px + env(safe-area-inset-left,0px)); width:48px; height:48px; border-radius:50%; background:#000a; border:1px solid #fff6; font-size:26px; line-height:1; font-weight:700; }
-    .pt-seat { position:absolute; transform:translateX(-50%); width:118px; text-align:center; }
+    .pt-seat { position:absolute; transform:translateX(-50%); width:calc(118px*var(--k,1)); text-align:center; }
     .pt-many { position:absolute; top:2px; left:44px; right:16px; display:flex; gap:4px; overflow-x:auto; padding:4px 2px 6px; }
     .pt-many .pt-seat { position:static; transform:none; flex:1 1 0; min-width:74px; width:auto; }
-    .pt-many .pt-who { display:flex; flex-direction:column; gap:1px; padding:3px 2px 2px; border-radius:10px; font-size:13px; line-height:1.15; } .pt-many .pt-who i { width:26px; height:26px; } .pt-many .pt-who b { max-width:100%; }
+    .pt-many .pt-who { display:flex; flex-direction:column; gap:1px; padding:3px 2px 2px; border-radius:10px; font-size:var(--nf,13px); line-height:1.15; } .pt-many .pt-who i { width:26px; height:26px; } .pt-many .pt-who b { max-width:100%; }
     .pt-many .pt-note { font-size:12px; margin-top:2px; } .pt-many .pt-row { margin-top:3px; }
-    .pt-many .ptc.back { --w:18px; } .pt-many .ptc.back + .ptc.back { margin-left:-9px; } .pt-many .ptc.up { --w:clamp(19px,2.9vmax,26px) !important; } .pt-many .ptc.up + .ptc.up { margin-left:-5px !important; }
-    .pt-many + .pt-mid { top:55%; } .pt-many + .pt-mid h2 { margin-top:2px; }
-    .pt-who { display:inline-flex; align-items:center; gap:6px; max-width:100%; background:#08150ecc; border-radius:999px; padding:3px 11px 3px 3px; font-size:15px; font-weight:700; }
-    .pt-who i { flex:none; width:28px; height:28px; border-radius:50%; overflow:hidden; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:11px; } .pt-who b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .pt-many .ptc.back { --w:var(--bw,18px); } .pt-many .ptc.back + .ptc.back { margin-left:calc(var(--bw,18px)*-.5); } .pt-many .ptc.up { --w:var(--uw,19px) !important; } .pt-many .ptc.up + .ptc.up { margin-left:-5px !important; }
+    .pt-few .pt-mid { top:50%; width:min(48%,430px); } .pt-few .pt-mid h2 { font-size:34px; margin-top:2px; }
+    .pt-many + .pt-mid { top:53%; } .pt-many + .pt-mid h2 { margin-top:2px; }
+    .pt-who { display:inline-flex; align-items:center; gap:6px; max-width:100%; background:#08150ecc; border-radius:999px; padding:3px 11px 3px 3px; font-size:calc(15px*var(--k,1)); font-weight:700; }
+    .pt-who i { flex:none; width:calc(28px*var(--k,1)); height:calc(28px*var(--k,1)); border-radius:50%; overflow:hidden; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:11px; } .pt-who b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .pt-on .pt-who { background:#fff; color:#10291d; box-shadow:0 0 0 3px #ffe08a; }
-    .pt-note { display:block; margin-top:3px; font-size:13px; font-weight:700; text-shadow:0 1px 2px #000; }
+    .pt-note { display:block; margin-top:3px; font-size:calc(13px*var(--kn,1)); font-weight:700; text-shadow:0 1px 2px #000; }
     .pt-row { display:flex; justify-content:center; margin-top:4px; }
     .ptc { --w:50px; --back:-31px; flex:none; position:relative; width:var(--w); aspect-ratio:5/7; border-radius:calc(var(--w)*.13); background:#fff; color:#15191a; border:1px solid #9aa09b; box-shadow:0 2px 5px #0007; font-family:"Barlow Condensed",system-ui,sans-serif; font-weight:700; text-align:left; transition:transform .15s; }
     .ptc.red { color:#b3161b; } .ptc u { position:absolute; left:10%; top:5%; text-decoration:none; font-size:calc(var(--w)*.44); line-height:.95; letter-spacing:-.04em; } .ptc s { position:absolute; right:9%; bottom:3%; text-decoration:none; font-size:calc(var(--w)*.58); line-height:1; }
-    .ptc.back { --w:25px; background:repeating-linear-gradient(45deg,#7b1e2b 0 3px,#902b39 3px 6px); border:2px solid #f5f1e8; } .pt-seat .ptc + .ptc { margin-left:-12px; }
-    .pt-seat .ptc.up { --w:31px; } .pt-seat .ptc.up + .ptc.up { margin-left:-8px; } .pt-seat .ptc.up s { font-size:calc(var(--w)*.56); left:9%; right:auto; bottom:5%; }
+    .ptc.back { --w:calc(25px*var(--k,1)); background:repeating-linear-gradient(45deg,#7b1e2b 0 3px,#902b39 3px 6px); border:2px solid #f5f1e8; } .pt-seat .ptc + .ptc { margin-left:calc(-12px*var(--k,1)); }
+    .pt-seat .ptc.up { --w:calc(31px*var(--k,1)); } .pt-seat .ptc.up + .ptc.up { margin-left:calc(-8px*var(--k,1)); } .pt-seat .ptc.up s { font-size:calc(var(--w)*.56); left:9%; right:auto; bottom:5%; }
     .pt-mid { position:absolute; left:50%; top:45%; transform:translate(-50%,-50%); width:min(62%,430px); text-align:center; text-shadow:0 1px 3px #0009; }
     .pt-mid h2 { font-family:"Barlow Condensed",system-ui,sans-serif; font-size:30px; line-height:1.05; font-weight:700; color:#fff; margin-top:6px; } .pt-mid p { font-size:16px; font-weight:600; line-height:1.25; margin-top:3px; } .pt-mid .pt-b { margin-top:8px; text-shadow:none; }
     .pt-chips { display:inline-block; position:relative; width:26px; height:20px; margin-right:7px; vertical-align:0; } .pt-chips i { position:absolute; left:0; width:24px; height:11px; border-radius:50%; border:2px dashed #fff; background:#a11f2d; box-shadow:0 2px 0 #5d1019; } .pt-chips i:nth-child(1) { top:9px; } .pt-chips i:nth-child(2) { top:5px; background:#1c3f7a; box-shadow:0 2px 0 #102649; } .pt-chips i:nth-child(3) { top:1px; }
     .pt-b { min-height:48px; padding:9px 18px; border-radius:10px; background:#fff; color:#10291d; font-size:17px; font-weight:800; box-shadow:0 2px 6px #0007; } .pt-b.alt { background:#08150ecc; color:#fff; border:1px solid #fff8; box-shadow:none; }
     .pt-me { position:absolute; left:50%; bottom:2px; transform:translateX(-50%); width:min(100% - 24px,760px); display:flex; align-items:flex-end; justify-content:center; gap:12px; }
-    .pt-hand { display:flex; justify-content:center; min-width:0; padding:12px 2px 4px; } .pt-hand .ptc { --w:54px; } .pt-hand .ptc + .ptc { margin-left:var(--lap,4px); } .pt-hand .ptc.pick { transform:translateY(-12px); box-shadow:0 0 0 4px #ffd34d,0 6px 10px #0008; } .pt-hand.tight s { left:9%; right:auto; font-size:calc(var(--w)*.46); bottom:7%; } .pt-hand .dim { filter:brightness(.55); }
+    .pt-hand { display:flex; justify-content:center; min-width:0; padding:12px 2px 4px; } .pt-hand .ptc { --w:var(--cw,54px); } .pt-hand .ptc + .ptc { margin-left:var(--lap,4px); } .pt-hand .ptc.pick { transform:translateY(-12px); box-shadow:0 0 0 4px #ffd34d,0 6px 10px #0008; } .pt-hand.tight s { left:9%; right:auto; font-size:calc(var(--w)*.46); bottom:7%; } .pt-hand .dim { filter:brightness(.55); }
+    .pt-hand .new { box-shadow:0 0 0 4px #7cc8ff,0 4px 8px #0008; } .pt-hand .new::after { content:'New'; position:absolute; left:50%; top:-19px; transform:translateX(-50%); padding:1px 8px 2px; border-radius:6px; background:#0b4f86; color:#fff; font:700 13px/1.25 Inter,system-ui,sans-serif; }
     .pt-acts { display:flex; flex-direction:column; gap:6px; align-items:stretch; flex:none; padding-bottom:6px; } .pt-acts .pt-b { max-width:150px; line-height:1.15; } .pt-hand.tight u { font-size:calc(var(--w)*.38); } .pt-acts small { font-size:13px; font-weight:700; text-align:center; max-width:150px; text-shadow:0 1px 2px #000; }
     .pt-win .ptc.up, .pt-hand .win { box-shadow:0 0 0 3px #ffd34d,0 3px 6px #0008; }
     .pt-deal .ptc { animation:ptDeal .34s backwards cubic-bezier(.2,.8,.3,1); animation-delay:calc(var(--i,0)*55ms); } .pt-show .ptc.up { animation:ptFlip .45s backwards; animation-delay:calc(var(--i,0)*90ms); }
@@ -4026,6 +4029,7 @@
       // ================= APP UPDATES (shown in the Clubhouse) =================
       // Every release adds a note at the top, in plain words. Its v must match VERSION, version.json and watch.html.
       const FL_UPDATES = [
+        { v: '2027.1.2.5', d: '2027-01-02', t: 'The poker table fits your group', n: ['With three or four players, the cards and names on the Putting Poker table are bigger. Your own cards stay big no matter how many play.', 'After a trade, your new cards are marked.'] },
         { v: '2027.1.2.4', d: '2027-01-02', t: 'Room for eight at the poker table', n: ['Eight players now fit on the Putting Poker table without sliding.'] },
         { v: '2027.1.2.3', d: '2027-01-02', t: 'Practice poker', n: ['Want to see the new poker table? Go to Games, How to play, Putting Poker, and tap Play a practice hand.', 'You play against three pretend players. Nothing is saved.'] },
         { v: '2027.1.2.2', d: '2027-01-02', t: 'Small fixes', n: ['The date and tee times on the Times screen are bigger.', 'Games from earlier days no longer say In play.', 'Before you remove a player, the app now tells you how many rounds are saved under that name.'] },
@@ -10937,7 +10941,7 @@
       function flMoreHtml(canManage) {
         const now = flTodayGroupGames();
         const past = flGames().filter(g => !now.includes(g)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 12);
-        return flSub('games-more', 'More', `${flGamesToolsHtml()}${past.length ? `<div class="text-xs font-bold text-stone-500">Past games</div>${past.map(g => flGameCardHtml(g, canManage, false, escapeHtml(formatDateShort(g.date)))).join('')}` : ''}${state.pokerHistory.length ? `<div class="text-xs font-bold text-stone-500">Past poker</div>${state.pokerHistory.map(h => `<div class="rounded-xl border border-cream-200 bg-white px-3 py-2 text-xs"><strong>${escapeHtml(h.date)}</strong><br>Front: ${escapeHtml(h.frontSummary)}<br>Back: ${escapeHtml(h.backSummary)}</div>`).join('')}` : ''}`);
+        return flSub('games-more', '<span class="fl-more-closed">Show more</span><span class="fl-more-open">Show less</span>', `${flGamesToolsHtml()}${past.length ? `<div class="text-xs font-bold text-stone-500">Past games</div>${past.map(g => flGameCardHtml(g, canManage, false, escapeHtml(formatDateShort(g.date)))).join('')}` : ''}${state.pokerHistory.length ? `<div class="text-xs font-bold text-stone-500">Past poker</div>${state.pokerHistory.map(h => `<div class="rounded-xl border border-cream-200 bg-white px-3 py-2 text-xs"><strong>${escapeHtml(h.date)}</strong><br>Front: ${escapeHtml(h.frontSummary)}<br>Back: ${escapeHtml(h.backSummary)}</div>`).join('')}` : ''}`);
       }
 
       function flUpdateGame(id, fn) {
@@ -13448,7 +13452,10 @@
         const fresh = phase !== flPt.phase ? (n.up ? 'pt-show' : flPt.phase ? 'pt-deal' : 'pt-deal') : '';
         if (turn && turn.playerId === me.id && flPt.turn !== me.id && flPt.sig && navigator.vibrate) try { navigator.vibrate(120); } catch (_) {}
         flPt.sig = sig; flPt.phase = phase; flPt.turn = turn && turn.playerId;
-        const at = n.rows.findIndex(r => r.playerId === viewer), others = at < 0 ? n.rows : n.rows.slice(at + 1).concat(n.rows.slice(0, at)), many = others.length > (Math.max(window.innerWidth, window.innerHeight) < 740 ? 4 : 5);
+        const at = n.rows.findIndex(r => r.playerId === viewer), others = at < 0 ? n.rows : n.rows.slice(at + 1).concat(n.rows.slice(0, at)), long = Math.max(window.innerWidth, window.innerHeight), many = others.length > (long < 740 ? 3 : 5);
+        // Fewer players, bigger seats and cards
+        const few = others.length <= 3, room = (Math.min(long, 1000) - 104) / Math.max(1, others.length) - 4, fit = (v, a, b) => Math.round(Math.max(a, Math.min(b, v)));
+        const size = many ? `--bw:${fit(room / 3.7, 16, 28)}px;--uw:${fit((room + 18) / 5, 17, 32)}px;--nf:${room > 100 ? 15 : 13}px` : few ? (long < 740 ? '--k:1.15;--kn:1.1' : '--k:1.25;--kn:1.15') : '';
         const by = a => a.slice().sort((x, y) => y.rank - x.rank);
         const who = (p, extra) => `<span class="pt-who"><i style="background:${p.color};color:#fff">${flFace(p)}</i><b>${nm(p.id)}${extra || ''}</b></span>`;
         const seat = (r, i) => {
@@ -13458,6 +13465,8 @@
           return `<div class="pt-seat ${turn === r ? 'pt-on' : ''} ${win ? 'pt-win pt-on' : ''}" data-pt-seat="${r.playerId}" ${many ? '' : `style="left:${13 + 74 * t}%;top:${(1 + 21 * edge * (others.length > 2 ? 1 : .3)).toFixed(1)}%"`}>${who(r.player)}<div class="pt-row">${cards}</div><span class="pt-note">${note}</span></div>`;
         };
         const my = !!(turn && turn.playerId === viewer), pass = !!flPt.pid, k = mine ? mine.cards.length : 0;
+        // Cards that came from the trade are the ones set aside for this player at the deal
+        const got = mine && mine.traded ? ((poker['spare' + n.K] || {})[viewer] || []).map(c => c.id).filter(id => mine.cards.some(c => c.id === id)) : [];
         let title, text = '', btn = '', stuck = '';
         if (n.up) {
           const each = won.length ? pot / won.length : 0, top = won.length && n.rows.find(r => r.playerId === won[0]);
@@ -13466,15 +13475,15 @@
           if (mock) stuck = '<button type="button" class="pt-b" data-pt="again">Deal again</button>';
         } else if (!turn) { title = 'Everyone has played'; btn = '<button type="button" class="pt-b" data-pt="call">Final Call: show the hands</button>'; }
         else if (my) { title = pass ? `${nm(viewer)}, your turn` : 'Your turn'; text = 'Tap up to 2 cards to trade, or keep them all.'; }
-        else { title = `${nm(turn.playerId)}’s turn`; text = at < 0 ? 'You are watching this one.' : k && !mine.traded ? 'You can look at your cards while you wait.' : 'Waiting for the others.'; stuck = mock ? '' : `<button type="button" class="pt-b alt" data-pt="stuck">${nm(turn.playerId)} not here?</button>`; }
-        const canPick = mine && k && !mine.traded && !n.up && !poker.locked, show = (Math.min(760, Math.max(window.innerWidth, window.innerHeight) - 64) - 240) / Math.max(1, k - 1), lap = show < 58 ? `--lap:${Math.round(show - 54)}px` : ''; // overlap just enough to fit
-        const hand = mine && k ? `<div class="pt-hand ${show < 42 ? 'tight' : ''}" style="${lap}" data-pt-hand="${viewer}">${by(mine.cards).map((c, i) => flPtCard(c, i, (sel.includes(c.id) ? 'pick ' : '') + (n.up ? (mine.hand.winIds.includes(c.id) ? 'up' + (won.includes(viewer) ? ' win' : '') : 'dim') : ''), canPick ? `data-pt-card="${escapeHtml(c.id)}" aria-pressed="${sel.includes(c.id)}" aria-label="${escapeHtml(c.label + ' ' + ({ H: 'hearts', D: 'diamonds', C: 'clubs', S: 'spades' })[c.suit])}"` : '')).join('')}</div>` : mine ? '<p class="pt-note" style="padding-bottom:22px">You have no cards this nine.</p>' : '';
+        else { title = `${nm(turn.playerId)}’s turn`; text = at < 0 ? 'You are watching this one.' : k && !mine.traded ? 'You can look at your cards while you wait.' : got.length ? `Your new card${got.length > 1 ? 's are' : ' is'} marked.` : 'Waiting for the others.'; stuck = mock ? '' : `<button type="button" class="pt-b alt" data-pt="stuck">${nm(turn.playerId)} not here?</button>`; }
+        const canPick = mine && k && !mine.traded && !n.up && !poker.locked, wide = Math.min(760, long - 64) - 166, cw = long < 740 ? fit(wide / Math.max(1, k) - 4, 56, 62) : fit(wide / Math.max(1, k) - 4, 64, few ? 76 : 68), show = (wide - cw) / Math.max(1, k - 1), lap = `--cw:${cw}px;` + (show < cw + 4 ? `--lap:${Math.round(show - cw)}px` : ''); // overlap just enough to fit
+        const hand = mine && k ? `<div class="pt-hand ${show < 42 ? 'tight' : ''}" style="${lap}" data-pt-hand="${viewer}">${by(mine.cards).map((c, i) => flPtCard(c, i, (sel.includes(c.id) ? 'pick ' : got.includes(c.id) ? 'new ' : '') + (n.up ? (mine.hand.winIds.includes(c.id) ? 'up' + (won.includes(viewer) ? ' win' : '') : 'dim') : ''), canPick ? `data-pt-card="${escapeHtml(c.id)}" aria-pressed="${sel.includes(c.id)}" aria-label="${escapeHtml(c.label + ' ' + ({ H: 'hearts', D: 'diamonds', C: 'clubs', S: 'spades' })[c.suit])}"` : '')).join('')}</div>` : mine ? '<p class="pt-note" style="padding-bottom:22px">You have no cards this nine.</p>' : '';
         const best = mine && k ? `<small>${escapeHtml(mine.hand.name)}</small>` : '';
         const acts = (mine && k) || stuck ? `<div class="pt-acts">${best}${pass && mine && mine.traded ? '<button type="button" class="pt-b" data-pt="back">Hide and hand back</button>' : my && !poker.locked ? `<button type="button" class="pt-b" data-pt="play">${sel.length ? `Trade ${sel.length}` : 'Keep all'}</button>` : stuck}</div>` : '';
         const a = flPt.ask && turn ? nm(turn.playerId) : '', can = hasPerm(me, 'manageTeeTimes');
         const ask = a ? `<div class="pt-ask"><div role="alertdialog" aria-label="${a} not here?"><h3>${a} not here?</h3><p>Skip ${a} and the cards stay as dealt.</p>${can ? `<button type="button" class="pt-b" data-pt="pass">Hand this phone to ${a}</button>` : ''}<button type="button" class="pt-b" data-pt="skip">Skip ${a}</button><button type="button" class="pt-b alt" data-pt="noask">Go back</button></div></div>` : '';
         flPt.el.innerHTML = `<div class="pt-turn"><svg viewBox="0 0 150 150" fill="none" aria-hidden="true"><g class="ph"><rect x="48" y="25" width="54" height="100" rx="10" fill="#0c2a1c" stroke="#fff" stroke-width="5"/><path d="M68 35h14" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M62 92l12-34 12 34z" fill="#fff" opacity=".25"/></g><path d="M20 62A58 58 0 0 1 58 20" stroke="#ffe08a" stroke-width="5" stroke-linecap="round"/><path d="M12 50l8 14 13-9" stroke="#ffe08a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>Turn your phone sideways</h2><p>The table opens when your screen turns.</p><button type="button" class="pt-b" data-pt="turned">My screen did not turn</button><button type="button" class="pt-b alt" data-pt="close">Not now</button></div>
-          <div class="pt-in ${fresh}"><button type="button" class="pt-x" data-pt="close" aria-label="Leave the table">×</button><div class="pt-felt">
+          <div class="pt-in ${fresh}"><button type="button" class="pt-x" data-pt="close" aria-label="Leave the table">×</button><div class="pt-felt ${few && !many ? 'pt-few' : ''}" style="${size}">
             ${many ? `<div class="pt-many">${others.map(seat).join('')}</div>` : others.map(seat).join('')}
             <div class="pt-mid" aria-live="polite">${pot && !n.up ? `<p><span class="pt-chips" aria-hidden="true"><i></i><i></i><i></i></span>${mock ? 'Practice hand' : n.nine === 'front' ? 'Front 9' : 'Back 9'}, $${pot} pot</p>` : `<p>${mock ? 'Practice hand' : n.nine === 'front' ? 'Front 9' : 'Back 9'}</p>`}<h2>${title}</h2>${text ? `<p>${text}</p>` : ''}${btn}</div>
             <div class="pt-me">${hand}${acts}</div></div>${ask}</div>`;
@@ -14301,7 +14310,7 @@
   <script>
     // Loads the newest version by itself when one has been published
     (function () {
-      var VERSION = '2027.1.2.4';
+      var VERSION = '2027.1.2.5';
       var last = 0;
       function busy() {
         var m = document.getElementById('modal-root'), a = document.activeElement;
